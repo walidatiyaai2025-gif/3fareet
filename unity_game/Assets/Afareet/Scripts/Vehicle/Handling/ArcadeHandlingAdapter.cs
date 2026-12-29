@@ -66,6 +66,15 @@ namespace Afareet.Vehicle.Handling
         public bool IsDrifting => HasResult && LastResult.IsDrifting;
         public float DriftScore => state.Drift.Score;
         public float NitroEnergy => state.Nitro.Energy;
+        public bool NitroActive => state.Nitro.Phase == NitroPhase.Active;
+        public bool NitroReady => state.Nitro.Phase == NitroPhase.Ready
+            && state.Nitro.Energy >= NitroBoostPolicy.MinimumActivationEnergy
+            && (controller == null || controller.IsGrounded)
+            && (body == null || Math.Abs(transform.InverseTransformDirection(body.linearVelocity).z)
+                >= NitroBoostPolicy.MinimumActivationSpeedMetersPerSecond);
+        public float NitroCooldownRemaining =>
+            state.Nitro.Phase == NitroPhase.Cooldown
+                ? Math.Max(state.Nitro.CooldownRemainingSeconds, 0f) : 0f;
 
         public event Action DriftEntered;
         public event Action<bool> DriftExited; // arg: exit boost earned
@@ -79,6 +88,7 @@ namespace Afareet.Vehicle.Handling
         {
             body = GetComponent<Rigidbody>();
             controller = GetComponent<ArcadeCarController>();
+            controller?.RegisterHandlingAdapter(this);
             if (profile == null)
                 profile = CarClassTuningProfile.ForClass(carClass);
         }
@@ -119,6 +129,26 @@ namespace Afareet.Vehicle.Handling
             HasResult = false;
         }
 
+        /// <summary>Recovery teleport: end active nitro/drift transients,
+        /// preserve earned tank, impose nitro cooldown if it was firing.</summary>
+        public void NotifyRecovered()
+        {
+            var wasActive = state.Nitro.Phase == NitroPhase.Active;
+            var energy = state.Nitro.Energy;
+            state = HandlingState.Fresh();
+            state.Nitro.Energy = energy;
+            if (wasActive)
+            {
+                state.Nitro.Phase = NitroPhase.Cooldown;
+                state.Nitro.CooldownRemainingSeconds = NitroBoostPolicy.CooldownSeconds;
+            }
+            state.Nitro.BoostBlend = 0f;
+            handbrakeInput = false;
+            nitroInput = false;
+            impactShakeImpulse = 0f;
+            HasResult = false;
+        }
+
         private void FixedUpdate()
         {
             if (body == null || profile == null)
@@ -144,7 +174,7 @@ namespace Afareet.Vehicle.Handling
                 rawThrottle,
                 brakeHeld ? 1f : 0f,
                 handbrakeInput,
-                nitroInput || (controller != null && controller.NitroActive));
+                nitroInput || (controller != null && controller.CurrentNitroInput));
 
             var vehicle = new HandlingVehicleState(
                 localVelocity.z,

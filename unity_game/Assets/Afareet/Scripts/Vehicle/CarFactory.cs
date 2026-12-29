@@ -57,6 +57,7 @@ namespace Afareet.Vehicle
             handling.Configure(
                 HandlingActivation.ProfileForEquippedVehicle(equippedVehicleId));
             handling.PhysicsAuthority = HandlingActivation.AuthorityEnabled;
+            car.RegisterHandlingAdapter(handling);
             Debug.Log(
                 "AFAREET_HANDLING_ACTIVE car=player class=" +
                 handling.Profile.Class +

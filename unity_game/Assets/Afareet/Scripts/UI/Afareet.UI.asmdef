@@ -5,7 +5,9 @@
     "Afareet.Vehicle",
     "Afareet.Race",
     "Afareet.CareerRuntime",
-    "Afareet.Progression"
+    "Afareet.Progression",
+    "Afareet.Rendering",
+    "Unity.ugui"
   ],
   "autoReferenced": true
 }
