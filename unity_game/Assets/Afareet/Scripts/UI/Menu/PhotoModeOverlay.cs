@@ -21,6 +21,7 @@ namespace Afareet.UI.Menu
         private ArcadeCarController player;
         private ChaseCamera chaseCamera;
         private bool active;
+        private bool capturing;
         private float yaw = 35f;
         private float pitch = 14f;
         private float distance = 8.5f;
@@ -39,6 +40,10 @@ namespace Afareet.UI.Menu
 
         public void Configure(RaceDirector raceDirector, ArcadeCarController playerCar)
         {
+            // A new race must never inherit a frozen photo-mode clock
+            // or a disabled chase camera from the previous one.
+            if (active)
+                Exit();
             race = raceDirector;
             player = playerCar;
             EnsureUi();
@@ -122,7 +127,8 @@ namespace Afareet.UI.Menu
                 if (MenuUiKit.Contains(exitRect, downPoint)) { Exit(); return; }
                 if (MenuUiKit.Contains(captureRect, downPoint))
                 {
-                    StartCoroutine(Capture());
+                    if (!capturing)
+                        StartCoroutine(Capture());
                     return;
                 }
                 if (MenuUiKit.Contains(zoomInRect, downPoint))
@@ -183,17 +189,42 @@ namespace Afareet.UI.Menu
 
         private IEnumerator Capture()
         {
+            capturing = true;
             panel.SetActive(false);
             yield return new WaitForEndOfFrame();
+            // Exit/teardown during the capture must not resurrect the
+            // panel over the resumed race.
+            if (!active)
+            {
+                capturing = false;
+                yield break;
+            }
             var fileName = "afareet-photo-" +
                 System.DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".png";
             var path = Path.Combine(Application.persistentDataPath, fileName);
             ScreenCapture.CaptureScreenshot(path);
             yield return new WaitForEndOfFrame();
+            capturing = false;
+            if (!active)
+                yield break;
             panel.SetActive(true);
             statusLabel.text = MenuUiKit.L(
                 "اتحفظت الصورة: " + fileName, "SAVED: " + fileName);
             Debug.Log($"AFAREET_PHOTO_SAVED path={path} verified=false");
+        }
+
+        private void OnDisable()
+        {
+            // Disabled/destroyed while frozen would otherwise leave
+            // timeScale at 0 and the chase camera off for good.
+            if (active)
+                Exit();
+        }
+
+        private void OnDestroy()
+        {
+            if (active)
+                Exit();
         }
 
         private static bool PointerDown(out Vector2 point)

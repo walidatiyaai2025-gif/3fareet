@@ -12,8 +12,8 @@ namespace Afareet.CareerRuntime.Modes
     /// Economy balance (coins): base position reward stays the existing
     /// 300/200/120/60 (+5/3/2/1 spirit). Longer/harder modes pay a bonus
     /// on top: mode multiplier 1.0-1.6 plus +8% per stage difficulty step
-    /// above 1, so a Circuit win on Ring Road (difficulty 5) pays
-    /// 300 + round(300*(0.6+0.32)) = 576 total, while a Sprint win on
+    /// above 1, so a Circuit win on Ring Road (difficulty 4) pays
+    /// 300 + round(300*(0.6+0.24)) = 552 total, while a Sprint win on
     /// Cairo Night pays the plain 300. First garage upgrade costs 200-250
     /// (one win), a full maxed car costs ~38k (a long-term sink), paints
     /// 300-1800, daily event 250+streak, cup completion 800-2000.

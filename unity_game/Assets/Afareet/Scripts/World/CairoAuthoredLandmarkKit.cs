@@ -73,6 +73,9 @@ namespace Afareet.World
             var root = new GameObject(name).transform;
             root.position = anchor.position + offset;
             root.rotation = anchor.rotation;
+            // Child of the waypoint: stage teardown destroys the
+            // landmark with the track instead of stranding it.
+            root.SetParent(anchor, true);
             return root;
         }
 

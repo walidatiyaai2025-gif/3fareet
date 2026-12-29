@@ -1410,12 +1410,14 @@ namespace Afareet.World.Stages
     {
         private Camera mainCamera;
         private Light moon;
+        private int lookupRetryFrames;
 
         private void LateUpdate()
         {
             if (mainCamera == null) mainCamera = Camera.main;
-            if (moon == null)
+            if (moon == null && --lookupRetryFrames <= 0)
             {
+                lookupRetryFrames = 60;
                 var moonObject = GameObject.Find("Moon Light");
                 if (moonObject != null) moon = moonObject.GetComponent<Light>();
             }

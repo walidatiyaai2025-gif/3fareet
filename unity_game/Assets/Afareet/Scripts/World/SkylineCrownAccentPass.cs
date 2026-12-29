@@ -5,10 +5,13 @@ namespace Afareet.World
     public sealed class SkylineCrownAccentPass : MonoBehaviour
     {
         private bool built;
+        private Transform builtForAnchor;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<SkylineCrownAccentPass>() != null) return;
             var host = new GameObject("CAIRO SKYLINE CROWN ACCENTS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<SkylineCrownAccentPass>();
@@ -16,7 +19,10 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (built) return;
+            if (built && builtForAnchor != null) return;
+            built = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var a = Waypoint(9);
             var b = Waypoint(33);
             var c = Waypoint(57);
@@ -29,6 +35,7 @@ namespace Afareet.World
             Crown(a, -1f, 44f, 18f, purple, gold, 0);
             Crown(b, 1f, 50f, 20f, cyan, gold, 1);
             Crown(c, -1f, 48f, 17f, purple, cyan, 2);
+            builtForAnchor = a;
             built = true;
         }
 
@@ -43,6 +50,7 @@ namespace Afareet.World
             var root = new GameObject($"Skyline Crown {style + 1}").transform;
             root.position = anchor.position + anchor.right * side * distance;
             root.rotation = anchor.rotation;
+            root.SetParent(anchor, true);
 
             Part(root, new Vector3(0f, height, 3f), new Vector3(7.5f, .18f, .28f), primary, Quaternion.Euler(0f, 0f, style == 1 ? 0f : 7f));
             Part(root, new Vector3(0f, height + .65f, 3f), new Vector3(4.2f, .14f, .22f), secondary, Quaternion.Euler(0f, 0f, style == 2 ? -8f : 0f));

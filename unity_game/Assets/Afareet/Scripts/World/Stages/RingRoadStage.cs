@@ -685,7 +685,7 @@ namespace Afareet.World.Stages
                     var renderer = obj.AddComponent<MeshRenderer>();
                     renderer.sharedMaterial = MaterialFor(pair.Key);
                     renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    renderer.receiveShadow = false;
+                    renderer.receiveShadows = false;
                     drawCalls++;
                     triangles += mesh.triangles.Length / 3;
                 }

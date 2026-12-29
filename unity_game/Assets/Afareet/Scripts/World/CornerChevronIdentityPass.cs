@@ -5,10 +5,13 @@ namespace Afareet.World
     public sealed class CornerChevronIdentityPass : MonoBehaviour
     {
         private bool built;
+        private Transform builtForAnchor;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<CornerChevronIdentityPass>() != null) return;
             var host = new GameObject("CAIRO CORNER CHEVRON IDENTITY PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<CornerChevronIdentityPass>();
@@ -16,7 +19,10 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (built) return;
+            if (built && builtForAnchor != null) return;
+            built = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var a = Waypoint(14);
             var b = Waypoint(31);
             var c = Waypoint(49);
@@ -31,6 +37,7 @@ namespace Afareet.World
             Cluster(b, 1f, cyan, gold);
             Cluster(c, -1f, gold, purple);
             Cluster(d, 1f, purple, cyan);
+            builtForAnchor = a;
             built = true;
         }
 
@@ -45,6 +52,7 @@ namespace Afareet.World
             var root = new GameObject("Corner Spirit Chevron Cluster").transform;
             root.position = wp.position + wp.right * side * 9.7f;
             root.rotation = wp.rotation;
+            root.SetParent(wp, true);
 
             for (var i = 0; i < 3; i++)
             {

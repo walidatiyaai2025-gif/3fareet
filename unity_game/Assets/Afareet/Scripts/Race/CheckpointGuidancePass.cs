@@ -44,6 +44,7 @@ namespace Afareet.Race
         private float nextScan;
         private float displayedYaw;
         private bool hasYaw;
+        private bool arrowUnavailable;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -100,12 +101,24 @@ namespace Afareet.Race
 
         private void EnsureArrow()
         {
-            if (arrow != null) return;
+            if (arrow != null || arrowUnavailable) return;
 
             var root = new GameObject("Checkpoint Guidance Arrow");
             root.transform.SetParent(transform, false);
 
-            var shader = Shader.Find("Sprites/Default");
+            // Sprites/Default is a built-in shader: if it is ever stripped
+            // from the player build Shader.Find returns null and
+            // new Material(null) throws. Fall back to the Resources
+            // soft-particle shader (always included, same _Color/_MainTex
+            // contract), and skip the arrow entirely if both are missing.
+            var shader = Shader.Find("Sprites/Default")
+                ?? Resources.Load<Shader>("AfareetSoftParticle");
+            if (shader == null)
+            {
+                arrowUnavailable = true;
+                Destroy(root);
+                return;
+            }
             var material = new Material(shader) { color = new Color(1f, .72f, .08f, .95f) };
 
             // Two angled bars forming a forward chevron (>) in plan view.

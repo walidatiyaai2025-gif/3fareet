@@ -28,6 +28,7 @@ namespace Afareet.Vehicle
         private float nitroPunch;
         private float nearMissCooldown;
         private float rivalScanTimer;
+        private float nextCrashBindScan;
         private ArcadeCarController[] rivals = new ArcadeCarController[0];
 
         private static bool ReducedMotion => PlayerPrefs.GetInt(ReducedMotionKey, 0) == 1;
@@ -135,7 +136,16 @@ namespace Afareet.Vehicle
 
         private bool ResolveCar()
         {
-            if (car != null) return true;
+            if (car != null)
+            {
+                if (crash == null && Time.unscaledTime >= nextCrashBindScan)
+                {
+                    nextCrashBindScan = Time.unscaledTime + 0.25f;
+                    crash = car.GetComponent<CrashResponseRelay>();
+                    if (crash != null) crash.Impacted += OnImpact;
+                }
+                return true;
+            }
             var chase = GetComponent<ChaseCamera>();
             if (chase == null || chase.Target == null) return false;
             car = chase.Target.GetComponent<ArcadeCarController>();

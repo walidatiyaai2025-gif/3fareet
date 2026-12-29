@@ -280,7 +280,7 @@ namespace Afareet.UI
             // Debug readout: Editor only (never a player/trial build).
             if (RaceHudLayoutPolicy.DebugOverlayVisible(Application.isEditor, Debug.isDebugBuild, false))
                 GUI.Label(new Rect(left + 8, bottom - 24, 420, 20),
-                    $"dbg pos={race.Position} spirit={player.NitroEnergy:0.00} speed={player.SpeedKph:0}", micro);
+                    $"dbg phase={race.Phase} spirit={player.NitroEnergy:0.00} speed={player.SpeedKph:0}", micro);
         }
 
         private void DrawTouchControls()

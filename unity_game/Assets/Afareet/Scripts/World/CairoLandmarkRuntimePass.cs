@@ -5,10 +5,13 @@ namespace Afareet.World
     public sealed class CairoLandmarkRuntimePass : MonoBehaviour
     {
         private bool built;
+        private Transform builtForAnchor;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<CairoLandmarkRuntimePass>() != null) return;
             var host = new GameObject("CAIRO LANDMARK RUNTIME PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<CairoLandmarkRuntimePass>();
@@ -16,7 +19,10 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (built) return;
+            if (built && builtForAnchor != null) return;
+            built = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var w0 = FindWaypoint(0);
             var w18 = FindWaypoint(18);
             var w36 = FindWaypoint(36);
@@ -59,6 +65,7 @@ namespace Afareet.World
             if (minarets && dome && pyramids && bridge)
                 Debug.Log("AFAREET_UART006_PLAYER_AUTHORED_LANDMARK_PASS_ACTIVE sources=4 primitive-landmark-fallback=false");
 
+            builtForAnchor = w0;
             built = true;
         }
 
@@ -149,6 +156,7 @@ namespace Afareet.World
             var root = new GameObject(name).transform;
             root.position = anchor.position + offset;
             root.rotation = anchor.rotation;
+            root.SetParent(anchor, true);
             return root;
         }
 

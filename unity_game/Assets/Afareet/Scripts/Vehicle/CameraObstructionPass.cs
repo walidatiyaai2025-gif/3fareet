@@ -23,11 +23,13 @@ namespace Afareet.Vehicle
         private static readonly RaycastHit[] Hits = new RaycastHit[16];
 
         private float smoothedDistance = -1f;
+        private float nextResolveScan;
         private Transform smoothedTarget;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<CameraObstructionPass>() != null) return;
             var host = new GameObject("AFAREET CAMERA OBSTRUCTION PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<CameraObstructionPass>();
@@ -79,6 +81,8 @@ namespace Afareet.Vehicle
         private bool ResolveCamera()
         {
             if (targetCamera != null && chase != null) return true;
+            if (Time.unscaledTime < nextResolveScan) return false;
+            nextResolveScan = Time.unscaledTime + 0.25f;
             targetCamera = Camera.main;
             if (targetCamera == null) return false;
             chase = targetCamera.GetComponent<ChaseCamera>();

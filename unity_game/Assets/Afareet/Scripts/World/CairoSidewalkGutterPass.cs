@@ -157,6 +157,8 @@ namespace Afareet.World
     {
         private const int ExpectedWaypoints = 72;
         private bool built;
+        private Transform builtForAnchor;
+        private Transform spawnedRoot;
         private float nextScanAt;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -170,7 +172,8 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (built) return;
+            if (built && builtForAnchor != null) return;
+            built = false;
             if (Time.unscaledTime < nextScanAt) return;
             nextScanAt = Time.unscaledTime + .5f;
             var waypoints = new List<Transform>(ExpectedWaypoints);
@@ -184,7 +187,9 @@ namespace Afareet.World
             try
             {
                 CairoSidewalkGutterPolicy.ValidateContract();
+                if (spawnedRoot != null) Destroy(spawnedRoot.gameObject);
                 Build(waypoints);
+                builtForAnchor = waypoints[0];
                 built = true;
             }
             catch (System.Exception exception)
@@ -200,6 +205,7 @@ namespace Afareet.World
         {
             var root = new GameObject("CAIRO SIDEWALK GUTTER // U3D-ROAD-002").transform;
             root.SetParent(transform, false);
+            spawnedRoot = root;
 
             var materials = new[]
             {

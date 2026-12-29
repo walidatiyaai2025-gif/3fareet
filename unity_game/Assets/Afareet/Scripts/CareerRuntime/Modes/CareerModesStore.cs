@@ -56,6 +56,7 @@ namespace Afareet.CareerRuntime.Modes
         private static int cupTrophies;
 
         private static string dailyClaimedDateKey = string.Empty;
+        private static string lastRecordedClaimId;
         private static int dailyStreak;
         private static int totalModeWins;
 
@@ -127,6 +128,24 @@ namespace Afareet.CareerRuntime.Modes
             return dailyClaimedDateKey == DailyEventRules.DateKey(utcNow);
         }
 
+        /// <summary>Streak the NEXT daily completion will land on:
+        /// stored streak only continues when yesterday was claimed.
+        /// The menu preview must use this — promising stored+1 after
+        /// a broken streak overstates the payout.</summary>
+        public static int NextDailyStreak(DateTime utcNow)
+        {
+            EnsureLoaded();
+            if (DailyClaimedToday(utcNow))
+                return dailyStreak;
+            return dailyClaimedDateKey ==
+                   DailyEventRules.DateKey(utcNow.AddDays(-1))
+                ? dailyStreak + 1
+                : 1;
+        }
+
+        public static int DailyRewardPreviewCoins(DateTime utcNow) =>
+            DailyEventRules.RewardCoinsForStreak(NextDailyStreak(utcNow));
+
         // ---- Selection / purchases --------------------------------------
 
         public static void SelectMode(string modeKey)
@@ -144,6 +163,10 @@ namespace Afareet.CareerRuntime.Modes
         public static bool TryBuyUpgrade(UpgradeTrack track)
         {
             EnsureLoaded();
+            // Modes save unwritable: the wallet spend would persist
+            // but the level would not — coins drained for nothing.
+            if (saveBlocked)
+                return false;
             var cost = GarageCatalog.NextLevelCost(track, LevelOf(track));
             if (cost < 0 || !PlayerProfileStore.TrySpendCoins(cost))
                 return false;
@@ -165,6 +188,8 @@ namespace Afareet.CareerRuntime.Modes
                 return false;
             if (!ownedPaints.Contains(paint.Id))
             {
+                if (saveBlocked)
+                    return false;
                 if (!PlayerProfileStore.TrySpendCoins(paint.PriceCoins))
                     return false;
                 ownedPaints.Add(paint.Id);
@@ -236,12 +261,21 @@ namespace Afareet.CareerRuntime.Modes
             DateTime utcNow)
         {
             EnsureLoaded();
+            position = Math.Max(1, Math.Min(4, position));
             var summary = new ModeResultSummary
             {
                 ModeKey = mode?.Key ?? RaceModeCatalog.SprintKey,
                 StageId = stage?.Id ?? StageRegistry.Default.Id,
                 Position = position
             };
+            // Store-level idempotency: the same settlement recorded
+            // twice must not advance a cup or count a win twice
+            // (currency claims already dedupe in the profile ledger).
+            var recordClaimId = SanitizeClaimId(settlementClaimId);
+            if (!string.IsNullOrEmpty(settlementClaimId) &&
+                recordClaimId == lastRecordedClaimId)
+                return summary;
+            lastRecordedClaimId = recordClaimId;
             if (position <= 1)
                 totalModeWins++;
 
@@ -250,7 +284,7 @@ namespace Afareet.CareerRuntime.Modes
             var value = mode != null && mode.Id == RaceModeId.Drift
                 ? driftScore
                 : finishSeconds;
-            if (value > 0f)
+            if (value > 0f && !float.IsInfinity(value))
             {
                 var previous = BestFor(summary.StageId, summary.ModeKey);
                 var better = previous < 0f ||
@@ -264,7 +298,7 @@ namespace Afareet.CareerRuntime.Modes
                 }
             }
 
-            settlementClaimId = SanitizeClaimId(settlementClaimId);
+            settlementClaimId = recordClaimId;
             var bonusCoins = ModeRaceRules.ModeBonusCoins(mode, stage, position);
             var bonusSpirit = ModeRaceRules.ModeBonusSpirit(mode, position);
             if ((bonusCoins > 0 || bonusSpirit > 0) &&
@@ -313,8 +347,10 @@ namespace Afareet.CareerRuntime.Modes
             if (PlayerProfileStore.TryGrantBonus(
                     "cupdone:" + cup.Id + ":" + settlementClaimId,
                     payoutCoins, cup.CompletionSpirit))
+            {
                 summary.BonusCoinsGranted += payoutCoins;
-            summary.BonusSpiritGranted += cup.CompletionSpirit;
+                summary.BonusSpiritGranted += cup.CompletionSpirit;
+            }
             cupId = null;
             cupRaceIndex = 0;
             cupPoints = 0;
@@ -463,21 +499,28 @@ namespace Afareet.CareerRuntime.Modes
                             if (bits.Length == 3 &&
                                 float.TryParse(bits[2], NumberStyles.Float,
                                     CultureInfo.InvariantCulture, out var best) &&
-                                best > 0f)
+                                best > 0f && !float.IsInfinity(best) &&
+                                StageRegistry.Find(bits[0]) != null &&
+                                RaceModeCatalog.Find(bits[1]) != null)
                                 bests[bits[0] + ":" + bits[1]] = best;
                         }
                         break;
                     case "cup":
                         var cupBits = value.Split(':');
-                        if (cupBits.Length == 3 &&
-                            ChampionshipCatalog.Find(cupBits[0]) != null &&
+                        var cupDef = cupBits.Length == 3
+                            ? ChampionshipCatalog.Find(cupBits[0])
+                            : null;
+                        if (cupDef != null &&
                             int.TryParse(cupBits[1], out var index) &&
-                            int.TryParse(cupBits[2], out var points))
+                            int.TryParse(cupBits[2], out var points) &&
+                            index >= 0 && index < cupDef.Races.Count)
                         {
                             cupId = cupBits[0];
-                            cupRaceIndex = Math.Max(0, index);
+                            cupRaceIndex = index;
                             cupPoints = Math.Max(0, points);
                         }
+                        // Out-of-range index: drop the cup instead of
+                        // soft-locking Continue on "race 4/3" forever.
                         break;
                     case "cupdone":
                         foreach (var id in value.Split(','))
@@ -485,18 +528,22 @@ namespace Afareet.CareerRuntime.Modes
                                 completedCups.Add(id);
                         break;
                     case "trophies":
-                        int.TryParse(value, out cupTrophies);
+                        if (int.TryParse(value, out var trophies))
+                            cupTrophies = Math.Max(0, trophies);
                         break;
                     case "daily":
                         var dailyBits = value.Split(':');
-                        if (dailyBits.Length == 2)
+                        if (dailyBits.Length == 2 &&
+                            dailyBits[0].Length == 8 &&
+                            int.TryParse(dailyBits[1], out var streak))
                         {
                             dailyClaimedDateKey = dailyBits[0];
-                            int.TryParse(dailyBits[1], out dailyStreak);
+                            dailyStreak = Math.Max(0, streak);
                         }
                         break;
                     case "wins":
-                        int.TryParse(value, out totalModeWins);
+                        if (int.TryParse(value, out var wins))
+                            totalModeWins = Math.Max(0, wins);
                         break;
                 }
             }

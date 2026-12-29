@@ -19,6 +19,38 @@ namespace Afareet.Tests.Vehicle.Handling
         }
 
         [Test]
+        public void GarageScales_ReachAuthorityProfile()
+        {
+            // Paid garage upgrades must change the authority model,
+            // not only the legacy config it ignores.
+            var stock = CarClassTuningProfile.ForClass(CarClass.Street);
+            var upgraded = stock.WithGarageScales(
+                accelerationScale: 1.20f, maxSpeedScale: 1.125f,
+                gripScale: 1.25f, driftGripScale: 1.20f,
+                steerScale: 1.10f, nitroForceScale: 1.30f,
+                nitroConsumptionScale: 0.75f, nitroRechargeScale: 1.40f);
+            Assert.That(upgraded.AccelerationMetersPerSecondSquared,
+                Is.GreaterThan(stock.AccelerationMetersPerSecondSquared));
+            Assert.That(upgraded.MaxSpeedMetersPerSecond,
+                Is.GreaterThan(stock.MaxSpeedMetersPerSecond));
+            Assert.That(upgraded.GripPerSecond,
+                Is.GreaterThan(stock.GripPerSecond));
+            Assert.That(upgraded.DriftGripPerSecond,
+                Is.LessThan(upgraded.GripPerSecond));
+            Assert.That(upgraded.NitroConsumptionPerSecond,
+                Is.LessThan(stock.NitroConsumptionPerSecond));
+            Assert.That(upgraded.NitroRefillPerSecond,
+                Is.GreaterThan(stock.NitroRefillPerSecond));
+            // Invalid scales fall back to stock instead of bricking.
+            var safe = stock.WithGarageScales(
+                float.NaN, 0f, -1f, float.PositiveInfinity,
+                1f, 1f, 1f, 1f);
+            Assert.That(safe.MaxSpeedMetersPerSecond,
+                Is.EqualTo(stock.MaxSpeedMetersPerSecond));
+            Assert.That(safe.GripPerSecond, Is.EqualTo(stock.GripPerSecond));
+        }
+
+        [Test]
         public void ClassCharacter_RelationshipsHold()
         {
             var street = CarClassTuningProfile.ForClass(CarClass.Street);

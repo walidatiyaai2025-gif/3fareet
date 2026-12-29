@@ -140,6 +140,20 @@ namespace Afareet.Race.AI
                 StageAiProfile.ForStageId(stageId));
         }
 
+        /// <summary>Clear carried state for a restart: a stale
+        /// rubber-band multiplier / lateral target / block cooldown
+        /// from the aborted run must not pace the new grid. The
+        /// mistake schedule stays on monotonic elapsed time.</summary>
+        public void ResetForRestart()
+        {
+            rubberBand = AiRubberBandState.Neutral;
+            smoothedLateral = 0f;
+            lateralInitialized = false;
+            blockSeconds = 0f;
+            blockCooldownSeconds = 0f;
+            CurrentPaceCeiling = 0.85f;
+        }
+
         public AiDriveCommand Step(AiBrainInput input, float deltaSeconds)
         {
             var dt = AiMath.Clamp(deltaSeconds, 0f, 0.25f);

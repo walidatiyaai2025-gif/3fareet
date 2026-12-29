@@ -9,7 +9,10 @@ namespace Afareet.Vehicle
     public sealed class RivalVariantPass : MonoBehaviour
     {
         private readonly bool[] processed = new bool[RivalProductionPolicy.VariantCount];
+        private readonly GameObject[] processedRivals =
+            new GameObject[RivalProductionPolicy.VariantCount];
         private bool built;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -22,7 +25,19 @@ namespace Afareet.Vehicle
 
         private void Update()
         {
+            // Rivals are rebuilt per stage; forget variants whose rival
+            // was destroyed so the new grid gets its production visuals.
+            for (var i = 0; i < RivalProductionPolicy.VariantCount; i++)
+            {
+                if (processed[i] && processedRivals[i] == null)
+                {
+                    processed[i] = false;
+                    built = false;
+                }
+            }
             if (built) return;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var ready = 0;
             for (var i = 0; i < RivalProductionPolicy.VariantCount; i++)
             {
@@ -31,6 +46,7 @@ namespace Afareet.Vehicle
                 if (rival == null) continue;
                 InstallProductionOrFallback(rival.transform, i);
                 processed[i] = true;
+                processedRivals[i] = rival;
                 ready++;
             }
             built = ready == RivalProductionPolicy.VariantCount;

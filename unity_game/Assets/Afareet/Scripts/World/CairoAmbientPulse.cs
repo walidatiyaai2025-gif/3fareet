@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Afareet.World
@@ -5,12 +6,13 @@ namespace Afareet.World
     public sealed class CairoAmbientPulse : MonoBehaviour
     {
         private Light[] lights;
-        private float[] baseIntensity;
-        private float captureDelay = .8f;
+        private readonly Dictionary<ulong, float> baseIntensityById = new();
+        private float nextCaptureAt;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Attach()
         {
+            if (FindFirstObjectByType<CairoAmbientPulse>() != null) return;
             var host = new GameObject("Cairo Ambient Pulse");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<CairoAmbientPulse>();
@@ -18,27 +20,44 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (lights == null)
+            // Recapture periodically: the first capture happens in the
+            // menu before any track exists, and each stage rebuilds its
+            // lights. Base intensity is remembered per light so a
+            // recapture mid-pulse cannot ratchet brightness.
+            if (Time.unscaledTime >= nextCaptureAt)
             {
-                captureDelay -= Time.deltaTime;
-                if (captureDelay <= 0f) CaptureLights();
-                return;
+                nextCaptureAt = Time.unscaledTime + 2f;
+                CaptureLights();
             }
+            if (lights == null) return;
 
             var pulse = 1f + Mathf.Sin(Time.time * 1.65f) * .08f;
             for (var i = 0; i < lights.Length; i++)
             {
                 var light = lights[i];
                 if (light == null || light.type == LightType.Directional || IsVehicleLight(light)) continue;
-                light.intensity = baseIntensity[i] * pulse;
+                if (baseIntensityById.TryGetValue(EntityId.ToULong(light.GetEntityId()), out var baseIntensity))
+                    light.intensity = baseIntensity * pulse;
             }
         }
 
         private void CaptureLights()
         {
             lights = FindObjectsByType<Light>(FindObjectsSortMode.None);
-            baseIntensity = new float[lights.Length];
-            for (var i = 0; i < lights.Length; i++) baseIntensity[i] = lights[i].intensity;
+            var seen = new HashSet<ulong>();
+            for (var i = 0; i < lights.Length; i++)
+            {
+                var id = EntityId.ToULong(lights[i].GetEntityId());
+                seen.Add(id);
+                if (!baseIntensityById.ContainsKey(id))
+                    baseIntensityById[id] = lights[i].intensity;
+            }
+            // Forget destroyed lights so the table cannot grow per stage.
+            var stale = new List<ulong>();
+            foreach (var id in baseIntensityById.Keys)
+                if (!seen.Contains(id)) stale.Add(id);
+            foreach (var id in stale)
+                baseIntensityById.Remove(id);
         }
 
         private static bool IsVehicleLight(Light light)

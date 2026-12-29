@@ -36,7 +36,7 @@ namespace Afareet.Vehicle
         public static void SetIntensity(float value01)
         {
             EnsureLoaded();
-            intensity = Mathf.Clamp01(value01);
+            intensity = float.IsNaN(value01) ? intensity : Mathf.Clamp01(value01);
             PlayerPrefs.SetFloat(IntensityKey, intensity);
             PlayerPrefs.Save();
         }
@@ -46,7 +46,10 @@ namespace Afareet.Vehicle
             if (loaded) return;
             loaded = true;
             enabled = PlayerPrefs.GetInt(EnabledKey, 1) == 1;
-            intensity = Mathf.Clamp01(PlayerPrefs.GetFloat(IntensityKey, 1f));
+            var storedIntensity = PlayerPrefs.GetFloat(IntensityKey, 1f);
+            intensity = float.IsNaN(storedIntensity)
+                ? 1f
+                : Mathf.Clamp01(storedIntensity);
         }
     }
 }

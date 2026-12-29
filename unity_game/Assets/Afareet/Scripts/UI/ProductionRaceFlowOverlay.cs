@@ -43,6 +43,9 @@ namespace Afareet.UI
         private RectTransform muteButtonRect;
         private RectTransform vehicleButtonRect;
         private RectTransform pauseStagesButtonRect;
+        private RectTransform pauseRestartButtonRect;
+        private Text pauseRestartLabel;
+        private Text resultsEarnedLabel;
         private RectTransform resultsStagesButtonRect;
         private Text pauseStagesLabel;
         private Text resultsStagesLabel;
@@ -61,6 +64,7 @@ namespace Afareet.UI
         private int lastScreenHeight;
         private AfareetLocale lastLabelLocale;
         private bool labelsInitialized;
+        private float nextResolveScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -84,7 +88,11 @@ namespace Afareet.UI
 
         private bool ResolveRuntime()
         {
-            if (race == null) race = FindFirstObjectByType<RaceDirector>();
+            if (race == null && Time.unscaledTime >= nextResolveScan)
+            {
+                nextResolveScan = Time.unscaledTime + 0.25f;
+                race = FindFirstObjectByType<RaceDirector>();
+            }
             return race != null;
         }
 
@@ -144,14 +152,21 @@ namespace Afareet.UI
                 pauseRoot,
                 "Resume Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -140f),
+                new Vector2(0f, -128f),
                 new Vector2(300f, 62f),
                 out resumeLabel);
+            pauseRestartButtonRect = CreateButtonVisual(
+                pauseRoot,
+                "Pause Restart Button",
+                new Vector2(.5f, .5f),
+                new Vector2(0f, -198f),
+                new Vector2(300f, 62f),
+                out pauseRestartLabel);
             pauseStagesButtonRect = CreateButtonVisual(
                 pauseRoot,
                 "Pause Stages Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -218f),
+                new Vector2(0f, -268f),
                 new Vector2(300f, 62f),
                 out pauseStagesLabel);
 
@@ -163,7 +178,8 @@ namespace Afareet.UI
             // previously only totals were shown, so a 4th-place finish read
             // "STARS 0" with no explanation and looked like a broken reward.
             resultsStarsLabel = CreateText(resultsRoot, "Stars Earned", new Vector2(0f, -10f), new Vector2(500f, 60f), 24, FontStyle.Bold);
-            resultsWalletLabel = CreateText(resultsRoot, "Results Wallet", new Vector2(0f, -72f), new Vector2(520f, 40f), 20, FontStyle.Bold);
+            resultsEarnedLabel = CreateText(resultsRoot, "Results Earned", new Vector2(0f, -58f), new Vector2(560f, 40f), 22, FontStyle.Bold);
+            resultsWalletLabel = CreateText(resultsRoot, "Results Wallet", new Vector2(0f, -96f), new Vector2(520f, 36f), 18, FontStyle.Bold);
             restartButtonRect = CreateButtonVisual(
                 resultsRoot,
                 "Restart Button",
@@ -377,6 +393,13 @@ namespace Afareet.UI
                 return;
             }
 
+            if (race.IsPaused && Contains(pauseRestartButtonRect, screenPoint))
+            {
+                AudioSettings.RequestUiClick();
+                race.RestartRace();
+                return;
+            }
+
             if (race.IsPaused && Contains(pauseStagesButtonRect, screenPoint))
             {
                 AudioSettings.RequestUiClick();
@@ -470,6 +493,7 @@ namespace Afareet.UI
                 resultsTitle.text = RuntimeLocalization.Text("results");
                 restartLabel.text = RuntimeLocalization.Text("restart");
                 pauseStagesLabel.text = RuntimeLocalization.Text("stages");
+                pauseRestartLabel.text = RuntimeLocalization.Text("restart");
                 resultsStagesLabel.text = RuntimeLocalization.Text("stages");
                 masterLabel.text = RuntimeLocalization.Text("master");
                 musicLabel.text = RuntimeLocalization.Text("music");
@@ -505,13 +529,30 @@ namespace Afareet.UI
             if (!showingResults)
                 return;
 
-            var finalPosition = RaceHudLayoutPolicy.ClampPosition(race.Position);
-            positionLabel.text = $"{RuntimeLocalization.Text("position")}  {finalPosition}/4";
+            // Effective settled position (medal/drift/elimination),
+            // not live ranking: solo modes rank 1/1 and elimination
+            // ranking still counts frozen rivals. Solo medal places
+            // have no field denominator.
+            var finalPosition = race.HasResultsSummary
+                ? race.ResultsPosition
+                : RaceHudLayoutPolicy.ClampPosition(race.Position);
+            var fieldSize = race.HasResultsSummary
+                ? race.ResultsFieldSize
+                : race.FieldSize;
+            positionLabel.text = fieldSize > 1
+                ? $"{RuntimeLocalization.Text("position")}  {finalPosition}/{fieldSize}"
+                : $"{RuntimeLocalization.Text("position")}  {finalPosition}";
             timeLabel.text = $"{RuntimeLocalization.Text("time")}  {RaceHudLayoutPolicy.FormatRaceTime(race.FinishTime)}";
             var starsEarned = PlayerProfileStore.StarsForPosition(finalPosition);
             resultsStarsLabel.text =
                 $"{RuntimeLocalization.Text("stars_earned")}  {starsEarned}/3" +
                 (starsEarned == 0 ? $"\n{RuntimeLocalization.Text("top3_hint")}" : string.Empty);
+            // Earnings first (what this race paid), wallet total second.
+            resultsEarnedLabel.text = race.HasResultsSummary
+                ? $"{RuntimeLocalization.Text("earned")}  " +
+                  $"+{race.ResultsCoinsEarned} {RuntimeLocalization.Text("coins")}   " +
+                  $"+{race.ResultsSpiritEarned} {RuntimeLocalization.Text("spirit")}"
+                : string.Empty;
             resultsWalletLabel.text = $"{RuntimeLocalization.Text("total")}  {WalletText()}";
         }
 

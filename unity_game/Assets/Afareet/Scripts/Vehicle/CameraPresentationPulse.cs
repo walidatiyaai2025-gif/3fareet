@@ -15,6 +15,7 @@ namespace Afareet.Vehicle
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            if (FindFirstObjectByType<CameraPresentationInstaller>() != null) return;
             var hook = new GameObject("AFAREET_CAMERA_PRESENTATION_HOOK");
             DontDestroyOnLoad(hook);
             hook.AddComponent<CameraPresentationInstaller>();
@@ -49,16 +50,20 @@ namespace Afareet.Vehicle
 
         private sealed class CameraPresentationInstaller : MonoBehaviour
         {
+            private float nextScan;
+
             private void Update()
             {
-                var cameras = FindObjectsByType<Camera>(FindObjectsSortMode.None);
-                foreach (var camera in cameras)
+                // Persistent + throttled: the racing camera is destroyed
+                // and rebuilt on every stage change, so each new camera
+                // needs the pulse installed again.
+                if (Time.unscaledTime < nextScan) return;
+                nextScan = Time.unscaledTime + 0.5f;
+                foreach (var camera in FindObjectsByType<Camera>(FindObjectsSortMode.None))
                 {
                     if (camera.GetComponent<ChaseCamera>() == null) continue;
                     if (camera.GetComponent<CameraPresentationPulse>() == null)
                         camera.gameObject.AddComponent<CameraPresentationPulse>();
-                    Destroy(gameObject);
-                    return;
                 }
             }
         }

@@ -5,10 +5,13 @@ namespace Afareet.World
     public sealed class CairoSkylineSilhouettePass : MonoBehaviour
     {
         private bool built;
+        private Transform builtForAnchor;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<CairoSkylineSilhouettePass>() != null) return;
             var host = new GameObject("CAIRO SKYLINE SILHOUETTES");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<CairoSkylineSilhouettePass>();
@@ -16,7 +19,10 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (built) return;
+            if (built && builtForAnchor != null) return;
+            built = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var a = Waypoint(9);
             var b = Waypoint(33);
             var c = Waypoint(57);
@@ -29,6 +35,7 @@ namespace Afareet.World
             Cluster(a, -1f, 44f, dark, purple);
             Cluster(b, 1f, 50f, dark, cyan);
             Cluster(c, -1f, 48f, dark, purple);
+            builtForAnchor = a;
             built = true;
         }
 
@@ -43,6 +50,7 @@ namespace Afareet.World
             var root = new GameObject("Cairo Skyline Cluster").transform;
             root.position = anchor.position + anchor.right * side * distance;
             root.rotation = anchor.rotation;
+            root.SetParent(anchor, true);
 
             for (var i = -2; i <= 2; i++)
             {

@@ -22,9 +22,13 @@ namespace Afareet.Rendering
         private DynamicResolutionPolicy dynamicResolution;
         private MobileRenderTier autoCeilingTier = MobileRenderTier.Mid;
         private bool manualOverride;
-        private readonly Dictionary<int, float> authoredFarClipByCameraId = new();
+        private readonly Dictionary<ulong, float> authoredFarClipByCameraId = new();
 
         public static MobileRenderTier CurrentTier { get; private set; } = MobileRenderTier.Mid;
+        /// <summary>True after the first auto/manual tier has been applied.
+        /// Consumers that gate on the budget (post) treat pre-apply as
+        /// the Mid default instead of the zero-valued budget struct.</summary>
+        public static bool HasAppliedTier { get; private set; }
         public static QualityTierBudget CurrentBudget { get; private set; }
         public static float CurrentRenderScale { get; private set; } = 1f;
         public static event Action<QualityTierBudget> TierChanged;
@@ -47,6 +51,25 @@ namespace Afareet.Rendering
                 PlayerPrefs.DeleteKey(MobileRenderQualityPolicy.OverridePlayerPrefsKey);
             PlayerPrefs.Save();
             ReloadFromSettings();
+        }
+
+        /// <summary>
+        /// Bootstrap activation point: guarantee the device tier is
+        /// auto-detected and applied before the stage-select screen /
+        /// first stage build read it, regardless of AfterSceneLoad /
+        /// Start ordering between the self-installing passes.
+        /// </summary>
+        public static void EnsureBootedAndApplied()
+        {
+            var controller = FindFirstObjectByType<MobileRenderQualityController>();
+            if (controller == null)
+            {
+                var host = new GameObject("AFAREET BUILT-IN RENDER QUALITY");
+                DontDestroyOnLoad(host);
+                controller = host.AddComponent<MobileRenderQualityController>();
+            }
+            if (!HasAppliedTier)
+                controller.LoadSelectAndApply();
         }
 
         public static void ReloadFromSettings()
@@ -185,6 +208,7 @@ namespace Afareet.Rendering
                 ConfigureCameras(profile);
 
                 CurrentBudget = new QualityTierBudget(tier, profile, targetFps);
+                HasAppliedTier = true;
                 TierChanged?.Invoke(CurrentBudget);
 
                 Debug.Log(
@@ -204,7 +228,7 @@ namespace Afareet.Rendering
                 camera.allowDynamicResolution = true;
                 // Env-detail ceiling as far clip, restored from the authored
                 // value when the tier steps back up.
-                var id = camera.GetInstanceID();
+                var id = EntityId.ToULong(camera.GetEntityId());
                 if (!authoredFarClipByCameraId.TryGetValue(id, out var authoredFar))
                 {
                     authoredFar = camera.farClipPlane;

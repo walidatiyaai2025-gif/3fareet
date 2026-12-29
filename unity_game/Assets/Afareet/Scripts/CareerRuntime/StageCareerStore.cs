@@ -123,6 +123,10 @@ namespace Afareet.CareerRuntime
         public static bool TryPurchaseStage(string stageId)
         {
             EnsureLoaded();
+            // Stage save unwritable: coins would be spent (persisted
+            // wallet) for an unlock that vanishes on restart.
+            if (saveBlocked)
+                return false;
             var definition = StageRegistry.Find(stageId);
             if (definition == null || !CanPurchase(definition))
                 return false;

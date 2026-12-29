@@ -45,7 +45,15 @@ namespace Afareet.UI
             ["back"] = "BACK",
             ["unlocked"] = "UNLOCKED",
             ["not_enough_coins"] = "NOT ENOUGH COINS",
-            ["race_now"] = "RACE"
+            ["race_now"] = "RACE",
+            ["haptics"] = "HAPTICS",
+            ["quality"] = "QUALITY",
+            ["handling"] = "HANDLING",
+            ["on"] = "ON",
+            ["off"] = "OFF",
+            ["auto"] = "AUTO",
+            ["wrong_way"] = "WRONG WAY!",
+            ["earned"] = "EARNED"
         };
 
         private static readonly Dictionary<string, string> Ar = new()
@@ -86,13 +94,30 @@ namespace Afareet.UI
             ["back"] = "\u0631\u062c\u0648\u0639",
             ["unlocked"] = "\u062a\u0645 \u0627\u0644\u0641\u062a\u062d",
             ["not_enough_coins"] = "\u0639\u0645\u0644\u0627\u062a \u063a\u064a\u0631 \u0643\u0627\u0641\u064a\u0629",
-            ["race_now"] = "\u0627\u0644\u0639\u0628 \u0627\u0644\u0622\u0646"
+            ["race_now"] = "\u0627\u0644\u0639\u0628 \u0627\u0644\u0622\u0646",
+            ["haptics"] = "\u0627\u0647\u062a\u0632\u0627\u0632",
+            ["quality"] = "\u0627\u0644\u062c\u0648\u062f\u0629",
+            ["handling"] = "\u0627\u0644\u062a\u062d\u0643\u0645",
+            ["on"] = "\u062a\u0634\u063a\u064a\u0644",
+            ["off"] = "\u0625\u064a\u0642\u0627\u0641",
+            ["auto"] = "\u062a\u0644\u0642\u0627\u0626\u064a",
+            ["wrong_way"] = "\u0639\u0643\u0633 \u0627\u0644\u0627\u062a\u062c\u0627\u0647!",
+            ["earned"] = "\u0643\u0633\u0628\u062a"
         };
+
+        private const string LocalePlayerPrefsKey = "afareet.locale";
 
         public static AfareetLocale Locale { get; private set; } = Detect();
         public static bool IsRtl => Locale == AfareetLocale.Arabic;
 
-        public static void SetLocale(AfareetLocale locale) => Locale = locale;
+        public static void SetLocale(AfareetLocale locale)
+        {
+            Locale = locale;
+            PlayerPrefs.SetString(
+                LocalePlayerPrefsKey,
+                locale == AfareetLocale.Arabic ? "ar" : "en");
+            PlayerPrefs.Save();
+        }
 
         public static string Text(string key)
         {
@@ -100,7 +125,16 @@ namespace Afareet.UI
             return table.TryGetValue(key, out var value) ? value : key;
         }
 
-        private static AfareetLocale Detect() =>
-            Application.systemLanguage == SystemLanguage.Arabic ? AfareetLocale.Arabic : AfareetLocale.English;
+        private static AfareetLocale Detect()
+        {
+            // Player's explicit toggle wins over device language and
+            // survives restarts; first run follows the device.
+            var saved = PlayerPrefs.GetString(LocalePlayerPrefsKey, string.Empty);
+            if (saved == "ar") return AfareetLocale.Arabic;
+            if (saved == "en") return AfareetLocale.English;
+            return Application.systemLanguage == SystemLanguage.Arabic
+                ? AfareetLocale.Arabic
+                : AfareetLocale.English;
+        }
     }
 }

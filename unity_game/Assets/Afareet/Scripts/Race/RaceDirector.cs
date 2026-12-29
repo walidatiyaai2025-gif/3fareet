@@ -37,6 +37,16 @@ namespace Afareet.Race
         private float paceFeedAccumulator;
         private IReadOnlyList<RankedRaceEntry> aiDecisionRankedSnapshot;
         private RaceRewardSettlementSnapshot playerFinishRewardSnapshot;
+        private float goFlashUntilUnscaledTime = -1f;
+        private float wrongWaySeconds;
+        // Effective results summary published by bootstrap after
+        // settlement (mode medal/elimination position + earnings).
+        // The results panel must show these, not live race.Position
+        // (always 1/4 in solo modes) or wallet totals alone.
+        private int resultsPosition;
+        private int resultsFieldSize;
+        private int resultsCoinsEarned;
+        private int resultsSpiritEarned;
 
         public RaceRoundPhase Phase => round?.Phase ?? RaceRoundPhase.Ready;
         public float RaceTime => PlayerRuntime?.Lap.ElapsedTime ?? 0f;
@@ -50,10 +60,48 @@ namespace Afareet.Race
         {
             get
             {
-                if (Phase != RaceRoundPhase.Countdown) return string.Empty;
-                var remaining = round.CountdownRemaining;
-                return remaining > 1f ? Mathf.CeilToInt(remaining).ToString() : remaining > 0f ? "GO!" : string.Empty;
+                if (Phase == RaceRoundPhase.Countdown)
+                    return Mathf.Max(1, Mathf.CeilToInt(round.CountdownRemaining)).ToString();
+                // "GO!" only once racers are actually released, held
+                // briefly so the pulse/haptics/music fire on green.
+                if (Phase == RaceRoundPhase.Racing &&
+                    Time.unscaledTime < goFlashUntilUnscaledTime)
+                    return "GO!";
+                return string.Empty;
             }
+        }
+
+        /// <summary>Racers in this race (1 = solo mode).</summary>
+        public int FieldSize => racers.Count;
+
+        /// <summary>Sustained driving against the checkpoint order.
+        /// Hairpins can dip the velocity/track dot product briefly,
+        /// so this only turns true after a full second against the
+        /// segment direction at real speed.</summary>
+        public bool IsPlayerWrongWay => wrongWaySeconds >= 1f;
+
+        public bool HasResultsSummary => resultsPosition > 0;
+        public int ResultsPosition => resultsPosition;
+        public int ResultsFieldSize => resultsFieldSize;
+        public int ResultsCoinsEarned => resultsCoinsEarned;
+        public int ResultsSpiritEarned => resultsSpiritEarned;
+
+        public void PublishResultsSummary(
+            int position, int fieldSize, int coinsEarned, int spiritEarned)
+        {
+            resultsPosition = Math.Max(1, Math.Min(4, position));
+            resultsFieldSize = Math.Max(1, fieldSize);
+            resultsCoinsEarned = Math.Max(0, coinsEarned);
+            resultsSpiritEarned = Math.Max(0, spiritEarned);
+        }
+
+        private void ClearResultsSummary()
+        {
+            resultsPosition = 0;
+            resultsFieldSize = 0;
+            resultsCoinsEarned = 0;
+            resultsSpiritEarned = 0;
+            wrongWaySeconds = 0f;
         }
 
         public int Position => CalculatePosition(player);
@@ -102,6 +150,7 @@ namespace Afareet.Race
             nextPowerUpDecisionRaceTime = 0d;
             aiDecisionRankedSnapshot = null;
             playerFinishRewardSnapshot = null;
+            ClearResultsSummary();
 
             PrepareRacer(player, "PLAYER", 0);
             for (var i = 0; i < registeredRivals.Count; i++)
@@ -149,6 +198,7 @@ namespace Afareet.Race
             nextPowerUpDecisionRaceTime = 0d;
             aiDecisionRankedSnapshot = null;
             racersReleased = false;
+            ClearResultsSummary();
             SetPausedInternal(false);
             FreezeRacers();
             round.BeginCountdown();
@@ -162,9 +212,12 @@ namespace Afareet.Race
             return true;
         }
 
+        /// <summary>Restart from results, pause (mid-race) or
+        /// countdown. The aborted run settles nothing: rewards/cup/
+        /// daily only record on the Results transition.</summary>
         public bool RestartRace()
         {
-            if (round == null || Phase != RaceRoundPhase.Results) return false;
+            if (round == null || Phase == RaceRoundPhase.Ready) return false;
 
             SetPausedInternal(false);
             round.RestartRound();
@@ -259,6 +312,7 @@ namespace Afareet.Race
 
         private void FixedUpdate()
         {
+            UpdateWrongWay();
             FeedRivalPaceGaps();
 
             if (Phase != RaceRoundPhase.Racing || IsPaused || powerUpRuntime == null || powerUpRuntimeDirty)
@@ -376,6 +430,37 @@ namespace Afareet.Race
                     racers[i].Car.GetComponent<RivalResetController>()
                         ?.RequestReset();
             }
+        }
+
+        private void UpdateWrongWay()
+        {
+            var runtime = PlayerRuntime;
+            if (Phase != RaceRoundPhase.Racing || IsPaused ||
+                runtime == null || track == null || track.Waypoints.Count < 2)
+            {
+                wrongWaySeconds = 0f;
+                return;
+            }
+            var expected = runtime.Checkpoints.ExpectedCheckpointIndex;
+            if (expected < 0 || expected >= track.Waypoints.Count)
+            {
+                wrongWaySeconds = 0f;
+                return;
+            }
+            var count = track.Waypoints.Count;
+            var segment = track.Waypoints[expected].position -
+                          track.Waypoints[(expected - 1 + count) % count].position;
+            segment.y = 0f;
+            var velocity = runtime.Car.Velocity;
+            velocity.y = 0f;
+            // >8 m/s mostly against the segment direction. Slow
+            // reversing/recovery never accumulates.
+            var against = segment.sqrMagnitude > .01f &&
+                          velocity.sqrMagnitude > 64f &&
+                          Vector3.Dot(velocity.normalized, segment.normalized) < -.5f;
+            wrongWaySeconds = against
+                ? wrongWaySeconds + Time.fixedDeltaTime
+                : 0f;
         }
 
         private float ProgressMeters(RacerRuntime runtime, float averageSegmentMeters)
@@ -514,6 +599,7 @@ namespace Afareet.Race
 
         private void OnRoundRaceStarted()
         {
+            goFlashUntilUnscaledTime = Time.unscaledTime + .8f;
             for (var i = 1; i < racers.Count; i++)
                 if (!racers[i].Lap.IsStarted) racers[i].Lap.StartRace();
             ReleaseRacers();
@@ -706,7 +792,12 @@ namespace Afareet.Race
             aiDecisionRankedSnapshot = null;
             ResetPowerUpDriveModifiers();
             UnsubscribeRound();
-            if (IsPaused) Time.timeScale = 1f;
+            if (IsPaused)
+            {
+                IsPaused = false;
+                Time.timeScale = 1f;
+                PauseChanged?.Invoke(false);
+            }
         }
     }
 }

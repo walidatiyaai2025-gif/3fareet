@@ -5,10 +5,13 @@ namespace Afareet.World
     public sealed class CairoStreetIdentityPass : MonoBehaviour
     {
         private bool built;
+        private Transform builtForAnchor;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<CairoStreetIdentityPass>() != null) return;
             var host = new GameObject("CAIRO STREET IDENTITY PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<CairoStreetIdentityPass>();
@@ -16,7 +19,10 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (built) return;
+            if (built && builtForAnchor != null) return;
+            built = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var a = Waypoint(6);
             var b = Waypoint(24);
             var c = Waypoint(42);
@@ -32,6 +38,7 @@ namespace Afareet.World
             BuildCornerFangs(b, cyan, gold, dark, 1f);
             BuildStreetGate(c, "GIZA SPIRIT", gold, cyan, dark, 1f);
             BuildCornerFangs(d, purple, cyan, dark, -1f);
+            builtForAnchor = a;
             built = true;
         }
 
@@ -46,6 +53,7 @@ namespace Afareet.World
             var root = new GameObject($"Street Gate // {label}").transform;
             root.position = anchor.position + anchor.right * side * 12.2f;
             root.rotation = anchor.rotation;
+            root.SetParent(anchor, true);
 
             Part(root, "Street Gate Post L", new Vector3(-2.8f, 2.2f, 0f), new Vector3(.35f, 4.4f, .35f), dark, Quaternion.identity);
             Part(root, "Street Gate Post R", new Vector3(2.8f, 2.2f, 0f), new Vector3(.35f, 4.4f, .35f), dark, Quaternion.identity);
@@ -59,6 +67,7 @@ namespace Afareet.World
             var root = new GameObject("Cairo Corner Fang Landmark").transform;
             root.position = anchor.position + anchor.right * side * 10.8f;
             root.rotation = anchor.rotation;
+            root.SetParent(anchor, true);
 
             Part(root, "Corner Spine", new Vector3(0f, 1.7f, 0f), new Vector3(.28f, 3.4f, .28f), dark, Quaternion.identity);
             for (var i = 0; i < 3; i++)

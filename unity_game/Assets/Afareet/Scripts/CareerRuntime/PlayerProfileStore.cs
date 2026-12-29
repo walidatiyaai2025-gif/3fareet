@@ -173,6 +173,7 @@ namespace Afareet.CareerRuntime
             int position, double rewardMultiplier, string settlementClaimId)
         {
             EnsureLoaded();
+            position = Math.Max(1, Math.Min(4, position));
             var definition = CurrentDefinition;
             var stars = StarsForPosition(position);
 
@@ -237,6 +238,11 @@ namespace Afareet.CareerRuntime
         {
             EnsureLoaded();
             if (amount < 0)
+                return false;
+            // Profile save is preserved-but-unwritable: a spend would
+            // vanish on restart while the purchased unlock (saved by
+            // its own store) persisted — free permanent unlocks.
+            if (profileSaveBlocked)
                 return false;
             var result = ProfileService.SpendCoins(profile, amount);
             if (result.Status != WalletSpendStatus.Spent)

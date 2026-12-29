@@ -12,10 +12,12 @@ namespace Afareet.UI
         private Texture2D white;
         private GUIStyle label;
         private GUIStyle subLabel;
+        private float nextResolveScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            if (FindFirstObjectByType<RaceStartPulse>() != null) return;
             var host = new GameObject("RACE START PULSE");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<RaceStartPulse>();
@@ -30,8 +32,14 @@ namespace Afareet.UI
 
         private void Update()
         {
-            if (race == null) race = FindFirstObjectByType<RaceDirector>();
-            if (race == null) return;
+            if (race == null)
+            {
+                lastText = string.Empty;
+                if (Time.unscaledTime < nextResolveScan) return;
+                nextResolveScan = Time.unscaledTime + 0.25f;
+                race = FindFirstObjectByType<RaceDirector>();
+                if (race == null) return;
+            }
 
             var text = race.CountdownText;
             if (!string.IsNullOrEmpty(text) && text != lastText)

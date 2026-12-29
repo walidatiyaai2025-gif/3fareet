@@ -13,10 +13,12 @@ namespace Afareet.Vehicle
         private Vector3 haloBaseScale;
         private float nitroBlend;
         private bool built;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<HeroFasciaDetailPass>() != null) return;
             var host = new GameObject("AFAREET HERO FASCIA DETAIL PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<HeroFasciaDetailPass>();
@@ -24,8 +26,12 @@ namespace Afareet.Vehicle
 
         private void Update()
         {
+            if (built && car == null)
+                built = false; // hero destroyed on stage teardown
             if (!built)
             {
+                if (Time.unscaledTime < nextScan) return;
+                nextScan = Time.unscaledTime + 0.5f;
                 var hero = GameObject.Find("PLAYER HERO — AFAREET");
                 if (hero == null) return;
                 car = hero.GetComponent<ArcadeCarController>();

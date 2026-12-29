@@ -39,6 +39,7 @@ namespace Afareet.UI.Menu
         private bool recorded;
         private string bannerFlash = string.Empty;
         private float bannerFlashUntil;
+        private RaceRoundPhase lastPhase = RaceRoundPhase.Ready;
 
         private RectTransform safeRoot;
         private GameObject bannerPanel;
@@ -107,9 +108,14 @@ namespace Afareet.UI.Menu
             if (race == null || mode == null || bannerPanel == null)
                 return;
 
-            // Restart from results: fresh mode state for the new run.
-            if (recorded && race.Phase != RaceRoundPhase.Results)
+            // Fresh mode state on every countdown entry: covers
+            // restart from results AND pause-menu restart mid-race
+            // (drift score, elimination alive-set and deactivated
+            // rivals must not leak into the new run).
+            if (race.Phase == RaceRoundPhase.Countdown &&
+                lastPhase != RaceRoundPhase.Countdown)
                 ResetModeState();
+            lastPhase = race.Phase;
 
             var racing = race.Phase == RaceRoundPhase.Racing && !race.IsPaused;
             if (racing && mode.Id == RaceModeId.Drift)
@@ -145,7 +151,14 @@ namespace Afareet.UI.Menu
 
             var positions = new List<int> { race.Position };
             for (var i = 0; i < rivals.Count; i++)
+            {
+                // A missing rival is already out; the old 99 sentinel
+                // made the ghost the elimination victim and wasted
+                // the tick (and the alive count) on nobody.
+                if (rivals[i] == null)
+                    alive[i + 1] = false;
                 positions.Add(rivals[i] != null ? race.PositionOf(rivals[i]) : 99);
+            }
             var victim = ModeRaceRules.EliminationVictimIndex(positions, alive);
             if (victim < 0)
                 return;

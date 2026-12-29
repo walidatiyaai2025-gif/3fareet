@@ -23,6 +23,18 @@ namespace Afareet.Tests.Race.AI
             AiPerception.ClearRoad(100f, 0f, 0f, 5.4f, severity);
 
         [Test]
+        public void ResetForRestartClearsRubberBand()
+        {
+            var brain = AiDriverBrain.ForRival(
+                0, 1, StageAiProfile.CairoNightId, AiDifficultyTier.Club);
+            for (var i = 0; i < 200; i++)
+                brain.Step(Input(ClearRoad(), paceGap: -200f), 0.05f);
+            Assert.That(brain.RubberBandMultiplier, Is.Not.EqualTo(1f));
+            brain.ResetForRestart();
+            Assert.That(brain.RubberBandMultiplier, Is.EqualTo(1f));
+        }
+
+        [Test]
         public void CruiseCommandIsSaneAndPaceCapped()
         {
             var brain = AiDriverBrain.ForRival(

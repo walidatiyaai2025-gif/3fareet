@@ -56,8 +56,8 @@ namespace Afareet.Vehicle
         private ArcadeSurfaceKind previousSurface = ArcadeSurfaceKind.Asphalt;
         private bool nitroWasActive;
         private float nextNearMissScan;
-        private readonly Dictionary<int, float> nearMissCooldownUntil =
-            new Dictionary<int, float>();
+        private readonly Dictionary<ulong, float> nearMissCooldownUntil =
+            new Dictionary<ulong, float>();
 
         private bool IsPlayer => car != null && car.AcceptsPlayerInput;
 
@@ -174,7 +174,7 @@ namespace Afareet.Vehicle
                 var alongside = Mathf.Abs(Vector3.Dot(offset.normalized, transform.forward));
                 if (alongside > 0.72f) continue;
 
-                var id = other.GetInstanceID();
+                var id = EntityId.ToULong(other.GetEntityId());
                 if (nearMissCooldownUntil.TryGetValue(id, out var until)
                     && Time.unscaledTime < until)
                     continue;

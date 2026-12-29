@@ -63,7 +63,7 @@ namespace Afareet.Race
         public void RestartRound()
         {
             EnsureConfigured();
-            flow.Restart();
+            flow.ResetToReady();
             lapTracker.Configure(checkpointCount, totalLaps);
             RoundReset?.Invoke();
         }

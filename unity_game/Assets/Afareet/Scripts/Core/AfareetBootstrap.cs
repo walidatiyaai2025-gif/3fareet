@@ -144,24 +144,51 @@ namespace Afareet.Core
             // new stage's route by name-scanning passes.
             yield return null;
 
+            var buildFailed = false;
             try
             {
                 BuildRace(definition);
             }
             catch (Exception exception)
             {
+                // NOTE: no yield inside catch (CS1631); the fallback
+                // teardown/build below runs after the catch block.
+                buildFailed = true;
                 Debug.LogError(
                     $"AFAREET_STAGE_BUILD_FAILED stage={definition.Id} " +
                     $"reason={exception.GetType().Name} verified=false");
+            }
+
+            // Outside the catch: yield is illegal inside a catch
+            // clause (CS1631, audit A).
+            if (buildFailed)
+            {
                 // Never strand the player on a loading screen: fall back
-                // to stage 1, which is always buildable.
+                // to stage 1, which is always buildable. If even the
+                // fallback throws, return to the main menu instead of
+                // leaving loadingStage latched (which would silently
+                // swallow every later stage choice).
+                TeardownRace();
+                CairoTrafficPass.NotifyStageChanged();
+                yield return null;
+                var fallbackBuilt = false;
                 if (definition.Id != StageRegistry.Default.Id)
                 {
-                    TeardownRace();
-                    CairoTrafficPass.NotifyStageChanged();
-                    yield return null;
-                    BuildRace(StageRegistry.Default);
+                    try
+                    {
+                        BuildRace(StageRegistry.Default);
+                        fallbackBuilt = true;
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogError(
+                            "AFAREET_STAGE_FALLBACK_FAILED " +
+                            $"reason={exception.GetType().Name} verified=false");
+                        TeardownRace();
+                    }
                 }
+                if (!fallbackBuilt)
+                    MainMenuOverlay.Show();
             }
 
             StageSelectOverlay.HideLoading();
@@ -269,6 +296,7 @@ namespace Afareet.Core
 
         private void TeardownRace()
         {
+            CairoMusicLifecycle.SetGamePaused(false);
             if (modeController != null)
                 modeController.Teardown();
             if (photoMode != null)
@@ -332,22 +360,36 @@ namespace Afareet.Core
                 return;
             resultsSettled = true;
 
+            // Publish the effective position even if settlement throws,
+            // so the results panel never falls back to live ranking
+            // (1/4 in solo modes, pre-elimination order in Elimination).
+            race.PublishResultsSummary(
+                position, (modeController?.Mode?.RivalCount ?? 3) + 1, 0, 0);
             try
             {
                 var nodeId = PlayerProfileStore.CurrentDefinition.Node.Id;
                 var multiplier = race.HasPlayerFinishRewardSnapshot
                     ? race.PlayerFinishRewardSnapshot.RewardMultiplier
                     : 1d;
+                // One claim id for the whole settlement: base reward,
+                // mode bonus, cup and daily all derive from it, so a
+                // re-entry can never half-double-pay.
+                var claimTicks = DateTime.UtcNow.Ticks;
                 var summary = PlayerProfileStore.SettleRaceResults(
                     position,
                     multiplier,
-                    $"race:{nodeId}:{DateTime.UtcNow.Ticks}");
+                    $"race:{nodeId}:{claimTicks}");
                 var stageSummary = StageCareerStore.RecordStageResult(
                     currentStage?.Id, position);
                 // Mode bests + bonus/cup/daily payouts (idempotent claim
                 // ids derived from this settlement).
-                modeController?.RecordOutcome(
-                    position, finishTime, $"{nodeId}:{DateTime.UtcNow.Ticks}");
+                var modeSummary = modeController?.RecordOutcome(
+                    position, finishTime, $"{nodeId}:{claimTicks}");
+                race.PublishResultsSummary(
+                    position,
+                    (modeController?.Mode?.RivalCount ?? 3) + 1,
+                    summary.CoinsGranted + (modeSummary?.BonusCoinsGranted ?? 0),
+                    summary.SpiritGranted + (modeSummary?.BonusSpiritGranted ?? 0));
                 Debug.Log(
                     $"AFAREET_RACE_SETTLED node={summary.NodeId} " +
                     $"stage={stageSummary.StageId} " +

@@ -50,7 +50,6 @@ namespace Afareet.Vehicle
     public sealed class AfareetPostFxPass : MonoBehaviour
     {
         private const string ReducedMotionKey = "afareet.camera.reduced_motion";
-        private const string RenderQualityOverrideKey = "afareet.render_quality";
         private const string StagesKey = "afareet.stages.v1";
 
         private static string stageIdOverride;
@@ -86,6 +85,7 @@ namespace Afareet.Vehicle
         private ArcadeCarController car;
         private float nitroBlend;
         private float resolveTimer;
+        private float nextCarScan;
         private StageGrade grade;
         private PostFxBudget budget;
         private bool logged;
@@ -93,7 +93,7 @@ namespace Afareet.Vehicle
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
-            if (FindFirstObjectByType<AfareetPostFxPass>() != null) return;
+            if (FindFirstObjectByType<Installer>() != null) return;
             var host = new GameObject("AFAREET POST FX INSTALLER");
             DontDestroyOnLoad(host);
             host.AddComponent<Installer>();
@@ -124,8 +124,9 @@ namespace Afareet.Vehicle
                 ResolveStageAndBudget();
             }
 
-            if (car == null)
+            if (car == null && Time.unscaledTime >= nextCarScan)
             {
+                nextCarScan = Time.unscaledTime + 0.25f;
                 var chase = GetComponent<ChaseCamera>();
                 if (chase != null && chase.Target != null)
                     car = chase.Target.GetComponent<ArcadeCarController>();
@@ -146,17 +147,18 @@ namespace Afareet.Vehicle
                 CurrentStageId, AfareetPostFxQualityHooks.WeatherOverride);
             grade = PostFxPolicy.GradeForStage(CurrentStageId);
 
-            var tier = VehicleVfxBudgetPolicy.TierFromOverride(
-                PlayerPrefs.GetString(RenderQualityOverrideKey, string.Empty),
-                VehicleVfxBudgetPolicy.TierFromSystemMemoryMb(SystemInfo.systemMemorySize));
-            budget = PostFxPolicy.BudgetForTier(tier, ReducedMotion);
+            // Tier truth is the quality controller (auto-detect +
+            // pause settings), via QualityTierBridge.
+            budget = PostFxPolicy.BudgetForTier(QualityTierBridge.VfxTier, ReducedMotion);
 
             if (racingCamera != null)
             {
                 // HDR lets emissive lamps/neon (emission up to ~3.4) bloom
                 // properly; Low stays LDR single-pass. MSAA stays on so the
                 // quality controller's antiAliasing still applies.
-                racingCamera.allowHDR = budget.Hdr && AfareetPostFxQualityHooks.Enabled;
+                racingCamera.allowHDR = budget.Hdr &&
+                    AfareetPostFxQualityHooks.Enabled &&
+                    QualityTierBridge.PostEnabledByTier;
                 racingCamera.allowMSAA = true;
             }
 
@@ -176,7 +178,8 @@ namespace Afareet.Vehicle
 
         private void OnRenderImage(RenderTexture source, RenderTexture destination)
         {
-            if (material == null || !AfareetPostFxQualityHooks.Enabled)
+            if (material == null || !AfareetPostFxQualityHooks.Enabled ||
+                !QualityTierBridge.PostEnabledByTier)
             {
                 Graphics.Blit(source, destination);
                 return;

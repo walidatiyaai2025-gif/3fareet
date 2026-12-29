@@ -6,11 +6,13 @@ namespace Afareet.Vehicle
     public sealed class HeroNitroTrailPass : MonoBehaviour
     {
         private ArcadeCarController car;
+        private float nextScan;
         private TrailRenderer trail;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<HeroNitroTrailPass>() != null) return;
             var host = new GameObject("AFAREET HERO NITRO TRAIL PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<HeroNitroTrailPass>();
@@ -20,6 +22,8 @@ namespace Afareet.Vehicle
         {
             if (car == null)
             {
+                if (Time.unscaledTime < nextScan) return;
+                nextScan = Time.unscaledTime + 0.5f;
                 var hero = GameObject.Find("PLAYER HERO — AFAREET");
                 if (hero == null) return;
                 car = hero.GetComponent<ArcadeCarController>();
@@ -27,6 +31,11 @@ namespace Afareet.Vehicle
                 trail = CreateTrail(hero.transform);
             }
 
+            if (trail == null)
+            {
+                car = null;
+                return;
+            }
             var active = car.NitroActive && car.NitroEnergy > 0f;
             var speed = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 160f);
             trail.emitting = active;

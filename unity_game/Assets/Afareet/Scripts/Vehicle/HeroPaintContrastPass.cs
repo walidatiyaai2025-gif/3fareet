@@ -6,10 +6,13 @@ namespace Afareet.Vehicle
     public sealed class HeroPaintContrastPass : MonoBehaviour
     {
         private bool built;
+        private Transform builtForHero;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<HeroPaintContrastPass>() != null) return;
             var host = new GameObject("AFAREET HERO PAINT CONTRAST PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<HeroPaintContrastPass>();
@@ -17,9 +20,15 @@ namespace Afareet.Vehicle
 
         private void Update()
         {
-            if (built) return;
+            // Parts are children of the hero, so they die with it on
+            // stage teardown; rebuild for the next hero.
+            if (built && builtForHero != null) return;
+            built = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var hero = GameObject.Find("PLAYER HERO — AFAREET");
             if (hero == null) return;
+            builtForHero = hero.transform;
 
             var matte = RuntimeMaterials.Lit(new Color(.006f, .007f, .014f), .25f, .38f);
             var purple = RuntimeMaterials.Lit(new Color(.34f, .015f, .66f), .45f, .72f, 1.2f);

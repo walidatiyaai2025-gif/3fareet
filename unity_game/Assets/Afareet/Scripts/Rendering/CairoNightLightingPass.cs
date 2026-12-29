@@ -269,7 +269,12 @@ namespace Afareet.Rendering
             var renderer = root.AddComponent<MeshRenderer>();
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
-            var shader = Shader.Find("Sprites/Default");
+            // Built-in shader may be stripped from the player build;
+            // fall back to the always-included Resources soft-particle
+            // shader (same _Color/_MainTex contract) before giving up
+            // on contact shadows.
+            var shader = Shader.Find("Sprites/Default")
+                ?? Resources.Load<Shader>("AfareetSoftParticle");
             if (shader == null)
             {
                 renderer.enabled = false;

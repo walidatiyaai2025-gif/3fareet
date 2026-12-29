@@ -6,6 +6,7 @@ namespace Afareet.Vehicle
     public sealed class HeroSignatureLightPass : MonoBehaviour
     {
         private ArcadeCarController car;
+        private float nextScan;
         private Light frontLight;
         private Light rearLight;
         private Light leftRimGlow;
@@ -15,6 +16,7 @@ namespace Afareet.Vehicle
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<HeroSignatureLightPass>() != null) return;
             var host = new GameObject("AFAREET HERO SIGNATURE LIGHT PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<HeroSignatureLightPass>();
@@ -24,6 +26,8 @@ namespace Afareet.Vehicle
         {
             if (car == null)
             {
+                if (Time.unscaledTime < nextScan) return;
+                nextScan = Time.unscaledTime + 0.5f;
                 var hero = GameObject.Find("PLAYER HERO — AFAREET");
                 if (hero == null) return;
                 car = hero.GetComponent<ArcadeCarController>();
@@ -36,6 +40,12 @@ namespace Afareet.Vehicle
                 AddSilhouetteParts(hero.transform);
             }
 
+            if (frontLight == null || rearLight == null ||
+                leftRimGlow == null || rightRimGlow == null)
+            {
+                car = null;
+                return;
+            }
             nitroBlend = Mathf.MoveTowards(nitroBlend, car.NitroActive ? 1f : 0f, Time.deltaTime * 4f);
             frontLight.intensity = Mathf.Lerp(2.7f, 4.1f, nitroBlend);
             rearLight.intensity = Mathf.Lerp(3.2f, 5.2f, nitroBlend);

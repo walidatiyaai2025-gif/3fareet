@@ -16,7 +16,7 @@ class Urac012RestartContractTests(unittest.TestCase):
         block = text[start:end]
 
         required = [
-            "Phase != RaceRoundPhase.Results",
+            "Phase == RaceRoundPhase.Ready",
             "round.RestartRound();",
             "racers[i].Lap.Configure(track.Waypoints.Count, totalLaps);",
             "racersReleased = false;",
@@ -37,7 +37,7 @@ class Urac012RestartContractTests(unittest.TestCase):
         end = text.index("private void Update()", start)
         block = text[start:end]
 
-        self.assertIn("flow.Restart();", block)
+        self.assertIn("flow.ResetToReady();", block)
         self.assertIn("lapTracker.Configure(checkpointCount, totalLaps);", block)
         self.assertIn("RoundReset?.Invoke();", block)
         self.assertLess(block.index("lapTracker.Configure(checkpointCount, totalLaps);"), block.index("RoundReset?.Invoke();"))

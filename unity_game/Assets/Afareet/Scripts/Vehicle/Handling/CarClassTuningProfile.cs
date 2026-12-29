@@ -274,6 +274,55 @@ namespace Afareet.Vehicle.Handling
                 b.HandbrakeRearGripScale);
         }
 
+        /// <summary>
+        /// Garage upgrade scaling for the authority handling model.
+        /// Without this, engine/tires/nitro purchases only scaled the
+        /// legacy ArcadeCarConfig, which the default authority adapter
+        /// never reads — paid upgrades did nothing. Scales are the
+        /// GarageEffects multipliers (1 = stock); invalid scales fall
+        /// back to 1 so a bad caller cannot brick the car.
+        /// </summary>
+        public CarClassTuningProfile WithGarageScales(
+            float accelerationScale, float maxSpeedScale,
+            float gripScale, float driftGripScale, float steerScale,
+            float nitroForceScale, float nitroConsumptionScale,
+            float nitroRechargeScale)
+        {
+            var accel = ValidScale(accelerationScale);
+            var topSpeed = ValidScale(maxSpeedScale);
+            var grip = ValidScale(gripScale);
+            var driftGrip = ValidScale(driftGripScale);
+            var steer = ValidScale(steerScale);
+            return new CarClassTuningProfile(
+                Class,
+                MassKilograms, WheelbaseMeters, TrackWidthMeters,
+                CenterOfGravityHeightMeters, StaticFrontLoadShare,
+                MaxSpeedMetersPerSecond * topSpeed,
+                AccelerationMetersPerSecondSquared * accel,
+                BrakeDecelerationMetersPerSecondSquared,
+                ReverseMaxSpeedMetersPerSecond,
+                LowSpeedYawRateDegreesPerSecond * steer,
+                HighSpeedYawRateDegreesPerSecond * steer,
+                SteerAttackPerSecond, SteerReleasePerSecond,
+                GripPerSecond * grip,
+                // Drift grip must stay below normal grip (Validate).
+                Math.Min(DriftGripPerSecond * driftGrip,
+                         GripPerSecond * grip * 0.9f),
+                DriftTargetSlipAngleDegrees, CounterSteerAuthority,
+                DownforceGripAtTopSpeed,
+                NitroForceMetersPerSecondSquared * ValidScale(nitroForceScale),
+                NitroTopSpeedMultiplier,
+                NitroConsumptionPerSecond * ValidScale(nitroConsumptionScale),
+                NitroRefillPerSecond * ValidScale(nitroRechargeScale),
+                HandbrakeDecelerationMetersPerSecondSquared,
+                HandbrakeRearGripScale);
+        }
+
+        private static float ValidScale(float scale) =>
+            float.IsNaN(scale) || float.IsInfinity(scale) || scale <= 0f
+                ? 1f
+                : Math.Max(0.5f, Math.Min(1.5f, scale));
+
         private static float StatScale(float stat)
         {
             return 0.8f + (0.4f * HandlingMath.Clamp01(stat));

@@ -43,6 +43,21 @@ namespace Afareet.UI.Menu
         {
             if (player == null)
                 return;
+            // Performance upgrades must reach BOTH drive models: the
+            // legacy config clone (CreateUpgradedConfig) and the
+            // default authority adapter profile, which otherwise
+            // ignores the config entirely.
+            var adapter = player.HandlingAdapter;
+            if (adapter != null && adapter.Profile != null)
+            {
+                var effects = CareerModesStore.Effects;
+                adapter.Configure(adapter.Profile.WithGarageScales(
+                    effects.AccelerationScale, effects.MaxSpeedScale,
+                    effects.GripScale, effects.DriftGripScale,
+                    effects.SteerScale, effects.NitroForceScale,
+                    effects.NitroConsumptionScale,
+                    effects.NitroRechargeScale));
+            }
             var paint = CareerModesStore.SelectedPaint;
             var bodyColor = new Color(paint.BodyR, paint.BodyG, paint.BodyB);
             var accentColor = new Color(paint.AccentR, paint.AccentG, paint.AccentB);

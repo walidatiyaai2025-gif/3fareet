@@ -171,6 +171,7 @@ namespace Afareet.Race.AI
             paceGapMeters = 0f;
             behindGapMeters = float.PositiveInfinity;
             ResetRecommended = false;
+            brain.ResetForRestart();
         }
 
         /// <summary>Reset latch + 6 s cooldown: RaceDirector polls this

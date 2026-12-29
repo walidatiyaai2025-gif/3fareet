@@ -16,11 +16,13 @@ namespace Afareet.UI
         private Text timeText;
         private Text speedText;
         private Text spiritText;
+        private Text wrongWayText;
         private Image spiritFill;
         private Rect lastSafeArea;
         private int lastScreenWidth;
         private int lastScreenHeight;
         private float nextTelemetryRefreshTime;
+        private float nextResolveScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -61,7 +63,14 @@ namespace Afareet.UI
 
         private void RefreshTelemetry()
         {
-            positionText.text = $"{RuntimeLocalization.Text("position")}  {RaceHudLayoutPolicy.ClampPosition(race.Position)}/4";
+            positionText.text = race.FieldSize > 1
+                ? $"{RuntimeLocalization.Text("position")}  {RaceHudLayoutPolicy.ClampPosition(race.Position)}/{race.FieldSize}"
+                : $"{RuntimeLocalization.Text("position")}  --";
+            var wrongWay = race.IsPlayerWrongWay;
+            if (wrongWayText.transform.parent.gameObject.activeSelf != wrongWay)
+                wrongWayText.transform.parent.gameObject.SetActive(wrongWay);
+            if (wrongWay)
+                wrongWayText.text = RuntimeLocalization.Text("wrong_way");
             timeText.text = RaceHudLayoutPolicy.FormatRaceTime(race.RaceTime);
             speedText.text = $"{RaceHudLayoutPolicy.FormatSpeedKph(player.SpeedKph)}\n{RuntimeLocalization.Text("speed_unit")}";
             spiritText.text = $"{RuntimeLocalization.Text("spirit")}  {RaceHudLayoutPolicy.SpiritPercent(player.NitroEnergy)}%";
@@ -71,6 +80,10 @@ namespace Afareet.UI
 
         private bool ResolveRuntime()
         {
+            if ((player == null || race == null) &&
+                Time.unscaledTime < nextResolveScan)
+                return player != null && race != null;
+            nextResolveScan = Time.unscaledTime + 0.25f;
             if (player == null)
             {
                 var hero = GameObject.Find("PLAYER HERO — AFAREET");
@@ -103,6 +116,18 @@ namespace Afareet.UI
             // RaceHudLayoutPolicy) instead of underneath the driver's thumbs.
             speedText = Panel("Speed", new Vector2(-24, RaceHudLayoutPolicy.BottomPanelBottom), new Vector2(230, 105), TextAnchor.MiddleCenter, false, true);
             spiritText = Panel("Spirit", new Vector2(24, RaceHudLayoutPolicy.BottomPanelBottom), new Vector2(275, 74), TextAnchor.UpperCenter, true, true);
+            wrongWayText = Panel("Wrong Way", new Vector2(0, -110), new Vector2(420, 64), TextAnchor.MiddleCenter, true);
+            wrongWayText.transform.parent.GetComponent<RectTransform>().anchorMin =
+                new Vector2(.5f, 1f);
+            wrongWayText.transform.parent.GetComponent<RectTransform>().anchorMax =
+                new Vector2(.5f, 1f);
+            wrongWayText.transform.parent.GetComponent<RectTransform>().pivot =
+                new Vector2(.5f, 1f);
+            wrongWayText.transform.parent.GetComponent<RectTransform>().anchoredPosition =
+                new Vector2(0f, -110f);
+            wrongWayText.color = new Color(1f, .35f, .2f, 1f);
+            wrongWayText.fontSize = 30;
+            wrongWayText.transform.parent.gameObject.SetActive(false);
 
             var fillBg = CreateImage("Spirit Bar BG", spiritText.transform.parent, new Color(.03f, .02f, .08f, .94f));
             SetAnchored(fillBg.rectTransform, new Vector2(16, 12), new Vector2(243, 16), new Vector2(0, 0), new Vector2(0, 0));

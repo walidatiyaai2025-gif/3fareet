@@ -1,3 +1,4 @@
+using Afareet.Vehicle.Handling;
 using UnityEngine;
 
 namespace Afareet.Vehicle
@@ -23,35 +24,82 @@ namespace Afareet.Vehicle
         private float stuckDriveSeconds;
         private float recoveryInputLockRemaining;
         private ArcadeDriveModifier externalDriveModifier = ArcadeDriveModifier.Neutral();
+        private ArcadeHandlingAdapter handlingAdapter;
+
+        /// <summary>
+        /// AAA handling adapter on this car, if any (player only today).
+        /// Registered by the adapter itself in Awake because CarFactory
+        /// adds the controller first, so a GetComponent in our Awake
+        /// would miss it.
+        /// </summary>
+        public ArcadeHandlingAdapter HandlingAdapter => handlingAdapter;
+
+        /// <summary>
+        /// True while the handling adapter owns physics for this car.
+        /// While true this controller reads input, runs stuck/recovery
+        /// and emits trails, but applies NO drive/brake/nitro force,
+        /// yaw, grip or speed clamp of its own, and its nitro/drift
+        /// presentation properties delegate to the adapter so HUD, VFX,
+        /// audio, haptics and camera all read one nitro source.
+        /// </summary>
+        public bool HandlingAuthorityActive =>
+            handlingAdapter != null && handlingAdapter.PhysicsAuthority;
+
+        public void RegisterHandlingAdapter(ArcadeHandlingAdapter adapter)
+        {
+            handlingAdapter = adapter;
+        }
 
         public bool AcceptsPlayerInput { get; set; }
         public float SpeedKph => body == null ? 0f : Vector3.Dot(body.linearVelocity, transform.forward) * 3.6f;
-        public bool IsDrifting => DriftChargeActive;
+        /// <summary>World velocity (zero before Awake). Wrong-way
+        /// detection reads direction from this, not signed SpeedKph,
+        /// so reversing slowly never reads as wrong-way driving.</summary>
+        public Vector3 Velocity => body == null ? Vector3.zero : body.linearVelocity;
+        public bool IsDrifting => HandlingAuthorityActive
+            ? handlingAdapter.IsDrifting
+            : DriftChargeActive;
         public bool IsGrounded => surfaceSensor != null && surfaceSensor.IsGrounded;
         public ArcadeSurfaceKind CurrentSurface => surfaceSensor == null ? ArcadeSurfaceKind.Asphalt : surfaceSensor.CurrentSurface;
-        public bool NitroActive => config != null &&
-            (surfaceSensor == null || surfaceSensor.IsGrounded) &&
-            VehicleSpiritPolicy.CanActivateNitro(
-                nitroInput,
-                NitroEnergy,
+        public bool NitroActive => HandlingAuthorityActive
+            ? handlingAdapter.NitroActive
+            : config != null &&
+              (surfaceSensor == null || surfaceSensor.IsGrounded) &&
+              VehicleSpiritPolicy.CanActivateNitro(
+                  nitroInput,
+                  LegacyNitroEnergy,
+                  nitroCooldownRemaining,
+                  Mathf.Abs(SpeedKph),
+                  config.nitroMinimumActivationEnergy,
+                  config.nitroMinimumSpeedKph);
+        public bool NitroReady => HandlingAuthorityActive
+            ? handlingAdapter.NitroReady
+            : config != null && VehicleSpiritPolicy.CanActivateNitro(
+                true,
+                LegacyNitroEnergy,
                 nitroCooldownRemaining,
                 Mathf.Abs(SpeedKph),
                 config.nitroMinimumActivationEnergy,
                 config.nitroMinimumSpeedKph);
-        public bool NitroReady => config != null && VehicleSpiritPolicy.CanActivateNitro(
-            true,
-            NitroEnergy,
-            nitroCooldownRemaining,
-            Mathf.Abs(SpeedKph),
-            config.nitroMinimumActivationEnergy,
-            config.nitroMinimumSpeedKph);
-        public float NitroEnergy { get; private set; } = 1f;
-        public float NitroCooldownRemaining => nitroCooldownRemaining;
+
+        /// <summary>Single nitro tank: adapter's under authority, legacy otherwise.</summary>
+        public float NitroEnergy => HandlingAuthorityActive
+            ? handlingAdapter.NitroEnergy
+            : LegacyNitroEnergy;
+        private float LegacyNitroEnergy { get; set; } = 1f;
+        public float NitroCooldownRemaining => HandlingAuthorityActive
+            ? handlingAdapter.NitroCooldownRemaining
+            : nitroCooldownRemaining;
         public float DriftEnergy { get; private set; }
         public bool DriftChargeActive { get; private set; }
         public float CurrentSteerInput => steerInput;
         public float CurrentThrottleInput => throttleInput;
         public bool CurrentBrakeInput => brakeInput;
+        /// <summary>Raw held inputs, for the handling adapter. Distinct
+        /// from NitroActive (which is gated by tank/speed/cooldown and,
+        /// under authority, is the adapter's own output).</summary>
+        public bool CurrentNitroInput => nitroInput;
+        public bool CurrentDriftInput => driftInput;
         public float RecoveryInputLockRemaining => recoveryInputLockRemaining;
         public ArcadeDriveModifier ExternalDriveModifier => externalDriveModifier;
 
@@ -133,6 +181,16 @@ namespace Afareet.Vehicle
                 stuckDriveSeconds = 0f;
             }
 
+            if (HandlingAuthorityActive)
+            {
+                // Adapter owns drive/brake/handbrake/nitro/yaw/grip/clamp
+                // and the drift+nitro bookkeeping. Trails still follow
+                // the (delegated) drift/nitro state.
+                foreach (var trail in trails)
+                    trail.emitting = IsDrifting || NitroActive;
+                return;
+            }
+
             var surfaceResponse = config.SurfaceResponseFor(surfaceSensor.CurrentSurface);
             var driveModifier = externalDriveModifier;
             nitroCooldownRemaining = VehicleSpiritPolicy.AdvanceCooldown(nitroCooldownRemaining, Time.fixedDeltaTime);
@@ -203,15 +261,15 @@ namespace Afareet.Vehicle
                     config.nitroLowSpeedForceScale,
                     config.nitroFullForceSpeedRatio);
                 body.AddForce(transform.forward * (config.nitroForce * forceScale), ForceMode.Acceleration);
-                NitroEnergy = VehicleSpiritPolicy.StepNitroEnergy(
-                    NitroEnergy,
+                LegacyNitroEnergy = VehicleSpiritPolicy.StepNitroEnergy(
+                    LegacyNitroEnergy,
                     true,
                     false,
                     Time.fixedDeltaTime,
                     config.nitroConsumptionPerSecond,
                     config.nitroRechargePerSecond);
 
-                if (NitroEnergy <= 0f)
+                if (LegacyNitroEnergy <= 0f)
                 {
                     nitroActive = false;
                     nitroCooldownRemaining = Mathf.Max(nitroCooldownRemaining, config.nitroCooldownSeconds);
@@ -219,8 +277,8 @@ namespace Afareet.Vehicle
             }
             else
             {
-                NitroEnergy = VehicleSpiritPolicy.StepNitroEnergy(
-                    NitroEnergy,
+                LegacyNitroEnergy = VehicleSpiritPolicy.StepNitroEnergy(
+                    LegacyNitroEnergy,
                     false,
                     nitroCooldownRemaining <= 0f,
                     Time.fixedDeltaTime,
@@ -333,7 +391,8 @@ namespace Afareet.Vehicle
         {
             ClearDriveInputs();
             smoothedSteerInput = 0f;
-            NitroEnergy = 1f;
+            LegacyNitroEnergy = 1f;
+            handlingAdapter?.ResetHandlingState();
             nitroCooldownRemaining = 0f;
             nitroWasActive = false;
             DriftEnergy = 0f;
@@ -345,6 +404,19 @@ namespace Afareet.Vehicle
                 trail.emitting = false;
 
             GetComponent<VehicleGroundingPresentation>()?.ResetPresentation();
+        }
+
+        /// <summary>
+        /// Pause kill-switch live toggle: when authority is switched off
+        /// mid-race, seed the legacy tank/cooldown from the adapter so
+        /// the HUD does not jump to a stale full/empty tank.
+        /// </summary>
+        public void SyncLegacySpiritFromAdapter()
+        {
+            if (handlingAdapter == null) return;
+            LegacyNitroEnergy = handlingAdapter.NitroEnergy;
+            nitroCooldownRemaining = handlingAdapter.NitroCooldownRemaining;
+            nitroWasActive = false;
         }
 
         public void ResetToSpawn()
@@ -393,6 +465,7 @@ namespace Afareet.Vehicle
                 nitroCooldownRemaining = Mathf.Max(nitroCooldownRemaining, config.nitroCooldownSeconds);
             nitroWasActive = false;
             DriftChargeActive = false;
+            handlingAdapter?.NotifyRecovered();
             GetComponent<VehicleGroundingPresentation>()?.ResetPresentation();
 
             Debug.Log(

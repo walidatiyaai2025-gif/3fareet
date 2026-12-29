@@ -251,12 +251,17 @@ namespace Afareet.UI.Menu
                         $"خلصته النهاردة — سلسلة {CareerModesStore.DailyStreak} يوم",
                         $"DONE TODAY — {CareerModesStore.DailyStreak} DAY STREAK")
                     : $"{dailyMode.DisplayName(rtl)} — {dailyStage.DisplayName(rtl)}  +" +
-                      $"{DailyEventRules.RewardCoinsForStreak(CareerModesStore.DailyStreak + 1)}",
+                      $"{CareerModesStore.DailyRewardPreviewCoins(DateTime.UtcNow)}",
                 dailyDone ? MenuUiKit.ButtonAltColor : new Color(.55f, .32f, .02f, .96f),
                 () =>
                 {
                     CareerModesStore.SelectMode(dailyMode.Key);
-                    CareerModesStore.ArmDailyRace();
+                    // Already claimed today: free-play the event
+                    // without arming a bonus that cannot pay again.
+                    if (dailyDone)
+                        CareerModesStore.ClearArmedContext();
+                    else
+                        CareerModesStore.ArmDailyRace();
                     Hide();
                     RaceRequested?.Invoke(dailyStage.Id);
                 });

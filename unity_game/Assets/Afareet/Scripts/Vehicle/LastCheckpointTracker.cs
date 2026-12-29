@@ -14,6 +14,7 @@ namespace Afareet.Vehicle
         private int lastCheckpointIndex = -1;
         private int startupFallbackBaselineIndex = -1;
         private float nextSample;
+        private float nextDiscoverScan;
         private bool hasValidatedRaceCheckpointFeed;
 
         public bool HasCheckpoint => lastCheckpoint != null;
@@ -66,7 +67,12 @@ namespace Afareet.Vehicle
             // fallback before the first accepted checkpoint (and after a race restart reset).
             if (hasValidatedRaceCheckpointFeed) return;
 
-            if (waypoints.Count == 0) DiscoverWaypoints();
+            if (waypoints.Count == 0)
+            {
+                if (Time.unscaledTime < nextDiscoverScan) return;
+                nextDiscoverScan = Time.unscaledTime + 0.5f;
+                DiscoverWaypoints();
+            }
             if (waypoints.Count == 0 || Time.time < nextSample) return;
             nextSample = Time.time + .25f;
             if (Vector3.Dot(transform.up, Vector3.up) < .55f) return;
@@ -123,13 +129,19 @@ namespace Afareet.Vehicle
 
         private sealed class Installer : MonoBehaviour
         {
+            private float nextScan;
+
             private void Update()
             {
+                // Persistent + throttled: the hero (and its tracker) is
+                // destroyed and rebuilt on every stage change, so each
+                // new hero needs a tracker or recovery loses its source.
+                if (Time.unscaledTime < nextScan) return;
+                nextScan = Time.unscaledTime + 0.5f;
                 var hero = GameObject.Find("PLAYER HERO — AFAREET");
                 if (hero == null) return;
                 if (hero.GetComponent<LastCheckpointTracker>() == null)
                     hero.AddComponent<LastCheckpointTracker>();
-                Destroy(gameObject);
             }
         }
     }
