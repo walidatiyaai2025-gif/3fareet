@@ -71,6 +71,10 @@ namespace Afareet.Race
             var result = tracker.TryPassCheckpoint(checkpointIndex);
             if (result != CheckpointValidationResult.Accepted) return;
 
+            var car = other.GetComponentInParent<ArcadeCarController>();
+            if (car != null && car.AcceptsPlayerInput)
+                Haptics.Checkpoint();
+
             var recovery = other.GetComponentInParent<LastCheckpointTracker>();
             if (recovery != null)
                 recovery.AcceptValidatedRaceCheckpoint(checkpointIndex, transform);

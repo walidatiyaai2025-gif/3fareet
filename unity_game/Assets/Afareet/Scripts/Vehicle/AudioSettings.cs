@@ -52,6 +52,7 @@ namespace Afareet.Vehicle
         {
             if (pendingUiClicks < 4)
                 pendingUiClicks++;
+            Haptics.UiTap();
         }
 
         public static bool TryConsumeUiClick()

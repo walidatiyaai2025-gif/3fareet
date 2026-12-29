@@ -39,6 +39,8 @@ namespace Afareet.UI
                 goFlash = text == "GO!";
                 flash = goFlash ? 1f : .48f;
                 lastText = text;
+                if (goFlash) Afareet.Vehicle.Haptics.CountdownGo();
+                else Afareet.Vehicle.Haptics.CountdownTick();
             }
             flash = Mathf.MoveTowards(flash, 0f, Time.deltaTime * (goFlash ? 2.2f : 3.1f));
         }
