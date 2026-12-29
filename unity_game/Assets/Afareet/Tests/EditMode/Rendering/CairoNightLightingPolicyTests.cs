@@ -35,15 +35,15 @@ namespace Afareet.Tests.Rendering
         {
             var candidates = new List<PracticalLightCandidate>();
             for (var i = 0; i < 20; i++)
-                candidates.Add(new PracticalLightCandidate(i, 5f + i, 2.2f, 8f));
-            candidates.Add(new PracticalLightCandidate(99, 500f, 4.2f, 9f));
+                candidates.Add(new PracticalLightCandidate((ulong)i, 5f + i, 2.2f, 8f));
+            candidates.Add(new PracticalLightCandidate(99UL, 500f, 4.2f, 9f));
 
             var selected = CairoNightLightingPolicy.SelectEnabled(
                 candidates, CairoNightLightingPolicy.BudgetFor(MobileRenderTier.Low));
 
             Assert.That(selected.Count, Is.EqualTo(6));
-            Assert.That(selected, Does.Not.Contain(99));
-            Assert.That(selected[0], Is.EqualTo(0));
+            Assert.That(selected, Does.Not.Contain(99UL));
+            Assert.That(selected[0], Is.EqualTo(0UL));
         }
 
         [Test]
@@ -51,12 +51,12 @@ namespace Afareet.Tests.Rendering
         {
             var candidates = new List<PracticalLightCandidate>
             {
-                new PracticalLightCandidate(1, 40f, 0.5f, 8f),
-                new PracticalLightCandidate(2, 6f, 4.2f, 9f)
+                new PracticalLightCandidate(1UL, 40f, 0.5f, 8f),
+                new PracticalLightCandidate(2UL, 6f, 4.2f, 9f)
             };
             var selected = CairoNightLightingPolicy.SelectEnabled(
                 candidates, new PracticalLightBudget(1, 1, 80f));
-            Assert.That(selected, Is.EqualTo(new[] { 2 }));
+            Assert.That(selected, Is.EqualTo(new[] { 2UL }));
         }
 
         [Test]
@@ -64,12 +64,12 @@ namespace Afareet.Tests.Rendering
         {
             var candidates = new List<PracticalLightCandidate>
             {
-                new PracticalLightCandidate(7, 10f, 2f, 8f),
-                new PracticalLightCandidate(3, 10f, 2f, 8f)
+                new PracticalLightCandidate(7UL, 10f, 2f, 8f),
+                new PracticalLightCandidate(3UL, 10f, 2f, 8f)
             };
             var selected = CairoNightLightingPolicy.SelectEnabled(
                 candidates, new PracticalLightBudget(2, 1, 80f));
-            Assert.That(selected, Is.EqualTo(new[] { 3, 7 }));
+            Assert.That(selected, Is.EqualTo(new[] { 3UL, 7UL }));
         }
 
         [Test]
@@ -77,13 +77,13 @@ namespace Afareet.Tests.Rendering
         {
             var candidates = new List<PracticalLightCandidate>
             {
-                new PracticalLightCandidate(1, float.NaN, 99f, 20f),
-                new PracticalLightCandidate(2, 5f, float.PositiveInfinity, 20f),
-                new PracticalLightCandidate(3, 5f, 2f, 8f)
+                new PracticalLightCandidate(1UL, float.NaN, 99f, 20f),
+                new PracticalLightCandidate(2UL, 5f, float.PositiveInfinity, 20f),
+                new PracticalLightCandidate(3UL, 5f, 2f, 8f)
             };
             var selected = CairoNightLightingPolicy.SelectEnabled(
                 candidates, new PracticalLightBudget(3, 1, 80f));
-            Assert.That(selected, Is.EqualTo(new[] { 3 }));
+            Assert.That(selected, Is.EqualTo(new[] { 3UL }));
         }
 
         [Test]
