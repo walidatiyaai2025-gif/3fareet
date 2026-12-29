@@ -13,6 +13,7 @@ namespace Afareet.Vehicle
         private Vector3 spawnPosition;
         private Quaternion spawnRotation;
         private float steerInput;
+        private float smoothedSteerInput;
         private float throttleInput;
         private bool driftInput;
         private bool nitroInput;
@@ -65,6 +66,32 @@ namespace Afareet.Vehicle
                 surfaceSensor = gameObject.AddComponent<ArcadeGroundSurfaceSensor>();
             spawnPosition = transform.position;
             spawnRotation = transform.rotation;
+            ApplySlideMaterial();
+        }
+
+        // Drive/grip are force-modelled in FixedUpdate, so collider friction
+        // only ever hurt: with the default 0.6 material a wall scrape friction-
+        // locked the car to a stop. A near-frictionless body material lets
+        // CollisionSlidePolicy own the impact response (slide, don't stick).
+        private static PhysicsMaterial slideMaterial;
+
+        private void ApplySlideMaterial()
+        {
+            if (slideMaterial == null)
+            {
+                slideMaterial = new PhysicsMaterial("AfareetCarSlide")
+                {
+                    dynamicFriction = 0.05f,
+                    staticFriction = 0.05f,
+                    bounciness = 0f,
+                    frictionCombine = PhysicsMaterialCombine.Minimum,
+                    bounceCombine = PhysicsMaterialCombine.Minimum
+                };
+            }
+
+            foreach (var bodyCollider in GetComponents<Collider>())
+                if (!bodyCollider.isTrigger)
+                    bodyCollider.sharedMaterial = slideMaterial;
         }
 
         private void Update()
@@ -155,6 +182,9 @@ namespace Afareet.Vehicle
             var surfaceMaxSpeed = config.maxSpeedMetersPerSecond *
                                   surfaceResponse.MaxSpeedMultiplier *
                                   (float)driveModifier.MaxSpeedMultiplier;
+            if (tractionDrive > 0f && surfaceMaxSpeed > 0f)
+                accelerating *= VehicleHandlingPolicy.AccelerationScale(
+                    Mathf.Abs(forwardSpeed) / surfaceMaxSpeed);
             if (grounded &&
                 (Mathf.Abs(forwardSpeed) < surfaceMaxSpeed || Mathf.Sign(tractionDrive) != Mathf.Sign(forwardSpeed)))
             {
@@ -199,13 +229,20 @@ namespace Afareet.Vehicle
             }
             nitroWasActive = nitroActive;
 
+            // Binary touch buttons would otherwise apply full lock in one
+            // physics step. AI steering is already continuous, so only the
+            // player's input is slew-limited.
+            smoothedSteerInput = AcceptsPlayerInput
+                ? VehicleHandlingPolicy.SmoothSteer(smoothedSteerInput, steerInput, Time.fixedDeltaTime)
+                : steerInput;
+
             if (grounded)
             {
                 var speedFactor = VehicleHandlingPolicy.SteeringSpeedFactor(forwardSpeed);
                 var direction = forwardSpeed < -0.5f ? -1f : 1f;
                 body.MoveRotation(body.rotation * Quaternion.Euler(
                     0f,
-                    steerInput * config.steerStrengthDegrees * speedFactor * direction *
+                    smoothedSteerInput * config.steerStrengthDegrees * speedFactor * direction *
                     (float)driveModifier.SteeringAuthorityMultiplier * Time.fixedDeltaTime,
                     0f));
 
@@ -295,6 +332,7 @@ namespace Afareet.Vehicle
         public void ResetRaceTransientState()
         {
             ClearDriveInputs();
+            smoothedSteerInput = 0f;
             NitroEnergy = 1f;
             nitroCooldownRemaining = 0f;
             nitroWasActive = false;

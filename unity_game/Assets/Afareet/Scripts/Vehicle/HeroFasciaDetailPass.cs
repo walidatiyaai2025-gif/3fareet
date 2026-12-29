@@ -58,13 +58,13 @@ namespace Afareet.Vehicle
             var gold = RuntimeMaterials.Lit(new Color(1f, .48f, .035f), .25f, .9f, 2.5f);
             var dark = RuntimeMaterials.Lit(new Color(.01f, .012f, .025f), .45f, .72f);
 
-            Part(hero, "Left Spirit Brow", PrimitiveType.Cube, new Vector3(-.58f, .79f, 2.24f), new Vector3(.62f, .075f, .10f), cyan, Quaternion.Euler(0f, 0f, -8f));
-            Part(hero, "Right Spirit Brow", PrimitiveType.Cube, new Vector3(.58f, .79f, 2.24f), new Vector3(.62f, .075f, .10f), cyan, Quaternion.Euler(0f, 0f, 8f));
-            Part(hero, "Gold Chin Blade", PrimitiveType.Cube, new Vector3(0f, .27f, 2.31f), new Vector3(1.55f, .07f, .12f), gold, Quaternion.identity);
-            Part(hero, "Front Dark Intake Bar", PrimitiveType.Cube, new Vector3(0f, .48f, 2.29f), new Vector3(1.15f, .18f, .08f), dark, Quaternion.identity);
+            Part(hero, "Left Spirit Brow", PrimitiveType.Cube, new Vector3(-.56f, .705f, 2.06f), new Vector3(.58f, .06f, .26f), cyan, Quaternion.Euler(-8f, 26f, -5f));
+            Part(hero, "Right Spirit Brow", PrimitiveType.Cube, new Vector3(.56f, .705f, 2.06f), new Vector3(.58f, .06f, .26f), cyan, Quaternion.Euler(-8f, -26f, 5f));
+            Part(hero, "Gold Chin Blade", PrimitiveType.Cube, new Vector3(0f, .185f, 2.24f), new Vector3(1.55f, .06f, .08f), gold, Quaternion.identity);
+            Part(hero, "Front Dark Intake Bar", PrimitiveType.Cube, new Vector3(0f, .42f, 2.16f), new Vector3(1.10f, .16f, .06f), dark, Quaternion.identity);
 
-            leftHalo = Part(hero, "Left Exhaust Spirit Halo", PrimitiveType.Cylinder, new Vector3(-.62f, .29f, -2.25f), new Vector3(.27f, .055f, .27f), purple, Quaternion.Euler(90f, 0f, 0f)).transform;
-            rightHalo = Part(hero, "Right Exhaust Spirit Halo", PrimitiveType.Cylinder, new Vector3(.62f, .29f, -2.25f), new Vector3(.27f, .055f, .27f), cyan, Quaternion.Euler(90f, 0f, 0f)).transform;
+            leftHalo = Part(hero, "Left Exhaust Spirit Halo", PrimitiveType.Cylinder, new Vector3(-.58f, .32f, -2.28f), new Vector3(.27f, .055f, .27f), purple, Quaternion.Euler(90f, 0f, 0f)).transform;
+            rightHalo = Part(hero, "Right Exhaust Spirit Halo", PrimitiveType.Cylinder, new Vector3(.58f, .32f, -2.28f), new Vector3(.27f, .055f, .27f), cyan, Quaternion.Euler(90f, 0f, 0f)).transform;
             haloBaseScale = leftHalo.localScale;
             leftHaloRenderer = leftHalo.GetComponent<Renderer>();
             rightHaloRenderer = rightHalo.GetComponent<Renderer>();

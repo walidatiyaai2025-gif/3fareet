@@ -7,10 +7,10 @@ namespace Afareet.Tests
     public sealed class MobileDriveInputPolicyTests
     {
         [Test]
-        public void TouchSteering_IsReducedFromFullLock()
+        public void TouchSteering_NearFullLockButNotBeyond()
         {
-            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(-1f), Is.EqualTo(-0.60f).Within(0.0001f));
-            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(1f), Is.EqualTo(0.60f).Within(0.0001f));
+            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(-1f), Is.EqualTo(-0.92f).Within(0.0001f));
+            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(1f), Is.EqualTo(0.92f).Within(0.0001f));
             Assert.That(Mathf.Abs(MobileDriveInputPolicy.ResolveTouchSteer(1f)), Is.LessThan(1f));
         }
 

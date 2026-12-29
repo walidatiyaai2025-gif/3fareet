@@ -224,8 +224,10 @@ namespace Afareet.Traffic
             var renderer = car.AddComponent<MeshRenderer>();
             renderer.sharedMaterials = new[]
             {
-                RuntimeMaterials.Lit(paint, .35f, .6f),
-                RuntimeMaterials.Lit(new Color(.03f, .04f, .07f), .2f, .5f),
+                // Slight emission keeps muted street paint readable at
+                // night without turning traffic into neon rivals.
+                RuntimeMaterials.Lit(paint, .3f, .7f, .12f),
+                RuntimeMaterials.Lit(new Color(.05f, .09f, .15f), .6f, .85f, .3f),
                 RuntimeMaterials.Lit(new Color(1f, .82f, .5f), .1f, .8f, 2.6f),
                 RuntimeMaterials.Lit(new Color(.9f, .08f, .06f), .1f, .8f, 2.2f),
                 RuntimeMaterials.Lit(new Color(1f, .62f, .12f), .1f, .8f, 1.8f)

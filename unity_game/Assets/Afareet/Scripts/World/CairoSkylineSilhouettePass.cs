@@ -22,7 +22,7 @@ namespace Afareet.World
             var c = Waypoint(57);
             if (a == null || b == null || c == null) return;
 
-            var dark = RuntimeMaterials.Lit(new Color(.018f, .014f, .035f), .05f, .2f);
+            var dark = RuntimeMaterials.Lit(new Color(.13f, .12f, .20f), .05f, .2f);
             var purple = RuntimeMaterials.Lit(new Color(.42f, .02f, .82f), .08f, .65f, 1.4f);
             var cyan = RuntimeMaterials.Lit(new Color(.02f, .62f, .85f), .08f, .65f, 1.25f);
 

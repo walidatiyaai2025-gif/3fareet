@@ -36,6 +36,7 @@ namespace Afareet.UI
         private bool brakeReverseInput;
         private bool leftTouchHeld;
         private bool rightTouchHeld;
+        private RaceHudLayoutPolicy.TouchButtonLayout touchLayout;
 
         private bool MotionDrivingAvailable =>
             Application.isMobilePlatform && SystemInfo.supportsGyroscope;
@@ -254,18 +255,25 @@ namespace Afareet.UI
                 GUI.DrawTexture(new Rect(0f, 0f, w, h), darkOverlay);
                 GUI.DrawTexture(new Rect(centerX - 190, centerY - 174, 380, 4), purple);
                 GUI.DrawTexture(new Rect(centerX - 68, centerY - 174, 136, 4), gold);
-                GUI.Label(new Rect(centerX - 260, centerY - 148, 520, 54), "3FAREET // CAIRO NIGHT RUN", title);
-                GUI.Label(new Rect(centerX - 210, centerY - 102, 420, 28), "THE KING ENTERS THE SPIRIT CIRCUIT", micro);
+                DrawFittedLabel(new Rect(centerX - 260, centerY - 148, 520, 54), "3FAREET // CAIRO NIGHT RUN", title, 38);
+                DrawFittedLabel(new Rect(centerX - 210, centerY - 102, 420, 28), "THE KING ENTERS THE SPIRIT CIRCUIT", micro, 16);
                 GUI.Box(StartRect(), RuntimeLocalization.Text("start"), activeButton);
-                GUI.Label(new Rect(centerX - 280, centerY + 66, 560, 38), "HOLD PHONE COMFORTABLY, THEN START", micro);
+                DrawFittedLabel(new Rect(centerX - 280, centerY + 66, 560, 38), "HOLD PHONE COMFORTABLY, THEN START", micro, 16);
                 return;
             }
 
             if (!string.IsNullOrEmpty(race.CountdownText))
+            {
+                title.fontSize = 38;
                 GUI.Label(new Rect(centerX - 130, top + (bottom - top) * .25f, 260, 120), race.CountdownText, title);
+            }
 
             if (race.IsPaused || race.Phase == RaceRoundPhase.Results) return;
             DrawTouchControls();
+            // Debug readout: Editor only (never a player/trial build).
+            if (RaceHudLayoutPolicy.DebugOverlayVisible(Application.isEditor, Debug.isDebugBuild, false))
+                GUI.Label(new Rect(left + 8, bottom - 24, 420, 20),
+                    $"dbg pos={race.Position} spirit={player.NitroEnergy:0.00} speed={player.SpeedKph:0}", micro);
         }
 
         private void DrawTouchControls()
@@ -275,14 +283,20 @@ namespace Afareet.UI
             // Hybrid mode: motion steering/auto-cruise remains available, but the driver
             // always keeps explicit LEFT/RIGHT/GO controls. This avoids a hidden mode switch
             // and lets touch input override the sensor in the same frame.
-            GUI.Box(LeftRect(), "<", steerInput < 0f ? activeButton : button);
-            GUI.Box(RightRect(), ">", steerInput > 0f ? activeButton : button);
-            GUI.Box(BrakeReverseRect(), "BRAKE / REV", brakeReverseInput ? activeButton : button);
-            GUI.Box(RecoverRect(), "RECOVER", button);
-            GUI.Box(DriftRect(), RuntimeLocalization.Text("drift"), driftInput ? activeButton : button);
-            GUI.Box(NitroRect(), RuntimeLocalization.Text("spirit"), nitroInput ? activeButton : button);
-            GUI.Box(ThrottleRect(), "GO", throttleInput > 0f ? activeButton : button);
+            DrawTouchButton(LeftRect(), "<", steerInput < 0f);
+            DrawTouchButton(RightRect(), ">", steerInput > 0f);
+            DrawTouchButton(BrakeReverseRect(), RuntimeLocalization.Text("brake_rev"), brakeReverseInput);
+            DrawTouchButton(RecoverRect(), RuntimeLocalization.Text("recover"), false);
+            DrawTouchButton(DriftRect(), RuntimeLocalization.Text("drift"), player.IsDrifting);
+            // Live percent on the button itself + gold only while nitro is
+            // actually firing, so a press that cannot activate (too slow /
+            // cooldown / airborne) is visibly different from a real drain.
+            DrawTouchButton(NitroRect(),
+                $"{RuntimeLocalization.Text("spirit")}\n{RaceHudLayoutPolicy.SpiritPercent(player.NitroEnergy)}%",
+                player.NitroActive);
+            DrawTouchButton(ThrottleRect(), RuntimeLocalization.Text("go"), throttleInput > 0f);
 
+            micro.fontSize = 16;
             GUI.Label(
                 new Rect(canvasWidth * .5f - 170f, canvasHeight - safeBottom - 42f, 340f, 24f),
                 motionDriving ? "HYBRID DRIVE • TILT + TOUCH" : "TOUCH DRIVE",
@@ -336,19 +350,40 @@ namespace Afareet.UI
             safeRight = (Screen.width - safe.xMax) / canvasScale;
             safeTop = (Screen.height - safe.yMax) / canvasScale;
             safeBottom = safe.yMin / canvasScale;
+
+            var usableWidth = canvasWidth - safeLeft - safeRight - RaceHudLayoutPolicy.EdgeMargin * 2f;
+            var rowY = canvasHeight - safeBottom
+                - RaceHudLayoutPolicy.TouchRowBottom - RaceHudLayoutPolicy.TouchRowHeight;
+            touchLayout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(usableWidth, rowY);
         }
 
-        private Rect LeftRect() => new(safeLeft + 24, canvasHeight - safeBottom - 96, 92, 76);
-        private Rect RightRect() => new(safeLeft + 128, canvasHeight - safeBottom - 96, 92, 76);
-        private Rect BrakeReverseRect() => new(safeLeft + 232, canvasHeight - safeBottom - 96, 132, 76);
-        private Rect RecoverRect() => new(safeLeft + 376, canvasHeight - safeBottom - 96, 132, 76);
-        private Rect DriftRect() => new(canvasWidth - safeRight - 420, canvasHeight - safeBottom - 96, 112, 76);
-        private Rect NitroRect() => new(canvasWidth - safeRight - 296, canvasHeight - safeBottom - 96, 112, 76);
-        private Rect ThrottleRect() => new(canvasWidth - safeRight - 172, canvasHeight - safeBottom - 96, 148, 76);
+        private Rect LeftRect() => Offset(touchLayout.Left);
+        private Rect RightRect() => Offset(touchLayout.Right);
+        private Rect BrakeReverseRect() => Offset(touchLayout.BrakeReverse);
+        private Rect RecoverRect() => Offset(touchLayout.Recover);
+        private Rect DriftRect() => Offset(touchLayout.Drift);
+        private Rect NitroRect() => Offset(touchLayout.Nitro);
+        private Rect ThrottleRect() => Offset(touchLayout.Throttle);
+
+        private Rect Offset(Rect rect) => new(rect.x + safeLeft + RaceHudLayoutPolicy.EdgeMargin, rect.y, rect.width, rect.height);
+
+        private void DrawTouchButton(Rect rect, string label, bool active)
+        {
+            var style = active ? activeButton : button;
+            style.fontSize = RaceHudLayoutPolicy.FitFontSize(
+                label, rect.width, RaceHudLayoutPolicy.TouchButtonBaseFontSize);
+            GUI.Box(rect, label, style);
+        }
+
+        private static void DrawFittedLabel(Rect rect, string label, GUIStyle style, int baseFontSize)
+        {
+            style.fontSize = RaceHudLayoutPolicy.FitFontSize(label, rect.width, baseFontSize, 10);
+            GUI.Label(rect, label, style);
+        }
 
         private Rect StartRect()
         {
-            var usableWidth = canvasWidth - safeLeft - safeRight;
+            var usableWidth = canvasWidth - safeLeft - safeRight - RaceHudLayoutPolicy.EdgeMargin * 2f;
             var usableHeight = canvasHeight - safeTop - safeBottom;
             return new Rect(safeLeft + usableWidth * .5f - 170, safeTop + usableHeight * .5f - 54, 340, 108);
         }
@@ -356,9 +391,9 @@ namespace Afareet.UI
         private void EnsureStyles()
         {
             if (title != null) return;
-            title = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 38, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
-            micro = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 16, fontStyle = FontStyle.Bold, normal = { textColor = new Color(.86f, .92f, 1f) } };
-            button = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 21, fontStyle = FontStyle.Bold, normal = { textColor = Color.white, background = purple } };
+            title = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 38, wordWrap = false, clipping = TextClipping.Clip, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
+            micro = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 16, wordWrap = false, clipping = TextClipping.Clip, fontStyle = FontStyle.Bold, normal = { textColor = new Color(.86f, .92f, 1f) } };
+            button = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = RaceHudLayoutPolicy.TouchButtonBaseFontSize, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Clip, padding = new RectOffset(4, 4, 4, 4), normal = { textColor = Color.white, background = purple } };
             activeButton = new GUIStyle(button) { normal = { textColor = Color.black, background = gold } };
         }
 

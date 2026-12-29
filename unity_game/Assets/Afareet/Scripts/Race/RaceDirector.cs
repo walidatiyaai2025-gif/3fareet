@@ -32,6 +32,7 @@ namespace Afareet.Race
         private bool racersReleased;
         private bool powerUpRuntimeDirty = true;
         private double nextPowerUpDecisionRaceTime;
+        private float paceFeedAccumulator;
         private IReadOnlyList<RankedRaceEntry> aiDecisionRankedSnapshot;
         private RaceRewardSettlementSnapshot playerFinishRewardSnapshot;
 
@@ -54,6 +55,25 @@ namespace Afareet.Race
         }
 
         public int Position => CalculatePosition(player);
+
+        /// <summary>
+        /// Next checkpoint gate the player must pass, for the guidance arrow.
+        /// False before the race/track exists or after the finish.
+        /// </summary>
+        public bool TryGetPlayerGuidanceTarget(out Vector3 targetPosition)
+        {
+            targetPosition = Vector3.zero;
+            var runtime = PlayerRuntime;
+            if (runtime == null || track == null || track.Waypoints.Count == 0)
+                return false;
+            if (Phase == RaceRoundPhase.Results)
+                return false;
+            var expected = runtime.Checkpoints.ExpectedCheckpointIndex;
+            if (expected < 0 || expected >= track.Waypoints.Count)
+                return false;
+            targetPosition = track.Waypoints[expected].position;
+            return true;
+        }
 
         public event Action<bool> PauseChanged;
         public event Action<float> ResultsReady;
@@ -221,6 +241,8 @@ namespace Afareet.Race
 
         private void FixedUpdate()
         {
+            FeedRivalPaceGaps();
+
             if (Phase != RaceRoundPhase.Racing || IsPaused || powerUpRuntime == null || powerUpRuntimeDirty)
                 return;
 
@@ -264,6 +286,53 @@ namespace Afareet.Race
 
             if (driveProjectionDirty)
                 ApplyPowerUpDriveModifiers(raceTimeSeconds);
+        }
+
+
+        // Rubber-banding input: each rival's race-progress gap to the player
+        // in metres. Progress = accepted checkpoints + in-segment fraction,
+        // scaled by the average segment length (exact per-segment lengths are
+        // unnecessary for a pace nudge). Fed at 4 Hz; AiRacer smooths via the
+        // policy's smoothstep.
+        private void FeedRivalPaceGaps()
+        {
+            if (Phase != RaceRoundPhase.Racing || IsPaused || racers.Count < 2 || track == null)
+                return;
+
+            paceFeedAccumulator += Time.fixedDeltaTime;
+            if (paceFeedAccumulator < .25f)
+                return;
+            paceFeedAccumulator = 0f;
+
+            var averageSegmentMeters = AverageSegmentMeters();
+            var playerProgress = ProgressMeters(PlayerRuntime, averageSegmentMeters);
+            for (var i = 1; i < racers.Count; i++)
+            {
+                var ai = racers[i].Car.GetComponent<AiRacer>();
+                if (ai == null) continue;
+                ai.SetPaceGapMeters(ProgressMeters(racers[i], averageSegmentMeters) - playerProgress);
+            }
+        }
+
+        private float ProgressMeters(RacerRuntime runtime, float averageSegmentMeters)
+        {
+            if (runtime == null)
+                return 0f;
+            return (runtime.Checkpoints.AcceptedCount + SegmentProgress(runtime)) *
+                   averageSegmentMeters;
+        }
+
+        private float AverageSegmentMeters()
+        {
+            var count = track.Waypoints.Count;
+            if (count < 2)
+                return 10f;
+            var total = 0f;
+            for (var i = 0; i < count; i++)
+                total += Vector3.Distance(
+                    track.Waypoints[i].position,
+                    track.Waypoints[(i + 1) % count].position);
+            return total / count;
         }
 
         private void PrepareRacer(ArcadeCarController car, string racerId, int stableOrder)

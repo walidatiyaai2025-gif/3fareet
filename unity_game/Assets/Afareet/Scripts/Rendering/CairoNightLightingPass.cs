@@ -75,6 +75,12 @@ namespace Afareet.Rendering
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogDensity = h.FogDensity;
 
+            // Night sky is deep blue city glow, not the near-black clear
+            // colour the bootstrap shipped with.
+            var mainCamera = Camera.main;
+            if (mainCamera != null)
+                mainCamera.backgroundColor = new Color(h.SkyR, h.SkyG, h.SkyB);
+
             var moonObject = GameObject.Find("Moon Light");
             var moon = moonObject != null ? moonObject.GetComponent<Light>() : null;
             if (moon != null && moon.type == LightType.Directional)

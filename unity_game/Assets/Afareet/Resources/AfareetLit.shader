@@ -42,7 +42,11 @@ Shader "Afareet/RuntimeLit"
                 float3 n = normalize(i.normal);
                 float3 l = normalize(_WorldSpaceLightPos0.xyz);
                 UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
-                float diffuse = saturate(dot(n, l));
+                // Wrapped diffuse: sodium city bounce means moon-opposed
+                // facades keep ~12% key instead of falling to pure ambient
+                // (the pitch-black/wireframe look in the first device video).
+                float diffuse = saturate(dot(n, l) * 0.65 + 0.35);
+                diffuse *= diffuse;
                 float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
                 float3 halfDir = normalize(l + viewDir);
                 float specular = pow(saturate(dot(n, halfDir)), lerp(8, 96, _Glossiness)) * _Metallic;

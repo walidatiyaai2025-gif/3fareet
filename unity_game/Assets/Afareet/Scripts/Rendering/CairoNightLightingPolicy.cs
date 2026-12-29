@@ -27,7 +27,8 @@ namespace Afareet.Rendering
             float ambientGroundR, float ambientGroundG, float ambientGroundB,
             float moonR, float moonG, float moonB, float moonIntensity,
             float fogR, float fogG, float fogB, float fogDensity,
-            float reflectionIntensity)
+            float reflectionIntensity,
+            float skyR, float skyG, float skyB)
         {
             AmbientSkyR = ambientSkyR; AmbientSkyG = ambientSkyG; AmbientSkyB = ambientSkyB;
             AmbientEquatorR = ambientEquatorR; AmbientEquatorG = ambientEquatorG; AmbientEquatorB = ambientEquatorB;
@@ -35,6 +36,7 @@ namespace Afareet.Rendering
             MoonR = moonR; MoonG = moonG; MoonB = moonB; MoonIntensity = moonIntensity;
             FogR = fogR; FogG = fogG; FogB = fogB; FogDensity = fogDensity;
             ReflectionIntensity = reflectionIntensity;
+            SkyR = skyR; SkyG = skyG; SkyB = skyB;
         }
 
         public float AmbientSkyR { get; }
@@ -55,6 +57,10 @@ namespace Afareet.Rendering
         public float FogB { get; }
         public float FogDensity { get; }
         public float ReflectionIntensity { get; }
+        /// <summary>Camera clear / night-sky colour: deep blue, never pitch black.</summary>
+        public float SkyR { get; }
+        public float SkyG { get; }
+        public float SkyB { get; }
     }
 
     public readonly struct PracticalLightBudget
@@ -95,18 +101,31 @@ namespace Afareet.Rendering
 
     public static class CairoNightLightingPolicy
     {
-        // Bright practicals (authored lamps ~2.2, start line 4.2) stay the
-        // brightest layer; moon is the medium key; trilight ambient is the
-        // dark fill with sky > equator > ground so verticals keep modelling
-        // instead of one flat wash. Fog stays restrained (bootstrap used
-        // 0.006 Exp2 but the lit shaders ignored fog entirely).
+        // Readability retune after the first device video (extremely dark
+        // scene, facades readable only as neon wireframe). Root cause was
+        // arithmetic, not a missing pass: Gamma colour space (no linear
+        // lift), equator ambient luminance ~0.07 on vertical facades and
+        // near-black fog/sky meant a 0.23-albedo facade rendered at ~0.02
+        // and only HDR neon emission (3.5-4.8x) survived. Cairo at night is
+        // sodium-lit and readable, so ambient is now a real city-glow fill:
+        // sky > equator > warm ground bounce, moon stays the medium key,
+        // practicals (lamps 3.4, start line 4.2) stay brightest. Fog colour
+        // matches the sky glow and density drops so distance fades to blue
+        // haze instead of black.
         public static NightLightingHierarchy Hierarchy => new NightLightingHierarchy(
-            ambientSkyR: 0.10f, ambientSkyG: 0.13f, ambientSkyB: 0.30f,
-            ambientEquatorR: 0.055f, ambientEquatorG: 0.065f, ambientEquatorB: 0.14f,
-            ambientGroundR: 0.020f, ambientGroundG: 0.018f, ambientGroundB: 0.045f,
-            moonR: 0.45f, moonG: 0.62f, moonB: 1.0f, moonIntensity: 1.05f,
-            fogR: 0.025f, fogG: 0.035f, fogB: 0.09f, fogDensity: 0.0045f,
-            reflectionIntensity: 0.35f);
+            ambientSkyR: 0.38f, ambientSkyG: 0.44f, ambientSkyB: 0.70f,
+            ambientEquatorR: 0.28f, ambientEquatorG: 0.30f, ambientEquatorB: 0.46f,
+            ambientGroundR: 0.16f, ambientGroundG: 0.12f, ambientGroundB: 0.13f,
+            moonR: 0.55f, moonG: 0.68f, moonB: 1.0f, moonIntensity: 1.6f,
+            fogR: 0.10f, fogG: 0.13f, fogB: 0.27f, fogDensity: 0.0028f,
+            reflectionIntensity: 0.6f,
+            skyR: 0.06f, skyG: 0.09f, skyB: 0.22f);
+
+        // Streetlight practicals: warm sodium pools wide enough to overlap
+        // along the road. CairoAuthoredStreetKit mirrors these literals
+        // (World asmdef does not reference Rendering).
+        public const float StreetLampIntensity = 3.4f;
+        public const float StreetLampRangeMeters = 14f;
 
         public static PracticalLightBudget BudgetFor(MobileRenderTier tier) => tier switch
         {
@@ -122,9 +141,9 @@ namespace Afareet.Rendering
             // the enabled set is vertex-lit (both custom shaders evaluate
             // Shade4PointLights in ForwardBase). True enabled point-light
             // ceiling is MaxEnabled + 11 vehicle accents.
-            MobileRenderTier.Low => new PracticalLightBudget(maxEnabled: 6, maxPixel: 2, cullDistanceMeters: 55f),
-            MobileRenderTier.Mid => new PracticalLightBudget(maxEnabled: 10, maxPixel: 4, cullDistanceMeters: 80f),
-            MobileRenderTier.High => new PracticalLightBudget(maxEnabled: 14, maxPixel: 6, cullDistanceMeters: 110f),
+            MobileRenderTier.Low => new PracticalLightBudget(maxEnabled: 8, maxPixel: 2, cullDistanceMeters: 70f),
+            MobileRenderTier.Mid => new PracticalLightBudget(maxEnabled: 12, maxPixel: 4, cullDistanceMeters: 95f),
+            MobileRenderTier.High => new PracticalLightBudget(maxEnabled: 16, maxPixel: 6, cullDistanceMeters: 130f),
             _ => throw new ArgumentOutOfRangeException(nameof(tier))
         };
 

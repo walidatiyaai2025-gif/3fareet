@@ -36,26 +36,58 @@ namespace Afareet.Vehicle
         private Rigidbody body;
         private float lastImpactAt = -10f;
 
+        // Velocity captured in FixedUpdate, i.e. BEFORE the physics solver
+        // removes the into-wall component. Resolving an impact from the
+        // post-solve velocity (the old behaviour) left ~0 m/s on any steep
+        // hit, which is why speed kept dropping to 0 in the trial video.
+        private Vector3 preStepVelocity;
+
         public event Action<float, Vector3> Impacted;
         public float LastImpactSpeed { get; private set; }
 
         private void Awake() => body = GetComponent<Rigidbody>();
 
+        private void FixedUpdate()
+        {
+            if (body != null)
+                preStepVelocity = body.linearVelocity;
+        }
+
         private void OnCollisionEnter(Collision collision)
         {
             var impactSpeed = collision.relativeVelocity.magnitude;
-            if (impactSpeed < 7f || Time.time - lastImpactAt < .08f) return;
+            if (collision.contactCount == 0) return;
 
+            var contact = collision.GetContact(0);
+            var resolved = CollisionSlidePolicy.ResolveImpact(
+                preStepVelocity.x, preStepVelocity.z,
+                contact.normal.x, contact.normal.z,
+                transform.forward.x, transform.forward.z);
+            if (resolved.Applied)
+            {
+                body.linearVelocity = new Vector3(
+                    resolved.VelocityX, body.linearVelocity.y, resolved.VelocityZ);
+                body.angularVelocity *= 0.55f;
+            }
+
+            if (impactSpeed < 7f || Time.time - lastImpactAt < .08f) return;
             lastImpactAt = Time.time;
             LastImpactSpeed = impactSpeed;
+            Impacted?.Invoke(impactSpeed, contact.point);
+        }
 
-            var contactNormal = collision.contactCount > 0 ? collision.GetContact(0).normal : -transform.forward;
-            var planar = Vector3.ProjectOnPlane(body.linearVelocity, contactNormal);
-            var retention = Mathf.Lerp(.86f, .64f, Mathf.InverseLerp(7f, 32f, impactSpeed));
-            body.linearVelocity = planar * retention;
-            body.angularVelocity *= Mathf.Lerp(.72f, .42f, Mathf.InverseLerp(7f, 32f, impactSpeed));
-
-            Impacted?.Invoke(impactSpeed, collision.contactCount > 0 ? collision.GetContact(0).point : transform.position);
+        private void OnCollisionStay(Collision collision)
+        {
+            // Sustained wall/car contact: keep sliding along the surface
+            // instead of friction-locking. Only the into-surface component is
+            // stripped; tangential speed is preserved.
+            if (collision.contactCount == 0) return;
+            var contact = collision.GetContact(0);
+            var velocity = body.linearVelocity;
+            var resolved = CollisionSlidePolicy.ResolveScrape(
+                velocity.x, velocity.z, contact.normal.x, contact.normal.z);
+            if (resolved.Applied)
+                body.linearVelocity = new Vector3(resolved.VelocityX, velocity.y, resolved.VelocityZ);
         }
     }
 }

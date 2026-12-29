@@ -11,8 +11,10 @@ namespace Afareet.Vehicle
     public static class VehicleRecoveryPolicy
     {
         public const float StuckSpeedThresholdKph = 2.5f;
-        public const float StuckDriveInputThreshold = 0.65f;
-        public const float StuckSecondsBeforeAutoRecovery = 2.4f;
+        // Must stay below the 0.92 cruise throttle (and the old 0.58 cruise never
+        // reached the previous 0.65 threshold, so a wall-stuck car never recovered).
+        public const float StuckDriveInputThreshold = 0.45f;
+        public const float StuckSecondsBeforeAutoRecovery = 1.6f;
         public const float PostRecoveryInputLockSeconds = 0.35f;
         public const float RecoveryForwardOffsetMeters = 2.4f;
         public const float RecoveryUpOffsetMeters = 1.05f;

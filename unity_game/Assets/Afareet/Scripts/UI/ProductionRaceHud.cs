@@ -55,15 +55,16 @@ namespace Afareet.UI
             }
 
             // Preserve frame-responsive Spirit animation without allocating formatted text.
-            spiritFill.fillAmount = Mathf.Clamp01(player.NitroEnergy);
+            if (spiritFill != null)
+                spiritFill.fillAmount = Mathf.Clamp01(player.NitroEnergy);
         }
 
         private void RefreshTelemetry()
         {
-            positionText.text = $"{RuntimeLocalization.Text("position")}  {race.Position}/4";
+            positionText.text = $"{RuntimeLocalization.Text("position")}  {RaceHudLayoutPolicy.ClampPosition(race.Position)}/4";
             timeText.text = RaceHudLayoutPolicy.FormatRaceTime(race.RaceTime);
             speedText.text = $"{RaceHudLayoutPolicy.FormatSpeedKph(player.SpeedKph)}\n{RuntimeLocalization.Text("speed_unit")}";
-            spiritText.text = $"{RuntimeLocalization.Text("spirit")}  {Mathf.RoundToInt(player.NitroEnergy * 100f)}%";
+            spiritText.text = $"{RuntimeLocalization.Text("spirit")}  {RaceHudLayoutPolicy.SpiritPercent(player.NitroEnergy)}%";
             // Spirit drains toward the reading direction in RTL locales.
             spiritFill.fillOrigin = RuntimeLocalization.IsRtl ? 1 : 0;
         }

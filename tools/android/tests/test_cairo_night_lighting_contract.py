@@ -48,8 +48,16 @@ class CairoNightLightingContractTests(unittest.TestCase):
             r'moonR: ([\d.]+)f, moonG: ([\d.]+)f, moonB: ([\d.]+)f, moonIntensity: ([\d.]+)f', text)
         self.assertIsNotNone(moon_match)
         moon = luminance(*(float(v) for v in moon_match.groups()[:3])) * float(moon_match.group(4))
-        # Authored lamp practicals run ~2.2 intensity.
-        self.assertGreater(2.2, moon)
+        # Authored lamp practicals run 3.4 intensity.
+        self.assertGreater(3.4, moon)
+        # Readability floors (first device video was pitch black):
+        # equator fill and fog/sky glow must stay visibly above black.
+        self.assertGreater(equator, 0.20)
+        fog = rgb('fog')
+        self.assertGreater(fog, 0.08)
+        density = re.search(r'fogDensity: ([\d.]+)f', text)
+        self.assertIsNotNone(density)
+        self.assertLess(float(density.group(1)), 0.0035)
         self.assertGreater(moon, sky)
         self.assertGreater(sky, equator)
         self.assertGreater(equator, ground)

@@ -9,15 +9,19 @@ namespace Afareet.Vehicle
     /// </summary>
     public static class MobileDriveInputPolicy
     {
-        public const float TouchSteerMagnitude = 0.60f;
+        // Was 0.60 while rivals steer at up to 1.0: the player physically
+        // could not turn as sharply as the AI and kept hitting walls.
+        public const float TouchSteerMagnitude = 0.92f;
         public const float ReverseThrottle = -0.62f;
         public const float BrakeToReverseThresholdKph = 3f;
 
         public const float SteeringWheelDeadZoneDegrees = 2.5f;
-        public const float SteeringWheelFullLockDegrees = 28f;
+        public const float SteeringWheelFullLockDegrees = 24f;
         public const float TiltSteerSmoothingPerSecond = 10f;
 
-        public const float TiltCruiseThrottle = 0.58f;
+        // Was 0.58 while rivals drive at 0.80-0.98 throttle: hands-free cruise
+        // must be near-full pace; holding GO (1.0) remains the override.
+        public const float TiltCruiseThrottle = 0.92f;
         public const float TiltThrottleSmoothingPerSecond = 6f;
 
         public static float ResolveTouchSteer(float direction)

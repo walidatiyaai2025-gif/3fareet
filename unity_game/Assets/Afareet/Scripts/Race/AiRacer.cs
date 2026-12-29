@@ -15,6 +15,8 @@ namespace Afareet.Race
         private RaceDirector powerUpDirector;
         private string powerUpRacerId;
         private int waypointIndex;
+        private int rivalIndex;
+        private float paceGapMeters;
         private float skill;
         private float laneBias;
         private float aggression;
@@ -28,13 +30,23 @@ namespace Afareet.Race
         {
             RacingLineLookahead.ValidatePath(path);
             waypoints = path;
+            this.rivalIndex = rivalIndex;
+            paceGapMeters = 0f;
             var random = new System.Random(17011 + rivalIndex * 7919);
             aggression = Mathf.Lerp(.68f, .96f, (float)random.NextDouble());
             laneBias = Mathf.Lerp(-1.15f, 1.15f, (float)random.NextDouble());
             overtakeSide = random.Next(0, 2) == 0 ? -1f : 1f;
-            skill = Mathf.Clamp(.78f + rivalIndex * .07f + aggression * .08f, .80f, .98f);
+            // Base throttle demand; the enforceable pace ceiling lives in
+            // RivalPacePolicy (0.80/0.85/0.89 by slot) so no rival matches a
+            // full-throttle player.
+            skill = RivalPacePolicy.BasePace(rivalIndex);
             SynchronizeNavigation(path.Count - rivalIndex * 2);
         }
+
+        /// <summary>Race-progress gap to the player in metres (+ = ahead), fed by RaceDirector for rubber-banding.</summary>
+        public void SetPaceGapMeters(float gapMeters) => paceGapMeters = gapMeters;
+
+        public float CurrentPace => RivalPacePolicy.EffectivePace(rivalIndex, paceGapMeters);
 
         public void SynchronizeNavigation(int nextWaypointIndex)
         {
@@ -77,7 +89,9 @@ namespace Afareet.Race
         {
             if (waypoints == null || waypoints.Count < 3) return;
 
-            var racingPlan = RacingLineLookahead.PlanPrevalidated(waypoints, waypointIndex, Mathf.Abs(car.SpeedKph));
+            var pace = CurrentPace;
+            var racingPlan = RacingLineLookahead.PlanPrevalidated(
+                waypoints, waypointIndex, Mathf.Abs(car.SpeedKph), 3, pace);
             var target = waypoints[racingPlan.AimWaypointIndex];
             var targetPosition = target.position + target.right * laneBias;
             var local = transform.InverseTransformPoint(targetPosition);
@@ -97,10 +111,12 @@ namespace Afareet.Race
             {
                 throttle = Mathf.Min(1f, throttle + aggression * .08f);
             }
+            throttle = RivalPacePolicy.CapThrottle(throttle, pace);
 
             var corner = Mathf.Max(racingPlan.SpeedPlan.Severity01, Mathf.Abs(steer));
             var drift = corner > .48f && car.SpeedKph > 65f;
-            var nitro = racingPlan.UseNitro &&
+            var nitro = paceGapMeters < 45f &&
+                        racingPlan.UseNitro &&
                         Mathf.Abs(steer) < .22f &&
                         car.NitroEnergy > .35f &&
                         (!carAhead || nearestCarDistance > 4.5f);

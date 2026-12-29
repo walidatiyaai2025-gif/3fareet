@@ -9,10 +9,33 @@ namespace Afareet.Tests.Rendering
         [Test]
         public void HierarchyOrdersBrightPracticalAboveMoonAboveAmbient()
         {
-            // Authored lamps run ~2.2 intensity, start line 4.2.
+            // Authored lamps run 3.4 intensity, start line 4.2.
             Assert.That(
-                CairoNightLightingPolicy.HierarchyIsOrdered(CairoNightLightingPolicy.Hierarchy, 2.2f),
+                CairoNightLightingPolicy.HierarchyIsOrdered(
+                    CairoNightLightingPolicy.Hierarchy,
+                    CairoNightLightingPolicy.StreetLampIntensity),
                 Is.True);
+        }
+
+        [Test]
+        public void HierarchyStaysReadableNotPitchBlack()
+        {
+            // Regression guard for the first device video: equator ambient
+            // luminance was ~0.07 and facades rendered near black. Floors
+            // below keep a 0.23-albedo facade visibly modelled at night.
+            var h = CairoNightLightingPolicy.Hierarchy;
+            Assert.That(CairoNightLightingPolicy.Luminance(h.AmbientEquatorR, h.AmbientEquatorG, h.AmbientEquatorB),
+                Is.GreaterThan(0.20f), "equator fill must read on vertical facades");
+            Assert.That(CairoNightLightingPolicy.Luminance(h.AmbientGroundR, h.AmbientGroundG, h.AmbientGroundB),
+                Is.GreaterThan(0.08f), "warm ground bounce must lift road/kerbs");
+            Assert.That(h.MoonIntensity, Is.GreaterThan(1.3f));
+            Assert.That(h.FogDensity, Is.LessThan(0.0035f), "fog must haze, not black out distance");
+            Assert.That(CairoNightLightingPolicy.Luminance(h.FogR, h.FogG, h.FogB),
+                Is.GreaterThan(0.08f), "fog colour is city glow, not black");
+            Assert.That(CairoNightLightingPolicy.Luminance(h.SkyR, h.SkyG, h.SkyB),
+                Is.GreaterThan(0.05f), "night sky must not clear to pitch black");
+            Assert.That(CairoNightLightingPolicy.StreetLampRangeMeters, Is.GreaterThan(12f),
+                "lamp pools must overlap along the road");
         }
 
         [Test]
@@ -41,7 +64,7 @@ namespace Afareet.Tests.Rendering
             var selected = CairoNightLightingPolicy.SelectEnabled(
                 candidates, CairoNightLightingPolicy.BudgetFor(MobileRenderTier.Low));
 
-            Assert.That(selected.Count, Is.EqualTo(6));
+            Assert.That(selected.Count, Is.EqualTo(8));
             Assert.That(selected.Contains(99UL), Is.False);
             Assert.That(selected[0], Is.EqualTo(0UL));
         }

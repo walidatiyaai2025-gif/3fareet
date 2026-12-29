@@ -195,11 +195,20 @@ namespace Afareet.World
             lightHost.transform.localPosition = new Vector3(.1f, 2.86f, .1f);
             var light = lightHost.AddComponent<Light>();
             light.type = LightType.Point;
-            light.range = 8f;
-            light.intensity = 2.2f;
-            light.color = material != null && material.HasProperty("_EmissionColor")
+            // Mirrors CairoNightLightingPolicy.StreetLamp* (World asmdef
+            // does not reference Rendering). The old light copied the neon
+            // material's HDR emission colour (up to 4.8x) at range 8, which
+            // blew out a saturated pool at the lamp and left the road
+            // between lamps black. Cairo streetlights are warm sodium:
+            // clamp to a warm tint lightly mixed with the accent hue.
+            light.range = 14f;
+            light.intensity = 3.4f;
+            var accent = material != null && material.HasProperty("_EmissionColor")
                 ? material.GetColor("_EmissionColor")
                 : new Color(.15f, .75f, 1f);
+            var peak = Mathf.Max(accent.r, Mathf.Max(accent.g, accent.b));
+            if (peak > 1f) accent = new Color(accent.r / peak, accent.g / peak, accent.b / peak);
+            light.color = Color.Lerp(new Color(1f, .72f, .42f), accent, .35f);
             light.shadows = LightShadows.None;
 
             LogActivation();

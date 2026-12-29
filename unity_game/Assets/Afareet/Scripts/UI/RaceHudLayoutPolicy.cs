@@ -102,7 +102,9 @@ namespace Afareet.UI
         {
             if (float.IsNaN(speedKph) || float.IsInfinity(speedKph))
                 speedKph = 0f;
-            var magnitude = Mathf.Clamp(Mathf.Abs(speedKph), 0f, 999f);
+            // Vehicle top speed is ~173 km/h (190 boosted); cap the readout at a
+            // sane 240 so a physics spike never shows an absurd 999.
+            var magnitude = Mathf.Clamp(Mathf.Abs(speedKph), 0f, 240f);
             return Mathf.RoundToInt(magnitude).ToString("000", CultureInfo.InvariantCulture);
         }
 
@@ -148,6 +150,102 @@ namespace Afareet.UI
 
         public static Rect RightTouchClusterRect =>
             new(ReferenceWidth - 420f, TouchRowBottom, 396f, TouchRowHeight);
+
+
+        // ---- Touch-button layout (device-video fix) ----
+        // Preferred widths at the 1280 reference. Labels such as
+        // "BRAKE / REV" at the old fixed 21pt were wider than their 132-wide
+        // box and IMGUI clipped them symmetrically ("RAKE / RE" on device).
+        // The row now shrinks proportionally on narrow usable widths and
+        // every label gets a fitted font size (FitFontSize) so text can
+        // never be wider than its button, in English or Arabic.
+        public const float TouchButtonGap = 12f;
+        public const float TouchClusterCenterGap = 24f;
+        public const int TouchButtonBaseFontSize = 21;
+        public const int TouchButtonMinFontSize = 11;
+
+        public struct TouchButtonLayout
+        {
+            public Rect Left;
+            public Rect Right;
+            public Rect BrakeReverse;
+            public Rect Recover;
+            public Rect Drift;
+            public Rect Nitro;
+            public Rect Throttle;
+        }
+
+        /// <summary>IMGUI-space rects (origin top-left of the safe area).
+        /// Left cluster grows from x=0, right cluster ends at usableWidth;
+        /// both scale down together when the usable width cannot hold the
+        /// preferred widths plus the centre gap, so clusters never overlap
+        /// or leave the safe area on narrow/foldable/split-screen widths.</summary>
+        public static TouchButtonLayout ComputeTouchButtonLayout(float usableWidth, float rowY)
+        {
+            if (float.IsNaN(usableWidth) || usableWidth < 320f)
+                usableWidth = 320f;
+            float[] preferred = { 92f, 92f, 132f, 132f, 112f, 132f, 148f };
+            var gaps = TouchButtonGap * 5f; // 3 left + 2 right internal gaps
+            var preferredTotal = gaps + TouchClusterCenterGap;
+            foreach (var width in preferred) preferredTotal += width;
+            var scale = Mathf.Clamp((usableWidth - gaps - TouchClusterCenterGap) /
+                                    (preferredTotal - gaps - TouchClusterCenterGap), .45f, 1f);
+            var w = new float[preferred.Length];
+            for (var i = 0; i < preferred.Length; i++) w[i] = preferred[i] * scale;
+
+            var layout = new TouchButtonLayout();
+            var x = 0f;
+            layout.Left = new Rect(x, rowY, w[0], TouchRowHeight); x += w[0] + TouchButtonGap;
+            layout.Right = new Rect(x, rowY, w[1], TouchRowHeight); x += w[1] + TouchButtonGap;
+            layout.BrakeReverse = new Rect(x, rowY, w[2], TouchRowHeight); x += w[2] + TouchButtonGap;
+            layout.Recover = new Rect(x, rowY, w[3], TouchRowHeight);
+            var rightX = usableWidth - (w[4] + w[5] + w[6] + TouchButtonGap * 2f);
+            layout.Drift = new Rect(rightX, rowY, w[4], TouchRowHeight);
+            layout.Nitro = new Rect(rightX + w[4] + TouchButtonGap, rowY, w[5], TouchRowHeight);
+            layout.Throttle = new Rect(usableWidth - w[6], rowY, w[6], TouchRowHeight);
+            return layout;
+        }
+
+        /// <summary>Largest font size (<= base) whose estimated bold-label
+        /// width fits the rect. Conservative per-character factors cover
+        /// Latin capitals/digits and Arabic; IMGUI has no shrink-to-fit.</summary>
+        public static int FitFontSize(string label, float rectWidth, int baseFontSize,
+            int minFontSize = TouchButtonMinFontSize)
+        {
+            if (string.IsNullOrEmpty(label) || rectWidth <= 0f)
+                return baseFontSize;
+            // Multi-line labels fit by their longest line.
+            var factor = 0f;
+            var lineFactor = 0f;
+            foreach (var c in label)
+            {
+                if (c == '\n') { factor = Mathf.Max(factor, lineFactor); lineFactor = 0f; continue; }
+                lineFactor += c == ' ' ? .35f : c >= '\u0600' && c <= '\u06ff' ? .62f : .68f;
+            }
+            factor = Mathf.Max(factor, lineFactor);
+            if (factor <= 0f) return baseFontSize;
+            var fitted = Mathf.FloorToInt((rectWidth - 12f) / factor);
+            return Mathf.Clamp(fitted, minFontSize, baseFontSize);
+        }
+
+        /// <summary>Position readout clamped into the field; a ranking
+        /// glitch must never render "0/4" or "5/4".</summary>
+        public static int ClampPosition(int position, int fieldSize = 4) =>
+            Mathf.Clamp(position, 1, Mathf.Max(1, fieldSize));
+
+        /// <summary>Spirit percent from the live 0..1 nitro energy.</summary>
+        public static int SpiritPercent(float energy01)
+        {
+            if (float.IsNaN(energy01) || float.IsInfinity(energy01))
+                return 0;
+            return Mathf.RoundToInt(Mathf.Clamp01(energy01) * 100f);
+        }
+
+        /// <summary>Debug readouts are Editor-only by default; a player
+        /// build shows one only when it is a debug build AND explicitly
+        /// opted in. Release/trial APKs never draw debug text.</summary>
+        public static bool DebugOverlayVisible(bool isEditor, bool isDebugBuild, bool optedIn) =>
+            isEditor || (isDebugBuild && optedIn);
 
         /// <summary>
         /// The whole reference layout is valid only if no telemetry panel,

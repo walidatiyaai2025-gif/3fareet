@@ -29,7 +29,10 @@ namespace Afareet.UI
             ["mute"] = "MUTE",
             ["vehicle"] = "VEHICLE",
             ["coins"] = "COINS",
-            ["stars"] = "STARS"
+            ["stars"] = "STARS",
+            ["total"] = "TOTAL",
+            ["stars_earned"] = "STARS EARNED",
+            ["top3_hint"] = "FINISH TOP 3 TO EARN STARS"
         };
 
         private static readonly Dictionary<string, string> Ar = new()
@@ -54,7 +57,10 @@ namespace Afareet.UI
             ["mute"] = "\u0643\u062a\u0645 \u0627\u0644\u0635\u0648\u062a",
             ["vehicle"] = "\u0627\u0644\u0639\u0631\u0628\u064a\u0629",
             ["coins"] = "\u0639\u0645\u0644\u0627\u062a",
-            ["stars"] = "\u0646\u062c\u0648\u0645"
+            ["stars"] = "\u0646\u062c\u0648\u0645",
+            ["total"] = "\u0627\u0644\u0645\u062c\u0645\u0648\u0639",
+            ["stars_earned"] = "\u0627\u0644\u0646\u062c\u0648\u0645 \u0627\u0644\u0645\u0643\u062a\u0633\u0628\u0629",
+            ["top3_hint"] = "\u0627\u0646\u0647\u0650 \u0627\u0644\u0633\u0628\u0627\u0642 \u0636\u0645\u0646 \u0623\u0648\u0644 3 \u0644\u062a\u0643\u0633\u0628 \u0627\u0644\u0646\u062c\u0648\u0645"
         };
 
         public static AfareetLocale Locale { get; private set; } = Detect();

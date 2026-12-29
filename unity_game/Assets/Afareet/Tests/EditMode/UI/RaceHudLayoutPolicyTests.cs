@@ -92,7 +92,7 @@ namespace Afareet.Tests.UI
 
             Assert.AreEqual("000", RaceHudLayoutPolicy.FormatSpeedKph(0f));
             Assert.AreEqual("087", RaceHudLayoutPolicy.FormatSpeedKph(-87.4f));
-            Assert.AreEqual("999", RaceHudLayoutPolicy.FormatSpeedKph(1400f));
+            Assert.AreEqual("240", RaceHudLayoutPolicy.FormatSpeedKph(1400f));
             Assert.AreEqual("000", RaceHudLayoutPolicy.FormatSpeedKph(float.PositiveInfinity));
         }
 
@@ -103,6 +103,72 @@ namespace Afareet.Tests.UI
             Assert.AreEqual(1, RaceHudLayoutPolicy.ResolveSteerDirection(false, true));
             Assert.AreEqual(0, RaceHudLayoutPolicy.ResolveSteerDirection(true, true));
             Assert.AreEqual(0, RaceHudLayoutPolicy.ResolveSteerDirection(false, false));
+        }
+
+        [Test]
+        public void TouchButtonsFitUsableWidthWithoutOverlap()
+        {
+            foreach (var usable in new[] { 1280f, 1024f, 800f, 640f })
+            {
+                var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(usable, 100f);
+                var rects = new[]
+                {
+                    layout.Left, layout.Right, layout.BrakeReverse, layout.Recover,
+                    layout.Drift, layout.Nitro, layout.Throttle
+                };
+                foreach (var rect in rects)
+                {
+                    Assert.GreaterOrEqual(rect.xMin, 0f, $"usable={usable}");
+                    Assert.LessOrEqual(rect.xMax, usable + .01f, $"usable={usable}");
+                    Assert.AreEqual(RaceHudLayoutPolicy.TouchRowHeight, rect.height, .01f);
+                }
+                for (var i = 0; i < rects.Length; i++)
+                for (var j = i + 1; j < rects.Length; j++)
+                    Assert.IsFalse(RaceHudLayoutPolicy.RectsOverlap(rects[i], rects[j]),
+                        $"usable={usable} rects {i}/{j}");
+            }
+        }
+
+        [Test]
+        public void ButtonLabelsFitTheirBoxesInEnglishAndArabic()
+        {
+            // The device-video truncation: "BRAKE / REV" at fixed 21pt in a
+            // 132-wide box rendered as "RAKE / RE".
+            var brake = RaceHudLayoutPolicy.FitFontSize("BRAKE / REV", 132f, 21);
+            Assert.Less(brake, 21);
+            Assert.GreaterOrEqual(brake, RaceHudLayoutPolicy.TouchButtonMinFontSize);
+            Assert.AreEqual(21, RaceHudLayoutPolicy.FitFontSize("GO", 148f, 21));
+            // Arabic recover label (longest localized button text).
+            var recoverAr = RaceHudLayoutPolicy.FitFontSize(
+                "\u0627\u0633\u062a\u0639\u0627\u062f\u0629", 132f, 21);
+            Assert.GreaterOrEqual(recoverAr, RaceHudLayoutPolicy.TouchButtonMinFontSize);
+            Assert.LessOrEqual(recoverAr, 21);
+            // Narrow scaled-down button still gets a readable fitted size.
+            var narrow = RaceHudLayoutPolicy.ComputeTouchButtonLayout(640f, 0f);
+            Assert.GreaterOrEqual(
+                RaceHudLayoutPolicy.FitFontSize("BRAKE / REV", narrow.BrakeReverse.width, 21),
+                RaceHudLayoutPolicy.TouchButtonMinFontSize);
+        }
+
+        [Test]
+        public void PositionAndSpiritReadoutsAreClamped()
+        {
+            Assert.AreEqual(1, RaceHudLayoutPolicy.ClampPosition(0));
+            Assert.AreEqual(4, RaceHudLayoutPolicy.ClampPosition(9));
+            Assert.AreEqual(3, RaceHudLayoutPolicy.ClampPosition(3));
+            Assert.AreEqual(100, RaceHudLayoutPolicy.SpiritPercent(1f));
+            Assert.AreEqual(50, RaceHudLayoutPolicy.SpiritPercent(.5f));
+            Assert.AreEqual(0, RaceHudLayoutPolicy.SpiritPercent(-.2f));
+            Assert.AreEqual(0, RaceHudLayoutPolicy.SpiritPercent(float.NaN));
+        }
+
+        [Test]
+        public void DebugOverlayNeverShowsInPlayerBuilds()
+        {
+            Assert.IsTrue(RaceHudLayoutPolicy.DebugOverlayVisible(true, false, false));
+            Assert.IsFalse(RaceHudLayoutPolicy.DebugOverlayVisible(false, false, false));
+            Assert.IsFalse(RaceHudLayoutPolicy.DebugOverlayVisible(false, true, false));
+            Assert.IsTrue(RaceHudLayoutPolicy.DebugOverlayVisible(false, true, true));
         }
     }
 }

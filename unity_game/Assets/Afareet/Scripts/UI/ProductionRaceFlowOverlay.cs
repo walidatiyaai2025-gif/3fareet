@@ -30,6 +30,7 @@ namespace Afareet.UI
         private Text vehicleLabel;
         private Text walletLabel;
         private Text resultsWalletLabel;
+        private Text resultsStarsLabel;
         private RectTransform masterTrack;
         private RectTransform musicTrack;
         private RectTransform sfxTrack;
@@ -121,11 +122,15 @@ namespace Afareet.UI
                 new Vector2(300f, 72f),
                 out resumeLabel);
 
-            resultsPanel = CreateCenteredPanel("Results Panel", new Vector2(560f, 380f), out var resultsRoot);
-            resultsTitle = CreateText(resultsRoot, "Results Title", new Vector2(0f, 126f), new Vector2(480f, 58f), 32, FontStyle.Bold);
-            positionLabel = CreateText(resultsRoot, "Position", new Vector2(0f, 48f), new Vector2(440f, 46f), 24, FontStyle.Bold);
-            timeLabel = CreateText(resultsRoot, "Finish Time", new Vector2(0f, -4f), new Vector2(440f, 46f), 24, FontStyle.Bold);
-            resultsWalletLabel = CreateText(resultsRoot, "Results Wallet", new Vector2(0f, -54f), new Vector2(500f, 40f), 20, FontStyle.Bold);
+            resultsPanel = CreateCenteredPanel("Results Panel", new Vector2(560f, 440f), out var resultsRoot);
+            resultsTitle = CreateText(resultsRoot, "Results Title", new Vector2(0f, 158f), new Vector2(480f, 58f), 32, FontStyle.Bold);
+            positionLabel = CreateText(resultsRoot, "Position", new Vector2(0f, 92f), new Vector2(440f, 46f), 24, FontStyle.Bold);
+            timeLabel = CreateText(resultsRoot, "Finish Time", new Vector2(0f, 44f), new Vector2(440f, 46f), 24, FontStyle.Bold);
+            // Earned-this-race stars are shown separately from wallet totals:
+            // previously only totals were shown, so a 4th-place finish read
+            // "STARS 0" with no explanation and looked like a broken reward.
+            resultsStarsLabel = CreateText(resultsRoot, "Stars Earned", new Vector2(0f, -10f), new Vector2(500f, 60f), 24, FontStyle.Bold);
+            resultsWalletLabel = CreateText(resultsRoot, "Results Wallet", new Vector2(0f, -72f), new Vector2(520f, 40f), 20, FontStyle.Bold);
             restartButtonRect = CreateButtonVisual(
                 resultsRoot,
                 "Restart Button",
@@ -396,9 +401,14 @@ namespace Afareet.UI
             if (!showingResults)
                 return;
 
-            positionLabel.text = $"{RuntimeLocalization.Text("position")}  {race.Position}/4";
+            var finalPosition = RaceHudLayoutPolicy.ClampPosition(race.Position);
+            positionLabel.text = $"{RuntimeLocalization.Text("position")}  {finalPosition}/4";
             timeLabel.text = $"{RuntimeLocalization.Text("time")}  {RaceHudLayoutPolicy.FormatRaceTime(race.FinishTime)}";
-            resultsWalletLabel.text = WalletText();
+            var starsEarned = PlayerProfileStore.StarsForPosition(finalPosition);
+            resultsStarsLabel.text =
+                $"{RuntimeLocalization.Text("stars_earned")}  {starsEarned}/3" +
+                (starsEarned == 0 ? $"\n{RuntimeLocalization.Text("top3_hint")}" : string.Empty);
+            resultsWalletLabel.text = $"{RuntimeLocalization.Text("total")}  {WalletText()}";
         }
 
         private static string WalletText() =>

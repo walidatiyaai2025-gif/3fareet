@@ -142,16 +142,19 @@ namespace Afareet.Core
 
         private static void SetupLighting()
         {
-            RenderSettings.ambientLight = new Color(0.12f, 0.14f, 0.28f);
+            // Mirrors CairoNightLightingPolicy.Hierarchy so the first frames
+            // (before the lighting pass refresh) are already readable; the
+            // pass re-applies the same hierarchy as trilight ambient.
+            RenderSettings.ambientLight = new Color(0.28f, 0.30f, 0.46f);
             RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(0.025f, 0.035f, 0.09f);
+            RenderSettings.fogColor = new Color(0.10f, 0.13f, 0.27f);
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.006f;
+            RenderSettings.fogDensity = 0.0028f;
 
             var moon = new GameObject("Moon Light").AddComponent<Light>();
             moon.type = LightType.Directional;
-            moon.color = new Color(0.45f, 0.62f, 1f);
-            moon.intensity = 1.15f;
+            moon.color = new Color(0.55f, 0.68f, 1f);
+            moon.intensity = 1.6f;
             moon.transform.rotation = Quaternion.Euler(42f, -28f, 0f);
             moon.shadows = LightShadows.Soft;
         }
@@ -165,7 +168,7 @@ namespace Afareet.Core
             camera.nearClipPlane = 0.15f;
             camera.farClipPlane = 850f;
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.012f, 0.018f, 0.055f);
+            camera.backgroundColor = new Color(0.06f, 0.09f, 0.22f);
             cameraObject.AddComponent<AudioListener>();
             cameraObject.AddComponent<ChaseCamera>().Configure(target, config);
         }

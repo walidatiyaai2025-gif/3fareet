@@ -55,9 +55,9 @@ namespace Afareet.Vehicle
             var cyan = RuntimeMaterials.Lit(new Color(.02f, .82f, 1f), .18f, .9f, 3.2f);
             var gold = RuntimeMaterials.Lit(new Color(1f, .48f, .035f), .25f, .9f, 2.5f);
 
-            AddPart(hero, "Left Spirit Shoulder", new Vector3(-.86f, .92f, -1.54f), new Vector3(.14f, .52f, .78f), purple, Quaternion.Euler(0f, 0f, -13f));
-            AddPart(hero, "Right Spirit Shoulder", new Vector3(.86f, .92f, -1.54f), new Vector3(.14f, .52f, .78f), cyan, Quaternion.Euler(0f, 0f, 13f));
-            AddPart(hero, "Rear Gold Spine", new Vector3(0f, .88f, -1.52f), new Vector3(.10f, .12f, 1.15f), gold, Quaternion.identity);
+            AddPart(hero, "Left Spirit Shoulder", new Vector3(-.905f, .76f, -1.58f), new Vector3(.07f, .30f, .72f), purple, Quaternion.Euler(0f, 0f, -13f));
+            AddPart(hero, "Right Spirit Shoulder", new Vector3(.905f, .76f, -1.58f), new Vector3(.07f, .30f, .72f), cyan, Quaternion.Euler(0f, 0f, 13f));
+            AddPart(hero, "Rear Gold Spine", new Vector3(0f, .955f, -1.62f), new Vector3(.10f, .05f, .95f), gold, Quaternion.identity);
         }
 
         private static void AddPart(Transform parent, string name, Vector3 localPosition, Vector3 scale, Material material, Quaternion localRotation)
