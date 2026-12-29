@@ -195,3 +195,10 @@ Device acceptance (HONOR/Adreno-710 class):
    UVEH-012, URAC-012, UPER-006/009/010). Do not update
    `docs/releases/LAST_VERIFIED_APK.md` or claim Device Verified without
    the full smoke checklist + owner approval.
+# Experimental APK automation
+
+GitHub Actions uses the repository-level secrets named `UNITY_LICENSE`, `UNITY_EMAIL`, and `UNITY_PASSWORD`. No secret values belong in this document, source code, or logs.
+
+The experimental APK workflow runs automatically when `unity_game/**` changes are pushed to `feature/closure-integration-professional-pass`, and when PR #273 is opened, updated, or reopened. It remains available through **Actions → Unity Experimental APK → Run workflow**. The APK is experimental only; production build gates are unchanged.
+
+After a successful run, open the run summary and use the **Download** link in the “Experimental APK” section. The summary also shows the APK SHA-256 and byte size. Artifacts are retained for 14 days.
