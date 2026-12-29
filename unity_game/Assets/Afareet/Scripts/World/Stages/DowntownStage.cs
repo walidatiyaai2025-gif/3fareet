@@ -56,10 +56,10 @@ namespace Afareet.World.Stages
     /// downtown: continuous Belle-Epoque-inspired facades with lit windows,
     /// balconies, shutters and roof clutter on both sides of every street;
     /// embedded tram rails with sleepers, catenary poles and wires; cafe
-    /// awnings, tables, chairs and umbrellas spilling onto the sidewalks;
-    /// invented Arabic shop signage (neon blade signs and calligraphy-stroke
-    /// boards, names in <see cref="ShopNames"/>); parked cars tightening the
-    /// visual corridor; warm street lamps; and a central plaza with a
+    /// awnings, tables, chairs and umbrellas on the sidewalks behind the
+    /// guardrail; invented Arabic shop signage (neon blade signs and
+    /// calligraphy-stroke boards, names in <see cref="ShopNames"/>); parked
+    /// cars behind the guardrail; warm street lamps; and a central plaza with a
     /// fountain inside the loop. The route is a technical street rectangle:
     /// a fast southern start straight, a kinked eastern tram avenue, a
     /// dipping northern street, and a dog-leg western return, with four
@@ -80,11 +80,21 @@ namespace Afareet.World.Stages
     ///    themselves are built by RaceDirector as usual.
     ///  - Ambient traffic comes from the existing traffic pass reusing
     ///    those waypoints (registry trafficDensity 1.30 for this stage);
-    ///    the parked cars authored here sit at lateral +/-9.0 m on the
-    ///    sidewalk edge, clear of the 7 m race boundary. If the traffic
-    ///    pass also parks cars at its usual lateral, the coordinator
-    ///    should disable its parked set for this stage to avoid overlap
-    ///    (see REGISTRATION.md).
+    ///    the parked cars authored here sit at lateral +/-11.25 m behind
+    ///    the guardrail (Q1 standard below). If the traffic pass also
+    ///    parks cars at its usual lateral, the coordinator should disable
+    ///    its parked set for this stage to avoid overlap (see
+    ///    REGISTRATION.md).
+    ///  - Q1 track-surface standard (NFS instructions §2): 14 m drivable
+    ///    asphalt (half-width 7 m), a 2.5 m non-collidable rumble shoulder
+    ///    each side supported by the road collider, then a continuous
+    ///    dark-metal guardrail on a concrete plinth whose inner face is
+    ///    exactly |lateral| 9.5 m (trimmed-miter chords, so the face never
+    ///    dips inside 9.5 m on corners) with a collider matching the
+    ///    visible panel. Every ground prop stands behind the guardrail
+    ///    back (9.8 m) by full footprint, clearance-checked against the
+    ///    centreline polyline; solid props carry exact-extent colliders,
+    ///    small posts/signs are decorative behind the rail.
     ///  - Practical lights: 7 warm vertex-rendered point lights, inside
     ///    the CairoNightLightingPolicy budget (Low tier caps enabled
     ///    practicals at 8); the lighting pass re-budgets them.
@@ -109,6 +119,37 @@ namespace Afareet.World.Stages
         public const int SamplesPerControlPoint = 3;
         public const int CheckpointGateEvery = 6;
         public const int PracticalLightCount = 7;
+
+        // Q1 track-surface standard (see class summary). Prop laterals
+        // are centre offsets; each prop's full footprint extent stays
+        // behind GuardrailOuterOffsetMeters, enforced at build time by
+        // clearance checks against the centreline polyline.
+        public const float ShoulderWidthMeters = 2.5f;
+        public const float GuardrailFaceOffsetMeters =
+            RoadWidth * 0.5f + ShoulderWidthMeters; // 9.5 m
+        public const float GuardrailThicknessMeters = 0.3f;
+        public const float GuardrailHeightMeters = 1.02f;
+        public const float GuardrailOuterOffsetMeters =
+            GuardrailFaceOffsetMeters + GuardrailThicknessMeters; // 9.8 m
+        // Road collision slab supports drivable asphalt + both shoulders
+        // up to the guardrail back; its top matches the asphalt surface.
+        public const float RoadCollisionWidthMeters =
+            GuardrailOuterOffsetMeters * 2f; // 19.6 m
+        public const float ReflectorPostLateralMeters = 10.15f;
+        public const float CafeLateralMeters = 11.2f;
+        public const float CafeHedgeLateralMeters = 12.15f;
+        public const float TreePlanterLateralMeters = 11.3f;
+        public const float KioskLateralMeters = 11.3f;
+        public const float LampLateralMeters = 11.6f;
+        public const float CatenaryPoleLateralMeters = 11.6f;
+        public const float ChevronLateralMeters = 11.3f;
+        public const float GatePylonLateralMeters = 10.6f;
+        public const float GantryTowerLateralMeters = 10.7f;
+        public const float ParkedCarLateralMeters = 11.25f;
+        public const float TramShelterLateralMeters = 11.6f;
+        // Lowest overhead banner soffits above the road surface.
+        public const float CheckpointBannerBottomMeters = 5.45f;
+        public const float StartBannerBottomMeters = 5.775f;
 
         private const float RoadSurfaceY = 0.20f;
         private const float SidewalkY = 0.30f;
@@ -260,6 +301,7 @@ namespace Afareet.World.Stages
             if (parent == null) throw new ArgumentNullException(nameof(parent));
 
             var track = new TrackRuntime();
+            track.OwnsGuardrailColliders = true; // Q1 exact-face rail built here
             var root = new GameObject("DOWNTOWN // وسط البلد").transform;
             root.SetParent(parent, false);
 
@@ -279,12 +321,13 @@ namespace Afareet.World.Stages
 
             BuildGroundAndPlaza(batch, palette, route);
             BuildRoadAndTram(batch, palette, route, frames);
+            BuildGuardrail(batch, palette, root, route);
             BuildFacades(batch, palette, route, frames);
-            BuildCafesAndStreetFurniture(batch, palette, route, frames);
-            BuildParkedCars(batch, palette, route, frames);
+            BuildCafesAndStreetFurniture(batch, palette, root, route, frames);
+            BuildParkedCars(batch, palette, root, route, frames);
             BuildLampsAndCatenary(batch, palette, route, frames);
             BuildSkylineBackdrop(batch, palette, route);
-            BuildGatesAndGantry(batch, palette, route, frames);
+            BuildGatesAndGantry(batch, palette, root, route, frames);
             batch.Flush(root, "Downtown Merged");
             props.Flush();
 
@@ -360,6 +403,70 @@ namespace Afareet.World.Stages
             return v;
         }
 
+        /// <summary>
+        /// XZ distance from a point to the centreline polyline (segments,
+        /// not just sample points). Near tight corners a prop offset from
+        /// its own sample can still intrude on the adjacent segment, so
+        /// every ground-prop placement is checked with this, not with its
+        /// nominal lateral alone.
+        /// </summary>
+        private static float RouteClearance(Vector3 point, Vector3[] route)
+        {
+            var best = float.MaxValue;
+            for (var i = 0; i < route.Length; i++)
+            {
+                var a = route[i];
+                var b = route[(i + 1) % route.Length];
+                var abx = b.x - a.x;
+                var abz = b.z - a.z;
+                var lengthSq = abx * abx + abz * abz;
+                var t = lengthSq > 0f
+                    ? Mathf.Clamp01(((point.x - a.x) * abx + (point.z - a.z) * abz) / lengthSq)
+                    : 0f;
+                var dx = point.x - (a.x + abx * t);
+                var dz = point.z - (a.z + abz * t);
+                var d = Mathf.Sqrt(dx * dx + dz * dz);
+                if (d < best) best = d;
+            }
+            return best;
+        }
+
+        /// <summary>Round prop of the given radius fully behind the guardrail back.</summary>
+        private static bool ClearOfCorridor(Vector3 point, Vector3[] route, float extent) =>
+            RouteClearance(point, route) > GuardrailOuterOffsetMeters + extent;
+
+        /// <summary>
+        /// Rectangular footprint (half extents in the prop's local X/Z)
+        /// fully behind the guardrail back. Samples a 5x5 grid so a long
+        /// prop beside a bend is checked along its whole length, not
+        /// only at its corners.
+        /// </summary>
+        private static bool FootprintClear(
+            Vector3 centre, Quaternion rotation, float halfX, float halfZ, Vector3[] route)
+        {
+            for (var ix = -2; ix <= 2; ix++)
+            {
+                for (var iz = -2; iz <= 2; iz++)
+                {
+                    var sample = centre + rotation * new Vector3(
+                        halfX * ix * 0.5f, 0f, halfZ * iz * 0.5f);
+                    if (RouteClearance(sample, route) <= GuardrailOuterOffsetMeters)
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>Exact-extent box collider for a solid prop behind the rail.</summary>
+        private static void AddPropCollider(
+            Transform root, string name, Vector3 centre, Vector3 size, Quaternion rotation)
+        {
+            var host = new GameObject(name);
+            host.transform.SetParent(root, false);
+            host.transform.SetPositionAndRotation(centre, rotation);
+            host.AddComponent<BoxCollider>().size = size;
+        }
+
         // ------------------------------------------------------------------
         // Ground, central plaza, fountain
         // ------------------------------------------------------------------
@@ -399,8 +506,8 @@ namespace Afareet.World.Stages
                 var dir = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
                 var benchPos = plaza + dir * 10.5f + Vector3.up * 0.55f;
                 var rot = Quaternion.LookRotation(-dir);
-                batch.AddBox(p.BenchWood, benchPos, new Vector3(2.6f, 0.16f, 0.65f), rot);
-                batch.AddBox(p.BenchWood, benchPos + dir * 0.34f + Vector3.up * 0.42f,
+                batch.AddBox(p.BenchMetal, benchPos, new Vector3(2.6f, 0.16f, 0.65f), rot);
+                batch.AddBox(p.BenchMetal, benchPos + dir * 0.34f + Vector3.up * 0.42f,
                     new Vector3(2.6f, 0.55f, 0.12f), rot);
                 batch.AddBox(p.LampIron, benchPos - Vector3.up * 0.28f,
                     new Vector3(2.3f, 0.42f, 0.5f), rot);
@@ -452,20 +559,36 @@ namespace Afareet.World.Stages
                 Strip(batch, p.Gutter, a, ra, b, rb, -half, -half + 0.55f, RoadSurfaceY + 0.012f);
                 Strip(batch, p.EdgeLine, a, ra, b, rb, half - 0.85f, half - 0.62f, RoadSurfaceY + 0.02f);
                 Strip(batch, p.EdgeLine, a, ra, b, rb, -half + 0.62f, -half + 0.85f, RoadSurfaceY + 0.02f);
-                // Wide downtown sidewalks both sides (cafes + parked cars
-                // live on these, outside the 7 m race boundary).
-                Strip(batch, p.Sidewalk, a, ra, b, rb, half + 0.6f, half + 4.6f, SidewalkY);
-                Strip(batch, p.Sidewalk, a, ra, b, rb, -half - 4.6f, -half - 0.6f, SidewalkY);
+                // Q1 shoulder: 2.5 m flush rumble strip each side between
+                // the drivable edge (7 m) and the guardrail face (9.5 m).
+                // Paint/flush geometry only — no collider, no penalty; the
+                // road collision slab supports it (see
+                // BuildWaypointsAndCollision). Red/white rumble band at
+                // the drivable edge, neon strip at the rail face so the
+                // corridor reads at speed.
+                var face = GuardrailFaceOffsetMeters;
+                Strip(batch, p.Gutter, a, ra, b, rb, half, face, RoadSurfaceY + 0.006f);
+                Strip(batch, p.Gutter, a, ra, b, rb, -face, -half, RoadSurfaceY + 0.006f);
+                var rumble = i % 2 == 0 ? p.KerbRed : p.EdgeLine;
+                Strip(batch, rumble, a, ra, b, rb, half + 0.05f, half + 0.55f, RoadSurfaceY + 0.012f);
+                Strip(batch, rumble, a, ra, b, rb, -half - 0.55f, -half - 0.05f, RoadSurfaceY + 0.012f);
+                Strip(batch, p.GateTeal, a, ra, b, rb, face - 0.38f, face - 0.16f, RoadSurfaceY + 0.012f);
+                Strip(batch, p.GateTeal, a, ra, b, rb, -face + 0.16f, -face + 0.38f, RoadSurfaceY + 0.012f);
+                // Sidewalks live behind the guardrail back (9.8 m): cafes,
+                // parked cars and street furniture stand on these.
+                var outer = GuardrailOuterOffsetMeters;
+                Strip(batch, p.Sidewalk, a, ra, b, rb, outer, outer + 4.0f, SidewalkY);
+                Strip(batch, p.Sidewalk, a, ra, b, rb, -outer - 4.0f, -outer, SidewalkY);
                 // Decorative paving band down each sidewalk.
-                Strip(batch, p.SidewalkInlay, a, ra, b, rb, half + 2.2f, half + 2.7f, SidewalkY + 0.015f);
-                Strip(batch, p.SidewalkInlay, a, ra, b, rb, -half - 2.7f, -half - 2.2f, SidewalkY + 0.015f);
-                // Kerb faces.
+                Strip(batch, p.SidewalkInlay, a, ra, b, rb, outer + 2.8f, outer + 3.3f, SidewalkY + 0.015f);
+                Strip(batch, p.SidewalkInlay, a, ra, b, rb, -outer - 3.3f, -outer - 2.8f, SidewalkY + 0.015f);
+                // Kerb faces at the guardrail back, behind the rail.
                 batch.AddQuad(p.Curb,
-                    At(a, ra, half + 0.6f, RoadSurfaceY), At(a, ra, half + 0.6f, SidewalkY),
-                    At(b, rb, half + 0.6f, SidewalkY), At(b, rb, half + 0.6f, RoadSurfaceY));
+                    At(a, ra, outer, RoadSurfaceY), At(a, ra, outer, SidewalkY),
+                    At(b, rb, outer, SidewalkY), At(b, rb, outer, RoadSurfaceY));
                 batch.AddQuad(p.Curb,
-                    At(a, ra, -half - 0.6f, SidewalkY), At(a, ra, -half - 0.6f, RoadSurfaceY),
-                    At(b, rb, -half - 0.6f, RoadSurfaceY), At(b, rb, -half - 0.6f, SidewalkY));
+                    At(a, ra, -outer, SidewalkY), At(a, ra, -outer, RoadSurfaceY),
+                    At(b, rb, -outer, RoadSurfaceY), At(b, rb, -outer, SidewalkY));
 
                 // Embedded tram track in the left lane: twin polished
                 // steel rails on dark sleeper bed, running the whole loop
@@ -484,8 +607,10 @@ namespace Afareet.World.Stages
                 Dash(batch, p.CentreLine, a, ra, b, rb, 0f, 0.20f);
                 Dash(batch, p.LaneLine, a, ra, b, rb, 3.5f, 0.15f);
 
-                // Red/white apex kerbing on the inside of tight corners:
-                // turn direction from the signed cross product.
+                // Red/white apex kerbing on the inside of tight corners,
+                // flush paint across the rumble band (no raised kerb in
+                // the shoulder): turn direction from the signed cross
+                // product.
                 var prev = route[(i - 1 + route.Length) % route.Length];
                 var turn = Vector3.Cross(a - prev, b - a).y;
                 var turnAngle = Vector3.Angle(a - prev, b - a);
@@ -494,7 +619,7 @@ namespace Afareet.World.Stages
                     var inside = turn > 0f ? -1f : 1f;
                     var kerbMat = i % 2 == 0 ? p.KerbRed : p.EdgeLine;
                     Strip(batch, kerbMat, a, ra, b, rb,
-                        inside * (half - 0.05f), inside * (half + 0.55f), RoadSurfaceY + 0.05f);
+                        inside * (half - 0.05f), inside * (half + 0.55f), RoadSurfaceY + 0.018f);
                 }
 
                 // Drain grates alternating sides.
@@ -555,6 +680,131 @@ namespace Afareet.World.Stages
         }
 
         // ------------------------------------------------------------------
+        // Continuous guardrail: dark metal panel on a concrete plinth,
+        // neon strip flush with the inner face, exact-face collider.
+        //
+        // Geometry: each route segment gets one rail box whose inner
+        // face lies on the segment's offset line at |lateral| 9.5 m.
+        // Box ends sit on the miter intersections of neighbouring offset
+        // lines, so the face is exactly 9.5 m from the centreline
+        // polyline everywhere (a plain frame-offset chord dips to
+        // ~8.7 m inside the tight SW corner). Where an inside-corner
+        // segment's offset face would trim to nothing (segment 62,
+        // left side), that segment is dropped and its neighbours are
+        // extended to their mutual miter, keeping the rail continuous
+        // with no gap and no intrusion: 131 boxes total.
+        // ------------------------------------------------------------------
+
+        /// <summary>Guardrail collider count both sides (131 on this route).</summary>
+        public static int GuardrailColliderCount()
+        {
+            var route = SampleRoute();
+            return KeptRailSegments(1f, route).Count +
+                   KeptRailSegments(-1f, route).Count;
+        }
+
+        private static Vector3 SegmentDirection(Vector3[] route, int i)
+        {
+            var d = route[(i + 1) % route.Length] - route[i];
+            d.y = 0f;
+            return d.normalized;
+        }
+
+        private static Vector3 SegmentRight(Vector3[] route, int i) =>
+            Vector3.Cross(Vector3.up, SegmentDirection(route, i)).normalized;
+
+        /// <summary>Intersection of the guardrail face lines of two segments.</summary>
+        private static Vector3 FaceIntersection(
+            Vector3[] route, int segA, int segB, float side)
+        {
+            var dirA = SegmentDirection(route, segA);
+            var dirB = SegmentDirection(route, segB);
+            var pointA = route[segA] + SegmentRight(route, segA) * (side * GuardrailFaceOffsetMeters);
+            var pointB = route[segB] + SegmentRight(route, segB) * (side * GuardrailFaceOffsetMeters);
+            var det = dirA.x * -dirB.z - dirA.z * -dirB.x;
+            if (Mathf.Abs(det) < 1e-6f)
+            {
+                pointA.y = RoadSurfaceY;
+                return pointA;
+            }
+            var rhs = pointB - pointA;
+            var t = (rhs.x * -dirB.z - rhs.z * -dirB.x) / det;
+            var hit = pointA + dirA * t;
+            hit.y = RoadSurfaceY;
+            return hit;
+        }
+
+        /// <summary>
+        /// Segments whose miter-trimmed face has positive length on this
+        /// side. A non-positive length means the offset lines cross
+        /// inside the segment (inside of a corner tighter than the
+        /// offset); the neighbours' mutual miter bounds the corridor
+        /// there instead.
+        /// </summary>
+        private static List<int> KeptRailSegments(float side, Vector3[] route)
+        {
+            var kept = new List<int>();
+            for (var i = 0; i < route.Length; i++)
+            {
+                var prev = (i - 1 + route.Length) % route.Length;
+                var next = (i + 1) % route.Length;
+                var a = FaceIntersection(route, prev, i, side);
+                var b = FaceIntersection(route, i, next, side);
+                var length = Vector3.Dot(b - a, SegmentDirection(route, i));
+                if (length > 0.4f) kept.Add(i);
+            }
+            return kept;
+        }
+
+        private static void BuildGuardrail(
+            MeshBatch batch, Palette p, Transform root, Vector3[] route)
+        {
+            foreach (var side in new[] { 1f, -1f })
+            {
+                var kept = KeptRailSegments(side, route);
+                for (var k = 0; k < kept.Count; k++)
+                {
+                    var i = kept[k];
+                    var prev = kept[(k - 1 + kept.Count) % kept.Count];
+                    var next = kept[(k + 1) % kept.Count];
+                    var a = FaceIntersection(route, prev, i, side);
+                    var b = FaceIntersection(route, i, next, side);
+                    var dir = SegmentDirection(route, i);
+                    var right = SegmentRight(route, i);
+                    var length = Vector3.Distance(a, b);
+                    var rotation = Quaternion.LookRotation(dir);
+                    // Box centre: face midpoint pushed out by half the
+                    // panel thickness, so the visible inner face and the
+                    // collider inner face are the same plane at 9.5 m.
+                    var centre = (a + b) * 0.5f +
+                                 right * (side * GuardrailThicknessMeters * 0.5f);
+                    centre.y = RoadSurfaceY + GuardrailHeightMeters * 0.5f;
+
+                    // Concrete plinth (0..0.28 m), dark metal panel
+                    // (0.28..0.90 m), top rail (0.90..1.02 m), all the
+                    // same thickness; neon strip flush with the face.
+                    batch.AddBox(p.GuardrailConcrete,
+                        centre + Vector3.down * (GuardrailHeightMeters * 0.5f - 0.14f),
+                        new Vector3(GuardrailThicknessMeters, 0.28f, length), rotation);
+                    batch.AddBox(p.GuardrailMetal,
+                        centre + Vector3.up * 0.08f,
+                        new Vector3(GuardrailThicknessMeters, 0.62f, length), rotation);
+                    batch.AddBox(p.GuardrailMetal,
+                        centre + Vector3.up * (GuardrailHeightMeters * 0.5f - 0.06f),
+                        new Vector3(GuardrailThicknessMeters, 0.12f, length), rotation);
+                    batch.AddBox(p.GateTeal,
+                        centre - right * (side * (GuardrailThicknessMeters * 0.5f - 0.02f))
+                               + Vector3.up * 0.21f,
+                        new Vector3(0.04f, 0.12f, length), rotation);
+
+                    AddPropCollider(root, "Downtown Guardrail Collision", centre,
+                        new Vector3(GuardrailThicknessMeters,
+                            GuardrailHeightMeters, length), rotation);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
         // Dense facades: lit windows, balconies, shutters, shopfronts, signs
         // ------------------------------------------------------------------
 
@@ -570,10 +820,13 @@ namespace Afareet.World.Stages
                 {
                     var seed = 6000 + i * 37 + (side > 0f ? 11 : 23);
                     if (Hash(seed) < 0.07f) continue; // rare side-street gap
-                    var offset = 17.5f + Hash(seed + 1) * 3.5f;
+                    // Pushed 1 m out from the pre-Q1 street wall so the
+                    // facade front (and its awning/balcony overhangs)
+                    // stays behind the guardrail and the sidewalk props.
+                    var offset = 18.5f + Hash(seed + 1) * 3.5f;
                     var centre = At(route[i], frames[i].Right, side * offset, 0f);
                     if (MinRouteDistance(centre, route) < 15.5f) continue;
-                    Building(batch, p, centre, frames[i].Right * side, seed, i);
+                    Building(batch, p, centre, frames[i].Right * side, seed, i, route);
                 }
             }
             // Second row behind the street wall, taller, sparser: depth
@@ -586,13 +839,14 @@ namespace Afareet.World.Stages
                     var offset = 34f + Hash(seed + 1) * 10f;
                     var centre = At(route[i], frames[i].Right, side * offset, 0f);
                     if (MinRouteDistance(centre, route) < 26f) continue;
-                    Building(batch, p, centre, frames[i].Right * side, seed, i);
+                    Building(batch, p, centre, frames[i].Right * side, seed, i, route);
                 }
             }
         }
 
         private static void Building(
-            MeshBatch batch, Palette p, Vector3 centre, Vector3 outward, int seed, int routeIndex)
+            MeshBatch batch, Palette p, Vector3 centre, Vector3 outward, int seed,
+            int routeIndex, Vector3[] route)
         {
             var width = 11f + Hash(seed + 2) * 6f;
             var depth = 10f + Hash(seed + 3) * 4f;
@@ -601,6 +855,20 @@ namespace Afareet.World.Stages
             var rotation = Quaternion.LookRotation(facing);
             var facade = p.Facades[Mathf.FloorToInt(Hash(seed + 5) * p.Facades.Length) % p.Facades.Length];
             var front = depth * 0.5f;
+
+            // Q1: the whole front face (centre + both corners) must stay
+            // behind the guardrail back, including against the adjacent
+            // street segment at corners/dog-legs. Ground-floor
+            // protrusions reach at most ~0.05 m proud of the front face;
+            // awnings/balconies/blade signs are overhead (>= 3.1 m).
+            var frontCentre = centre - outward * front;
+            var widthAxis = Vector3.Cross(Vector3.up, facing).normalized;
+            foreach (var along in new[] { -0.5f, 0f, 0.5f })
+            {
+                if (RouteClearance(frontCentre + widthAxis * (width * along), route)
+                    <= GuardrailOuterOffsetMeters + 0.05f)
+                    return;
+            }
 
             batch.AddBox(facade, centre + Vector3.up * (height * 0.5f),
                 new Vector3(width, height, depth), rotation);
@@ -786,11 +1054,16 @@ namespace Afareet.World.Stages
         }
 
         // ------------------------------------------------------------------
-        // Cafes, kiosks, planters, bollards, tram stop
+        // Cafes, kiosks, planters, reflector posts, tram stop.
+        // Q1: everything here stands behind the guardrail back (9.8 m)
+        // by full footprint, clearance-checked against the centreline
+        // polyline (inside-corner placements that would intrude on the
+        // adjacent segment are skipped). Solid props get exact-extent
+        // colliders; tables/chairs/posts are decorative behind the rail.
         // ------------------------------------------------------------------
 
         private static void BuildCafesAndStreetFurniture(
-            MeshBatch batch, Palette p, Vector3[] route, Frame[] frames)
+            MeshBatch batch, Palette p, Transform root, Vector3[] route, Frame[] frames)
         {
             for (var i = 0; i < route.Length; i++)
             {
@@ -799,15 +1072,27 @@ namespace Afareet.World.Stages
                 var tangent = frames[i].Tangent;
                 var rot = Quaternion.LookRotation(tangent);
 
-                // Cafe cluster on alternating sidewalks: round tables,
-                // chairs, umbrella, planter hedge. Lateral 10.3 m keeps
-                // everything clear of the race boundary and parked cars.
-                if (i % 4 == 2)
+                // Cafe cluster on alternating sidewalks behind the
+                // guardrail: round tables, chairs, umbrella, planter
+                // hedge. Skipped at checkpoint gates (pylon footprint)
+                // and where the corner geometry would pull any part of
+                // the cluster inside the corridor.
+                if (i % 4 == 2 && i % CheckpointGateEvery != 0)
                 {
                     var side = i % 8 == 2 ? 1f : -1f;
+                    var hedgeCentre = At(point, right,
+                        side * CafeHedgeLateralMeters, SidewalkY);
+                    var cafeClear = FootprintClear(hedgeCentre, rot, 0.375f, 3.95f, route);
+                    for (var t = -1; t <= 1 && cafeClear; t++)
+                        cafeClear = ClearOfCorridor(
+                            At(point + tangent * (t * 2.6f), right,
+                                side * CafeLateralMeters, SidewalkY), route, 0.55f);
+                    if (cafeClear)
+                    {
                     for (var t = -1; t <= 1; t++)
                     {
-                        var table = At(point + tangent * (t * 2.6f), right, side * 10.3f, SidewalkY);
+                        var table = At(point + tangent * (t * 2.6f), right,
+                            side * CafeLateralMeters, SidewalkY);
                         batch.AddCylinder(p.LampIron, table, table + Vector3.up * 0.72f, 0.07f, 6);
                         batch.AddCylinder(p.CafeTable, table + Vector3.up * 0.72f,
                             table + Vector3.up * 0.8f, 0.55f, 12);
@@ -816,57 +1101,90 @@ namespace Afareet.World.Stages
                         foreach (var c in new[] { -1f, 1f })
                         {
                             var chair = table + tangent * (c * 0.95f);
-                            batch.AddBox(p.BenchWood, chair + Vector3.up * 0.46f,
+                            batch.AddBox(p.BenchMetal, chair + Vector3.up * 0.46f,
                                 new Vector3(0.48f, 0.08f, 0.48f), rot);
-                            batch.AddBox(p.BenchWood,
+                            batch.AddBox(p.BenchMetal,
                                 chair + tangent * (c * 0.26f) + Vector3.up * 0.78f,
                                 new Vector3(0.48f, 0.62f, 0.07f), rot);
                             batch.AddBox(p.LampIron, chair + Vector3.up * 0.22f,
                                 new Vector3(0.42f, 0.44f, 0.42f), rot);
                         }
                     }
-                    var umbrellaBase = At(point, right, side * 10.3f, SidewalkY);
+                    var umbrellaBase = At(point, right,
+                        side * CafeLateralMeters, SidewalkY);
                     batch.AddCylinder(p.LampIron, umbrellaBase,
                         umbrellaBase + Vector3.up * 2.7f, 0.06f, 6);
+                    // Canopy overhead at 2.75 m, radius trimmed so its
+                    // edge stays behind the guardrail face.
                     batch.AddCone(i % 16 == 2 ? p.AwningRed : p.AwningTeal,
-                        umbrellaBase + Vector3.up * 2.45f, 2.3f, 0.75f, 10);
-                    // Planter hedge row edging the cafe.
-                    batch.AddBox(p.Hedge,
-                        At(point, right, side * 11.45f, SidewalkY + 0.42f),
+                        umbrellaBase + Vector3.up * 2.45f, 1.5f, 0.75f, 10);
+                    // Planter hedge row edging the cafe, with colliders
+                    // matching the hedge and planter boxes exactly.
+                    batch.AddBox(p.Hedge, hedgeCentre + Vector3.up * 0.42f,
                         new Vector3(0.55f, 0.85f, 7.6f), rot);
-                    batch.AddBox(p.PlazaStone,
-                        At(point, right, side * 11.45f, SidewalkY + 0.12f),
+                    batch.AddBox(p.PlazaStone, hedgeCentre + Vector3.up * 0.12f,
                         new Vector3(0.75f, 0.24f, 7.9f), rot);
-                }
-
-                // Street trees in square planters on the other cadence.
-                if (i % 4 == 0)
-                {
-                    var side = i % 8 == 0 ? -1f : 1f;
-                    var basePoint = At(point, right, side * 10.6f, SidewalkY);
-                    batch.AddBox(p.PlazaStone, basePoint + Vector3.up * 0.3f,
-                        new Vector3(1.5f, 0.6f, 1.5f), rot);
-                    Palm(batch, p, basePoint + Vector3.up * 0.55f, 2300 + i * 7, 0.82f);
-                }
-
-                // Bollards with reflective caps along both kerbs.
-                if (i % 2 == 0)
-                {
-                    foreach (var side in new[] { 1f, -1f })
-                    {
-                        var bollard = At(point, right, side * 8.05f, SidewalkY);
-                        batch.AddCylinder(p.LampIron, bollard, bollard + Vector3.up * 0.78f, 0.11f, 8);
-                        batch.AddCylinder(p.LampGlow, bollard + Vector3.up * 0.62f,
-                            bollard + Vector3.up * 0.78f, 0.115f, 8);
+                    AddPropCollider(root, "Downtown Cafe Hedge Collision",
+                        hedgeCentre + Vector3.up * 0.42f,
+                        new Vector3(0.55f, 0.85f, 7.6f), rot);
+                    AddPropCollider(root, "Downtown Cafe Planter Collision",
+                        hedgeCentre + Vector3.up * 0.12f,
+                        new Vector3(0.75f, 0.24f, 7.9f), rot);
                     }
                 }
 
-                // Newspaper kiosk every ~12 samples, alternating sides.
-                if (i % 12 == 6)
+                // Street trees in square planters on the other cadence,
+                // behind the guardrail (fronds are overhead). Skipped at
+                // checkpoint gates (pylon footprint).
+                if (i % 4 == 0 && i % CheckpointGateEvery != 0)
                 {
-                    var side = i % 24 == 6 ? 1f : -1f;
-                    var kiosk = At(point, right, side * 10.4f, SidewalkY);
+                    var side = i % 8 == 0 ? -1f : 1f;
+                    var basePoint = At(point, right,
+                        side * TreePlanterLateralMeters, SidewalkY);
+                    if (FootprintClear(basePoint, rot, 0.75f, 0.75f, route))
+                    {
+                        batch.AddBox(p.PlazaStone, basePoint + Vector3.up * 0.3f,
+                            new Vector3(1.5f, 0.6f, 1.5f), rot);
+                        AddPropCollider(root, "Downtown Tree Planter Collision",
+                            basePoint + Vector3.up * 0.3f,
+                            new Vector3(1.5f, 0.6f, 1.5f), rot);
+                        Palm(batch, p, basePoint + Vector3.up * 0.55f, 2300 + i * 7, 0.82f);
+                    }
+                }
+
+                // Reflector posts behind the guardrail, both sides.
+                // (Pre-Q1 bollards stood at 8.05 m, inside the shoulder;
+                // the guardrail replaces that line.) Decorative: no
+                // collider, full extent behind the rail back.
+                if (i % 4 == 1)
+                {
+                    foreach (var side in new[] { 1f, -1f })
+                    {
+                        var post = At(point, right,
+                            side * ReflectorPostLateralMeters, SidewalkY);
+                        if (!ClearOfCorridor(post, route, 0.115f)) continue;
+                        if (TryParkedCar(i, route, frames,
+                                out var parkedSide, out _, out _, out _, out _) &&
+                            parkedSide == side)
+                            continue;
+                        batch.AddCylinder(p.LampIron, post,
+                            post + Vector3.up * 1.25f, 0.09f, 8);
+                        batch.AddCylinder(p.LampGlow, post + Vector3.up * 0.95f,
+                            post + Vector3.up * 1.25f, 0.115f, 8);
+                    }
+                }
+
+                // Newspaper kiosk every ~12 samples, alternating sides,
+                // behind the guardrail. Cadence shifted off the
+                // checkpoint-gate samples so it never shares a footprint
+                // with a gate pylon. Awning/sign are overhead (>= 2.67 m).
+                if (i % 12 == 5)
+                {
+                    var side = i % 24 == 5 ? 1f : -1f;
+                    var kiosk = At(point, right, side * KioskLateralMeters, SidewalkY);
                     var kioskRot = Quaternion.LookRotation(-right * side);
+                    if (FootprintClear(kiosk, kioskRot, 1.55f, 1.25f, route))
+                    {
                     batch.AddBox(p.KioskBody, kiosk + Vector3.up * 1.25f,
                         new Vector3(2.6f, 2.5f, 1.9f), kioskRot);
                     batch.AddBox(p.ShopGlow,
@@ -881,15 +1199,22 @@ namespace Afareet.World.Stages
                         batch.AddBox(p.NeonSigns[mag % p.NeonSigns.Length],
                             kiosk + kioskRot * new Vector3(-0.9f + mag * 0.45f, 0.85f, 1.02f),
                             new Vector3(0.36f, 0.52f, 0.05f), kioskRot);
+                    // Collider matches the kiosk body box exactly.
+                    AddPropCollider(root, "Downtown Kiosk Collision",
+                        kiosk + Vector3.up * 1.25f,
+                        new Vector3(2.6f, 2.5f, 1.9f), kioskRot);
+                    }
                 }
             }
 
-            // Tram stop shelter on the eastern avenue (sample ~21).
-            var stopIndex = 21 % route.Length;
+            // Tram stop shelter on the eastern avenue (sample 23, clear
+            // of the lamp/cafe/tree cadences), behind the guardrail:
+            // roof edge at 10.6 m, glass/bench further back.
+            var stopIndex = 23 % route.Length;
             var stopPoint = route[stopIndex];
             var stopRight = frames[stopIndex].Right;
             var stopTangent = frames[stopIndex].Tangent;
-            var shelter = At(stopPoint, stopRight, -10.5f, SidewalkY);
+            var shelter = At(stopPoint, stopRight, -TramShelterLateralMeters, SidewalkY);
             var shelterRot = Quaternion.LookRotation(stopTangent);
             foreach (var end in new[] { -1f, 1f })
                 batch.AddCylinder(p.LampIron,
@@ -899,7 +1224,15 @@ namespace Afareet.World.Stages
                 new Vector3(2.0f, 0.16f, 7.6f), shelterRot);
             batch.AddBox(p.CarGlass, shelter - stopRight * 0.85f + Vector3.up * 1.5f,
                 new Vector3(0.08f, 1.9f, 7.2f), shelterRot);
-            batch.AddBox(p.BenchWood, shelter - stopRight * 0.45f + Vector3.up * 0.62f,
+            batch.AddBox(p.BenchMetal, shelter - stopRight * 0.45f + Vector3.up * 0.62f,
+                new Vector3(0.55f, 0.12f, 6.4f), shelterRot);
+            // Colliders match the glass panel and bench boxes exactly;
+            // posts/roof/sign are decorative/overhead behind the rail.
+            AddPropCollider(root, "Downtown Tram Shelter Glass Collision",
+                shelter - stopRight * 0.85f + Vector3.up * 1.5f,
+                new Vector3(0.08f, 1.9f, 7.2f), shelterRot);
+            AddPropCollider(root, "Downtown Tram Shelter Bench Collision",
+                shelter - stopRight * 0.45f + Vector3.up * 0.62f,
                 new Vector3(0.55f, 0.12f, 6.4f), shelterRot);
             batch.AddBox(p.NeonSigns[1], shelter + Vector3.up * 3.45f,
                 new Vector3(0.14f, 0.6f, 3.4f), shelterRot);
@@ -908,26 +1241,67 @@ namespace Afareet.World.Stages
         }
 
         // ------------------------------------------------------------------
-        // Parked cars (visual corridor tightening, clear of race boundary)
+        // Parked cars behind the guardrail
         // ------------------------------------------------------------------
 
-        private static void BuildParkedCars(
-            MeshBatch batch, Palette p, Vector3[] route, Frame[] frames)
+        /// <summary>
+        /// Deterministic parked-car placement shared by the builder and
+        /// the chevron conflict check. Cars sit at lateral +/-11.25 m
+        /// behind the guardrail (pre-Q1: 9.0 m, mirrors reaching 7.94 m
+        /// inside the shoulder), noses alternating with traffic
+        /// direction. Odd-sample cadence, staggered against the
+        /// even-sample cafe/tree/gate cadences; skipped near the
+        /// start/gantry, where a kiosk/lamp/shelter/catenary pole owns
+        /// the same sidewalk footprint, and wherever the full footprint
+        /// (mirrors included) would intrude on the corridor against an
+        /// adjacent segment.
+        /// </summary>
+        private static bool TryParkedCar(
+            int i, Vector3[] route, Frame[] frames,
+            out float side, out Vector3 centre, out Quaternion rotation,
+            out float length, out int seed)
         {
-            // Parked at lateral +/-9.0 m: on the sidewalk edge outside the
-            // 7 m boundary, noses alternating with traffic direction.
-            // Skipped near gates/start so the grid and gantry stay clear,
-            // and staggered so cafes/trees keep their side.
-            for (var i = 2; i < route.Length; i += 2)
+            side = i % 4 == 1 ? 1f : -1f;
+            centre = Vector3.zero;
+            rotation = Quaternion.identity;
+            length = 0f;
+            seed = 3400 + i * 29;
+            if (i < 3 || i > 61 || i % 2 == 0) return false;
+            if (Hash(seed) < 0.30f) return false;
+            if (i % 12 == 5 && side == (i % 24 == 5 ? 1f : -1f)) return false; // kiosk
+            if (i % 3 == 0 && side == (i % 6 == 0 ? 1f : -1f)) return false; // lamp
+            if (i == 23 && side < 0f) return false; // tram shelter
+            if (i % 6 == 3 && side < 0f) return false; // catenary pole
+            length = 4.1f + Hash(seed + 2) * 0.7f;
+            centre = At(route[i], frames[i].Right,
+                side * ParkedCarLateralMeters, SidewalkY);
+            var heading = frames[i].Tangent * (side > 0f ? 1f : -1f);
+            rotation = Quaternion.LookRotation(heading);
+            // Footprint: mirror half-width 1.06 m, bumper-to-bumper
+            // length * 1.04 + 0.22 m.
+            return FootprintClear(centre, rotation, 1.06f,
+                length * 0.52f + 0.11f, route);
+        }
+
+        private static void BuildParkedCars(
+            MeshBatch batch, Palette p, Transform root, Vector3[] route, Frame[] frames)
+        {
+            for (var i = 3; i < route.Length; i += 2)
             {
-                if (i % CheckpointGateEvery == 0) continue;
-                var seed = 3400 + i * 29;
-                if (Hash(seed) < 0.30f) continue;
-                var side = i % 4 == 2 ? 1f : -1f;
-                var centre = At(route[i], frames[i].Right, side * 9.0f, SidewalkY);
-                if (MinRouteDistance(centre, route) < 8.4f) continue;
-                var heading = frames[i].Tangent * (side > 0f ? 1f : -1f);
-                ParkedCar(batch, p, centre, Quaternion.LookRotation(heading), seed);
+                if (!TryParkedCar(i, route, frames,
+                        out _, out var centre, out var rotation,
+                        out var length, out var seed))
+                    continue;
+                ParkedCar(batch, p, centre, rotation, seed);
+                // Colliders match the visible extent: main body box
+                // (width 1.78 m, roof top 1.49 m, bumper to bumper) plus
+                // the mirror band at its exact height/width.
+                AddPropCollider(root, "Downtown Parked Car Collision",
+                    centre + Vector3.up * 0.745f,
+                    new Vector3(1.78f, 1.49f, length * 1.04f + 0.22f), rotation);
+                AddPropCollider(root, "Downtown Parked Car Mirror Collision",
+                    centre + rotation * new Vector3(0f, 1.12f, length * 0.16f),
+                    new Vector3(2.12f, 0.16f, 0.1f), rotation);
             }
         }
 
@@ -977,8 +1351,27 @@ namespace Afareet.World.Stages
         }
 
         // ------------------------------------------------------------------
-        // Warm lamps, tram catenary, chevrons
+        // Warm lamps, tram catenary, chevrons. Q1: poles/boards stand
+        // behind the guardrail back by full extent, clearance-checked;
+        // arms, lanterns and the contact wire are overhead (>= 5.8 m).
+        // Decorative behind the rail: no colliders.
         // ------------------------------------------------------------------
+
+        /// <summary>
+        /// True when another sidewalk prop cadence owns sample i on this
+        /// side, so a chevron board would share its footprint.
+        /// </summary>
+        private static bool SidewalkOccupied(
+            int i, float side, Vector3[] route, Frame[] frames)
+        {
+            if (i % 4 == 2 && side == (i % 8 == 2 ? 1f : -1f)) return true; // cafe
+            if (i % 4 == 0 && side == (i % 8 == 0 ? -1f : 1f)) return true; // tree
+            if (i % 12 == 5 && side == (i % 24 == 5 ? 1f : -1f)) return true; // kiosk
+            if (i % 3 == 0 && side == (i % 6 == 0 ? 1f : -1f)) return true; // lamp
+            return TryParkedCar(i, route, frames,
+                       out var parkedSide, out _, out _, out _, out _) &&
+                   parkedSide == side;
+        }
 
         private static void BuildLampsAndCatenary(
             MeshBatch batch, Palette p, Vector3[] route, Frame[] frames)
@@ -990,54 +1383,83 @@ namespace Afareet.World.Stages
                 var right = frames[i].Right;
                 var tangent = frames[i].Tangent;
 
-                // Ornate warm lamps alternating sides every 3 samples:
-                // dense emissive lanterns, real lights only at the
-                // budgeted practicals.
+                // Ornate warm lamps alternating sides every 3 samples
+                // behind the guardrail: dense emissive lanterns, real
+                // lights only at the budgeted practicals. Skipped where
+                // a cafe/tree owns the footprint or the corner geometry
+                // would pull the base inside the corridor.
                 if (i % 3 == 0)
                 {
                     var side = i % 6 == 0 ? 1f : -1f;
-                    Lamp(batch, p, At(point, right, side * 10.9f, SidewalkY), tangent, side);
+                    var cafeHere = i % 4 == 2 && side == (i % 8 == 2 ? 1f : -1f);
+                    var treeHere = i % 4 == 0 && side == (i % 8 == 0 ? -1f : 1f);
+                    var lampBase = At(point, right,
+                        side * LampLateralMeters, SidewalkY);
+                    if (!cafeHere && !treeHere &&
+                        ClearOfCorridor(lampBase, route, 0.32f))
+                        Lamp(batch, p, lampBase, tangent, side);
                 }
 
-                // Tram catenary: pole on the tram side every 6 samples,
-                // bracket arm over the rails, contact wire beamed between
-                // consecutive pole tops (closed loop).
+                // Tram catenary: pole behind the guardrail on the tram
+                // side every 6 samples, bracket arm over the rails,
+                // contact wire beamed between consecutive wire points
+                // (closed loop, overhead at 6.05 m). A pole whose base
+                // would intrude at a tight corner is skipped; the wire
+                // run stays continuous through its wire point.
                 if (i % 6 == 3)
                 {
-                    var poleBase = At(point, right, -10.9f, SidewalkY);
-                    var poleTop = poleBase + Vector3.up * 6.4f;
-                    batch.AddCylinder(p.LampIron, poleBase, poleBase + Vector3.up * 0.6f, 0.3f, 8);
-                    batch.AddCylinder(p.LampIron, poleBase + Vector3.up * 0.5f, poleTop, 0.1f, 7);
+                    var poleBase = At(point, right,
+                        -CatenaryPoleLateralMeters, SidewalkY);
                     var wirePoint = At(point, right, -3.3f, 6.05f);
-                    batch.AddBeam(p.LampIron, poleTop, wirePoint + Vector3.up * 0.35f, 0.07f);
-                    batch.AddBeam(p.LampIron, poleBase + Vector3.up * 4.6f,
-                        wirePoint + Vector3.up * 0.35f, 0.05f);
-                    batch.AddCylinder(p.LampIron, wirePoint + Vector3.up * 0.35f,
-                        wirePoint, 0.035f, 5);
+                    if (ClearOfCorridor(poleBase, route, 0.3f))
+                    {
+                        var poleTop = poleBase + Vector3.up * 6.4f;
+                        batch.AddCylinder(p.LampIron, poleBase, poleBase + Vector3.up * 0.6f, 0.3f, 8);
+                        batch.AddCylinder(p.LampIron, poleBase + Vector3.up * 0.5f, poleTop, 0.1f, 7);
+                        batch.AddBeam(p.LampIron, poleTop, wirePoint + Vector3.up * 0.35f, 0.07f);
+                        batch.AddBeam(p.LampIron, poleBase + Vector3.up * 4.6f,
+                            wirePoint + Vector3.up * 0.35f, 0.05f);
+                        batch.AddCylinder(p.LampIron, wirePoint + Vector3.up * 0.35f,
+                            wirePoint, 0.035f, 5);
+                    }
                     if (prevWireTop.HasValue)
                         batch.AddBeam(p.CatenaryWire, prevWireTop.Value, wirePoint, 0.035f);
                     prevWireTop = wirePoint;
                 }
 
-                // Chevron boards on the outside of the tightest corners.
+                // Chevron boards behind the guardrail on the outside of
+                // corners (turn > 12 degrees, board enlarged for
+                // readability at speed), facing oncoming traffic.
+                // Skipped where another sidewalk prop owns the footprint
+                // or the board ends would intrude on an adjacent segment.
                 var prev = route[(i - 1 + route.Length) % route.Length];
                 var next = route[(i + 1) % route.Length];
                 var turn = Vector3.Cross(point - prev, next - point).y;
-                if (Vector3.Angle(point - prev, next - point) > 17f)
+                if (Vector3.Angle(point - prev, next - point) > 12f)
                 {
                     var outside = turn > 0f ? 1f : -1f;
-                    var board = At(point, right, outside * 10.2f, SidewalkY);
-                    var boardRot = Quaternion.LookRotation(-tangent);
-                    batch.AddCylinder(p.LampIron, board, board + Vector3.up * 1.5f, 0.07f, 6);
-                    batch.AddBox(p.ChevronBoard, board + Vector3.up * 1.95f,
-                        new Vector3(2.2f, 0.85f, 0.12f), boardRot);
-                    for (var bar = -1; bar <= 1; bar++)
+                    var board = At(point, right,
+                        outside * ChevronLateralMeters, SidewalkY);
+                    var boardClear =
+                        ClearOfCorridor(board, route, 0.1f) &&
+                        ClearOfCorridor(board + right * 1.3f, route, 0.1f) &&
+                        ClearOfCorridor(board - right * 1.3f, route, 0.1f) &&
+                        !SidewalkOccupied(i, outside, route, frames);
+                    if (boardClear)
                     {
-                        var barPos = board + right * (bar * 0.62f) + Vector3.up * 1.95f
-                                     - tangent * 0.09f;
-                        batch.AddBox(p.ChevronBar, barPos,
-                            new Vector3(0.3f, 0.95f, 0.06f),
-                            boardRot * Quaternion.Euler(0f, 0f, outside * 38f));
+                        var boardRot = Quaternion.LookRotation(-tangent);
+                        batch.AddCylinder(p.LampIron, board,
+                            board + Vector3.up * 1.7f, 0.07f, 6);
+                        batch.AddBox(p.ChevronBoard, board + Vector3.up * 2.1f,
+                            new Vector3(2.6f, 1.0f, 0.12f), boardRot);
+                        for (var bar = -1; bar <= 1; bar++)
+                        {
+                            var barPos = board + right * (bar * 0.72f)
+                                         + Vector3.up * 2.1f - tangent * 0.09f;
+                            batch.AddBox(p.ChevronBar, barPos,
+                                new Vector3(0.34f, 1.1f, 0.06f),
+                                boardRot * Quaternion.Euler(0f, 0f, outside * 38f));
+                        }
                     }
                 }
             }
@@ -1067,8 +1489,9 @@ namespace Afareet.World.Stages
             }
             batch.AddBox(p.LampGlow, top + Vector3.up * 0.92f,
                 new Vector3(0.24f, 0.32f, 0.24f), Quaternion.identity);
-            // Warm light pool decal on the pavement under the lamp.
-            batch.AddDisc(p.LightPool, basePoint + Vector3.up * 0.04f, 3.4f, Vector3.up, 18);
+            // Warm light pool decal on the pavement under the lamp,
+            // kept behind the guardrail face.
+            batch.AddDisc(p.LightPool, basePoint + Vector3.up * 0.04f, 2.0f, Vector3.up, 18);
         }
 
         private static void Palm(MeshBatch batch, Palette p, Vector3 basePoint, int seed, float scale)
@@ -1147,11 +1570,33 @@ namespace Afareet.World.Stages
         }
 
         // ------------------------------------------------------------------
-        // Checkpoint gates, start gantry, painted rival grid
+        // Checkpoint gates, start gantry, painted rival grid.
+        // Q1: pylons/towers stand behind the guardrail back by full
+        // footprint (pre-Q1 gate pylons at 8.6 m and gantry towers at
+        // 9.2 m were inside the shoulder), pushed further out where a
+        // tight corner requires it; lintels/banners span pylon to pylon
+        // overhead with soffits above 5.4 m. Exact-extent colliders on
+        // shafts, caps and tower legs.
         // ------------------------------------------------------------------
 
+        /// <summary>
+        /// Smallest lateral at or beyond startLateral whose footprint
+        /// clears the corridor, stepping outward at tight corners.
+        /// </summary>
+        private static float ClearLateral(
+            Vector3 point, Vector3 right, float side, float startLateral,
+            Quaternion rotation, float halfX, float halfZ, Vector3[] route)
+        {
+            var lateral = startLateral;
+            while (lateral < 12.5f &&
+                   !FootprintClear(At(point, right, side * lateral, SidewalkY),
+                       rotation, halfX, halfZ, route))
+                lateral += 0.2f;
+            return lateral;
+        }
+
         private static void BuildGatesAndGantry(
-            MeshBatch batch, Palette p, Vector3[] route, Frame[] frames)
+            MeshBatch batch, Palette p, Transform root, Vector3[] route, Frame[] frames)
         {
             foreach (var index in CheckpointGateIndices())
             {
@@ -1159,21 +1604,36 @@ namespace Afareet.World.Stages
                 var point = route[index];
                 var right = frames[index].Right;
                 var rot = Quaternion.LookRotation(frames[index].Tangent);
-                foreach (var side in new[] { -1f, 1f })
+                var laterals = new float[2];
+                for (var s = 0; s < 2; s++)
                 {
-                    var pylonBase = At(point, right, side * 8.6f, SidewalkY);
+                    var side = s == 0 ? -1f : 1f;
+                    laterals[s] = ClearLateral(point, right, side,
+                        GatePylonLateralMeters, rot, 0.4f, 0.4f, route);
+                    var pylonBase = At(point, right, side * laterals[s], SidewalkY);
                     batch.AddBox(p.GatePylon, pylonBase + Vector3.up * 3.1f,
                         new Vector3(0.55f, 6.2f, 0.55f), rot);
                     batch.AddBox(p.GateGold, pylonBase + Vector3.up * 6.45f,
                         new Vector3(0.8f, 0.5f, 0.8f), rot);
                     batch.AddBox(p.GateTeal, pylonBase + Vector3.up * 4.6f,
                         new Vector3(0.62f, 1.7f, 0.62f), rot);
+                    // Shaft collider matches the teal band width (the
+                    // widest shaft section); cap collider matches the
+                    // gold cap box exactly.
+                    AddPropCollider(root, "Downtown Gate Pylon Collision",
+                        pylonBase + Vector3.up * 3.1f,
+                        new Vector3(0.62f, 6.2f, 0.62f), rot);
+                    AddPropCollider(root, "Downtown Gate Cap Collision",
+                        pylonBase + Vector3.up * 6.45f,
+                        new Vector3(0.8f, 0.5f, 0.8f), rot);
                 }
-                batch.AddBox(p.GatePylon, point + Vector3.up * 6.7f,
-                    new Vector3(17.8f, 0.5f, 0.5f), rot);
-                batch.AddBox(p.BannerPanel, point + Vector3.up * 5.95f,
+                var lintelCentre = point + right * ((laterals[1] - laterals[0]) * 0.5f);
+                batch.AddBox(p.GatePylon, lintelCentre + Vector3.up * 6.7f,
+                    new Vector3(laterals[0] + laterals[1] + 0.8f, 0.5f, 0.5f), rot);
+                var bannerY = CheckpointBannerBottomMeters + 0.5f;
+                batch.AddBox(p.BannerPanel, point + Vector3.up * bannerY,
                     new Vector3(11.5f, 1.0f, 0.2f), rot);
-                SignStrokes(batch, p.GateTeal, point + Vector3.up * 5.95f,
+                SignStrokes(batch, p.GateTeal, point + Vector3.up * bannerY,
                     Quaternion.LookRotation(-frames[index].Tangent),
                     new Vector3(0f, 0f, 0.16f), 9.5f, 500 + index);
             }
@@ -1186,13 +1646,23 @@ namespace Afareet.World.Stages
             var startRight = frames[0].Right;
             var startTangent = frames[0].Tangent;
             var startRot = Quaternion.LookRotation(startTangent);
-            foreach (var side in new[] { -1f, 1f })
+            var towerLaterals = new float[2];
+            for (var s = 0; s < 2; s++)
             {
-                var towerBase = At(start, startRight, side * 9.2f, SidewalkY);
+                var side = s == 0 ? -1f : 1f;
+                towerLaterals[s] = ClearLateral(start, startRight, side,
+                    GantryTowerLateralMeters, startRot, 0.475f, 0.8f, route);
+                var towerBase = At(start, startRight,
+                    side * towerLaterals[s], SidewalkY);
                 foreach (var leg in new[] { -0.55f, 0.55f })
+                {
                     batch.AddBox(p.GatePylon,
                         towerBase + startTangent * leg + Vector3.up * 4.1f,
                         new Vector3(0.42f, 8.2f, 0.42f), startRot);
+                    AddPropCollider(root, "Downtown Gantry Leg Collision",
+                        towerBase + startTangent * leg + Vector3.up * 4.1f,
+                        new Vector3(0.42f, 8.2f, 0.42f), startRot);
+                }
                 for (var brace = 0; brace < 4; brace++)
                 {
                     var y = 1.2f + brace * 1.9f;
@@ -1205,12 +1675,21 @@ namespace Afareet.World.Stages
                 }
                 batch.AddBox(p.GateGold, towerBase + Vector3.up * 8.5f,
                     new Vector3(0.95f, 0.75f, 1.6f), startRot);
+                AddPropCollider(root, "Downtown Gantry Cap Collision",
+                    towerBase + Vector3.up * 8.5f,
+                    new Vector3(0.95f, 0.75f, 1.6f), startRot);
                 batch.AddBox(p.NeonSigns[side > 0f ? 0 : 2],
                     towerBase + Vector3.up * 5.4f - startTangent * 0.62f,
                     new Vector3(0.7f, 3.4f, 0.14f), startRot);
             }
-            var bannerCentre = start + Vector3.up * 7.7f;
-            batch.AddBox(p.GatePylon, bannerCentre, new Vector3(19.4f, 0.55f, 0.55f), startRot);
+            // Beam/banner span tower to tower; banner soffit at
+            // StartBannerBottomMeters, clear of car and chase camera.
+            var bannerCentre = start
+                + startRight * ((towerLaterals[1] - towerLaterals[0]) * 0.5f)
+                + Vector3.up * (StartBannerBottomMeters + 0.825f + 1.1f);
+            batch.AddBox(p.GatePylon, bannerCentre,
+                new Vector3(towerLaterals[0] + towerLaterals[1] + 0.95f, 0.55f, 0.55f),
+                startRot);
             batch.AddBox(p.BannerPanel, bannerCentre - Vector3.up * 1.1f,
                 new Vector3(15.6f, 1.65f, 0.22f), startRot);
             batch.AddBox(p.GateTeal, bannerCentre - Vector3.up * 0.44f,
@@ -1275,7 +1754,11 @@ namespace Afareet.World.Stages
                 track.Waypoints.Add(waypoint);
 
                 // Road collision slab per segment, same heights as the
-                // Cairo track (top at 0.20 m) so car grounding is unchanged.
+                // Cairo track (top at 0.20 m) so car grounding is
+                // unchanged. Width covers the drivable asphalt plus both
+                // 2.5 m shoulders up to the guardrail back (19.6 m), so
+                // a car using the shoulder stays supported until it
+                // reaches the rail face at 9.5 m.
                 var j = (i + 1) % route.Length;
                 var centre = (route[i] + route[j]) * 0.5f;
                 var direction = route[j] - route[i];
@@ -1286,7 +1769,7 @@ namespace Afareet.World.Stages
                     centre + Vector3.up * 0.06f,
                     Quaternion.LookRotation(direction.normalized));
                 var collider = collision.AddComponent<BoxCollider>();
-                collider.size = new Vector3(RoadWidth, 0.28f, length + 0.6f);
+                collider.size = new Vector3(RoadCollisionWidthMeters, 0.28f, length + 0.6f);
             }
         }
 
@@ -1302,7 +1785,7 @@ namespace Afareet.World.Stages
             {
                 var index = indices[i] % route.Length;
                 var side = i % 2 == 0 ? 1f : -1f;
-                var position = At(route[index], frames[index].Right, side * 10.6f, 5.8f);
+                var position = At(route[index], frames[index].Right, side * LampLateralMeters, 5.8f);
                 var host = new GameObject($"Downtown Practical Light {i:00}");
                 host.transform.SetParent(root, false);
                 host.transform.position = position;
@@ -1349,7 +1832,7 @@ namespace Afareet.World.Stages
             public readonly Material FountainSheet = Lit(new Color(0.45f, 0.80f, 0.92f), 0.2f, 0.8f, 0.85f);
             public readonly Material TramBed = Lit(new Color(0.12f, 0.13f, 0.17f), 0.08f, 0.42f);
             public readonly Material TramRail = Lit(new Color(0.72f, 0.76f, 0.82f), 0.85f, 0.85f, 0.25f);
-            public readonly Material TramSleeper = Lit(new Color(0.26f, 0.20f, 0.16f), 0f, 0.30f);
+            public readonly Material TramSleeper = Lit(new Color(0.16f, 0.15f, 0.16f), 0.1f, 0.35f);
             public readonly Material CatenaryWire = Lit(new Color(0.10f, 0.11f, 0.13f), 0.6f, 0.6f);
             public readonly Material LampIron = Lit(new Color(0.12f, 0.19f, 0.21f), 0.45f, 0.55f);
             public readonly Material LampGlow = Lit(new Color(1f, 0.73f, 0.37f), 0.1f, 0.7f, 2.7f);
@@ -1373,7 +1856,11 @@ namespace Afareet.World.Stages
             public readonly Material DoorWood = Lit(new Color(0.34f, 0.20f, 0.12f), 0.05f, 0.40f);
             public readonly Material KioskBody = Lit(new Color(0.14f, 0.36f, 0.34f), 0.15f, 0.45f);
             public readonly Material CafeTable = Lit(new Color(0.88f, 0.86f, 0.80f), 0.1f, 0.5f);
-            public readonly Material BenchWood = Lit(new Color(0.44f, 0.30f, 0.18f), 0f, 0.36f);
+            // Dark metal bench/chair furniture (Q1: no wood track
+            // furniture; benches sit behind the guardrail/plaza).
+            public readonly Material BenchMetal = Lit(new Color(0.16f, 0.24f, 0.26f), 0.45f, 0.55f);
+            public readonly Material GuardrailMetal = Lit(new Color(0.14f, 0.16f, 0.19f), 0.65f, 0.55f);
+            public readonly Material GuardrailConcrete = Lit(new Color(0.42f, 0.42f, 0.44f), 0.02f, 0.38f);
             public readonly Material Hedge = Lit(new Color(0.11f, 0.32f, 0.18f), 0f, 0.28f);
             public readonly Material PalmTrunk = Lit(new Color(0.38f, 0.28f, 0.20f), 0f, 0.30f);
             public readonly Material PalmTrunkDark = Lit(new Color(0.28f, 0.20f, 0.15f), 0f, 0.28f);

@@ -10,7 +10,8 @@ namespace Afareet.Race
     [DefaultExecutionOrder(-200)]
     public sealed class RaceDirector : MonoBehaviour
     {
-        private const float P1RoadHalfWidth = 7f;
+        // Q1: shoulder width beyond the drivable edge before the guardrail.
+        private const float ShoulderWidthMeters = 2.5f;
         private const double AiPowerUpDecisionCadenceSeconds = .5d;
 
         private sealed class RacerRuntime
@@ -512,7 +513,7 @@ namespace Afareet.Race
             if (lap == null) lap = car.gameObject.AddComponent<OneLapRaceTracker>();
             lap.Configure(track.Waypoints.Count, totalLaps);
 
-            TrackBoundaryRuntimeBuilder.EnsureMonitor(car.gameObject, track, P1RoadHalfWidth);
+            TrackBoundaryRuntimeBuilder.EnsureMonitor(car.gameObject, track, track.RoadHalfWidthMeters);
 
             if (stableOrder > 0)
             {
@@ -599,7 +600,11 @@ namespace Afareet.Race
             if (checkpointRoot != null) Destroy(checkpointRoot.gameObject);
             checkpointRoot = new GameObject("ORDERED RACE CHECKPOINTS").transform;
             checkpointRoot.SetParent(transform, false);
-            RaceCheckpointRuntimeBuilder.Build(track, checkpointRoot);
+            // Trigger spans asphalt + both shoulders so an edge/shoulder
+            // line can never miss a checkpoint (hero 19 m, Ring Road 23 m).
+            RaceCheckpointRuntimeBuilder.Build(
+                track, checkpointRoot,
+                triggerWidth: (track.RoadHalfWidthMeters + ShoulderWidthMeters) * 2f);
         }
 
         private void BuildTrackBoundaries()
@@ -607,7 +612,11 @@ namespace Afareet.Race
             if (boundaryRoot != null) Destroy(boundaryRoot.gameObject);
             boundaryRoot = new GameObject("TRACK BOUNDARY EDGES").transform;
             boundaryRoot.SetParent(transform, false);
-            TrackBoundaryRuntimeBuilder.BuildEdges(track, boundaryRoot, P1RoadHalfWidth);
+            // Stage builders that own exact-face guardrail colliders must not
+            // get a second coincident generic wall.
+            if (!track.OwnsGuardrailColliders)
+                TrackBoundaryRuntimeBuilder.BuildEdges(
+                    track, boundaryRoot, track.RoadHalfWidthMeters);
         }
 
         private void OnRoundRaceStarted()

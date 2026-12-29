@@ -136,8 +136,9 @@ namespace Afareet.Tests.Stages
             Assert.That(RingRoadStage.MaxSceneryTriangles, Is.LessThanOrEqualTo(160000));
             Assert.That(RingRoadStage.MaxDeckColliders,
                 Is.EqualTo(RingRoadStage.WaypointCount));
+            // Q1: one exact-face collider per side per segment.
             Assert.That(RingRoadStage.MaxGuardrailColliders,
-                Is.EqualTo(RingRoadStage.WaypointCount));
+                Is.EqualTo(RingRoadStage.WaypointCount * 2));
         }
 
         [Test]

@@ -52,9 +52,81 @@ namespace Afareet.World.Environment
 
         /// <summary>Props chunk farther than this from the camera is hidden.</summary>
         public const float PropCullDistance = 150f;
-        /// <summary>Nothing solid may be placed closer than this to any route
-        /// segment (road half width 7-9 m + shoulder + safety margin).</summary>
-        public const float MinRouteClearance = 8.6f;
+
+        // ---------------------------------------------------------------
+        // Gate Q1 track-clearance standard (NFS brief §0/§1/§2): hero
+        // drivable asphalt half-width 7 m, non-collidable shoulder out to
+        // the guardrail inner face at 9.5 m. Every collidable or visual
+        // clutter prop (barrels, barriers, crates, posts, planters,
+        // stalls, cones, bikes) lives behind the guardrail: its full
+        // roadward extent, not just its centre, must stay beyond 9.5 m.
+        // A centre-distance check alone is therefore not sufficient for
+        // props whose roadward half-extent exceeds the standard clutter
+        // allowance; use RequiredCentreClearance(halfExtent) per prop.
+        // ---------------------------------------------------------------
+        /// <summary>Hero drivable asphalt half-width (14 m road).</summary>
+        public const float DrivableHalfWidth = 7f;
+        /// <summary>Shoulder outer edge / guardrail inner face offset.
+        /// The 2.5 m shoulder between drivable edge and guardrail is
+        /// non-collidable run-off, never a prop placement zone.</summary>
+        public const float GuardrailInnerFaceOffset = 9.5f;
+        /// <summary>Roadward half-extent allowance for standard clutter
+        /// (barrel/barrier/planter class props are all within this).</summary>
+        public const float MaxStandardClutterHalfExtent = 0.7f;
+        /// <summary>Minimum centre clearance from any route segment for a
+        /// standard clutter prop: guardrail face + half-extent allowance,
+        /// so the prop's nearest point still clears the guardrail line.
+        /// Props with a larger roadward extent (kiosk awning, bus-stop
+        /// roof, palm planter ring) must use RequiredCentreClearance.</summary>
+        public const float MinRouteClearance =
+            GuardrailInnerFaceOffset + MaxStandardClutterHalfExtent;
+
+        /// <summary>Centre clearance a prop with the given roadward
+        /// half-extent (distance from its placement centre to its nearest
+        /// point toward the route, including any local toward-road offset)
+        /// needs so its full extent stays behind the guardrail.</summary>
+        public static float RequiredCentreClearance(float roadwardHalfExtent) =>
+            GuardrailInnerFaceOffset + Mathf.Max(0f, roadwardHalfExtent);
+
+        /// <summary>True when a prop centred this far from the route, with
+        /// this roadward half-extent, lies fully behind the guardrail.</summary>
+        public static bool IsFullyBehindGuardrail(float centreClearance,
+            float roadwardHalfExtent) =>
+            centreClearance - Mathf.Max(0f, roadwardHalfExtent) >=
+            GuardrailInnerFaceOffset - 0.001f;
+
+        // Street-prop placement centres (lateral offset from route) and
+        // their audited roadward half-extents. Builders must place at
+        // these offsets and clearance-check with RequiredCentreClearance
+        // of the matching extent, so a hairpin's far leg is protected too.
+        // Overhead-only overhangs (lamp arm/head and glow pool above 6 m,
+        // palm/tree canopy) are not ground clutter; the extents below are
+        // the ground footprints that must stay behind the guardrail.
+        public const float LampPostOffset = 10.35f;
+        public const float LampPostElevatedOffset = 10.7f;
+        public const float LampPostHalfExtent = 0.30f;      // base plinth radius
+        public const float BarrierOffset = 10.2f;
+        public const float BarrierHalfExtent = 0.31f;       // Jersey base half-depth
+        public const float ConeOffset = 10.05f;
+        public const float ConeHalfExtent = 0.21f;          // base/frustum radius
+        public const float BusStopOffset = 11.0f;
+        public const float BusStopElevatedOffset = 11.4f;
+        public const float BusStopHalfExtent = 0.93f;       // roof/neon edge toward road
+        public const float KioskOffset = 12.1f;
+        public const float KioskHalfExtent = 2.35f;         // awning front edge
+        public const float BillboardOffset = 16.5f;
+        public const float BillboardElevatedOffset = 17f;
+        public const float BillboardHalfExtent = 1.02f;     // floodlight bar
+        public const float ClutterOffset = 12.0f;
+        public const float ClutterHalfExtent = 0.74f;        // dumpster bags / rotated blocks
+        public const float ParkedBikeOffset = 10.6f;
+        public const float ParkedBikeHalfExtent = 0.39f;    // stand/handlebar reach
+        public const float PalmOffset = 11.6f;
+        public const float PalmHalfExtent = 0.85f;          // planter ring radius
+        public const float StreetTreeOffset = 11.1f;
+        public const float StreetTreeHalfExtent = 0.70f;    // planter ring radius
+        public const float PlanterOffset = 10.35f;
+        public const float PlanterHalfExtent = 0.48f;       // hedge ellipsoid radius
         public const float SkyRadius = 330f;
         public const float SkylineNearRadius = 205f;
         public const float SkylineFarRadius = 285f;
@@ -361,6 +433,38 @@ namespace Afareet.World.Environment
             }
             if (SkylineFarRadius >= SkyRadius || SkyRadius > 800f)
                 throw new InvalidOperationException("Sky layers must sit inside the far plane.");
+            // Gate Q1: shoulder width inside the §2 2-3 m band, and every
+            // street-prop placement fully behind the guardrail by extent.
+            var shoulder = GuardrailInnerFaceOffset - DrivableHalfWidth;
+            if (shoulder < 2f || shoulder > 3f)
+                throw new InvalidOperationException(
+                    $"Q1 shoulder {shoulder} m outside the 2-3 m band.");
+            if (MinRouteClearance < RequiredCentreClearance(MaxStandardClutterHalfExtent))
+                throw new InvalidOperationException(
+                    "Q1 MinRouteClearance must cover guardrail face + clutter half-extent.");
+            var placements = new[]
+            {
+                (LampPostOffset, LampPostHalfExtent, "lamp"),
+                (LampPostElevatedOffset, LampPostHalfExtent, "lamp elevated"),
+                (BarrierOffset, BarrierHalfExtent, "barrier"),
+                (ConeOffset, ConeHalfExtent, "cone"),
+                (BusStopOffset, BusStopHalfExtent, "bus stop"),
+                (BusStopElevatedOffset, BusStopHalfExtent, "bus stop elevated"),
+                (KioskOffset, KioskHalfExtent, "kiosk"),
+                (BillboardOffset, BillboardHalfExtent, "billboard"),
+                (BillboardElevatedOffset, BillboardHalfExtent, "billboard elevated"),
+                (ClutterOffset, ClutterHalfExtent, "clutter"),
+                (ParkedBikeOffset, ParkedBikeHalfExtent, "parked bike"),
+                (PalmOffset, PalmHalfExtent, "palm"),
+                (StreetTreeOffset, StreetTreeHalfExtent, "street tree"),
+                (PlanterOffset, PlanterHalfExtent, "planter")
+            };
+            foreach (var (offset, halfExtent, name) in placements)
+                if (!IsFullyBehindGuardrail(offset, halfExtent))
+                    throw new InvalidOperationException(
+                        $"Q1 placement {name} at {offset} m with half-extent " +
+                        $"{halfExtent} m intrudes in front of the guardrail " +
+                        $"({GuardrailInnerFaceOffset} m).");
         }
     }
 }

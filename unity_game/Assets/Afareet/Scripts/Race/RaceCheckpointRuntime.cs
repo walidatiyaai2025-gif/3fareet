@@ -86,7 +86,7 @@ namespace Afareet.Race
         public static IReadOnlyList<RaceCheckpointTrigger> Build(
             TrackRuntime track,
             Transform parent,
-            float triggerWidth = 12f,
+            float triggerWidth = 19f,
             float triggerHeight = 3f,
             float triggerDepth = 3f)
         {

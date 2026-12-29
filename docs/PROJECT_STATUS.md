@@ -86,6 +86,25 @@ and none of the 11 fixed P1 blockers above is closed by this pass. The only
 remaining work is the real-device execution chain in
 [`work/CODEX-REAL-DEVICE-HANDOFF.md`](work/CODEX-REAL-DEVICE-HANDOFF.md).
 
+## Gate Q1 track surface — 2026-12-29 (Q1-TRACK-001)
+
+Owner quality-first directive: gates Q1-Q6 in order, no modes/extra
+features before each gate passes with owner-judged real-device video.
+This run implemented **Q1 only** on
+`feature/Q1-TRACK-001-track-surface-quality` (base
+`feature/closure-integration-professional-pass` @ `c9fb217`): 14 m
+drivable (Ring Road 18 m), 2.5 m non-collidable shoulder, guardrail inner
+face 9.5 m (Ring Road 11.5 m), zero collidable props in the corridor,
+exact-face colliders, authored-layout corner radius 5.78 -> 15.00 m.
+Evidence: `docs/qa/Q1_TRACK_SURFACE_AUDIT.md` +
+`tools/android/tests/test_q1_track_surface_contract.py` (17/17; targeted
+Q1 Python contracts 87/87; full discovery failures are pre-existing on
+base). **Truth boundary:** no Unity 6000.5.8f1 compile, no EditMode run,
+no APK built, no device video yet — Q1 is **not passed**, artifact status
+is neither `Built` nor `Device Verified`, Last Verified pointer unchanged,
+and **Q2-Q6 must not start** until the owner passes Q1 on real-device
+video per the audit checklist.
+
 ## Fixed P1 blockers — 11
 
 | ID | Blocker | Closure evidence required |

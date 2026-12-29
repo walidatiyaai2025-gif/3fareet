@@ -20,19 +20,17 @@ namespace Afareet.Traffic
     /// </summary>
     public static class CairoTrafficPolicy
     {
-        // Road is 14 m wide (half width 7 m) with the authored rail line at
-        // +/-7.84 m. Ambient cars use the two outer lanes; parked cars sit
-        // beyond the rail on the sidewalk slab (see U3D-ROAD-002 pass).
+        // Q1-TRACK-001: road is 14 m wide (half width 7 m), 2.5 m shoulder,
+        // guardrail inner face at +/-9.5 m. Ambient cars use the two outer
+        // lanes; parked cars sit fully behind the guardrail on the sidewalk
+        // slab (10.55..13.10). Centre 11.9 keeps the widest variant (van,
+        // half-width 1.0) spanning 10.9..12.9, clear of the rail face.
         public const float RoadHalfWidth = 7f;
-        public const float RailLateral = 7.84f;
+        public const float RailLateral = 9.5f;
         public const float LaneLateral = 4.7f;
-        // Parked centre must keep the widest variant (van, half-width 1.0)
-        // fully on the U3D-ROAD-002 sidewalk slab (7.80..10.35): 9.32 puts
-        // the van span at 8.32..10.32. The previous 9.9 left the outer
-        // wheels floating past the slab edge over the drop/skirt.
-        public const float ParkedLateral = 9.32f;
-        public const float SidewalkInnerOffset = 7.8f;
-        public const float SidewalkOuterOffset = 10.35f;
+        public const float ParkedLateral = 11.9f;
+        public const float SidewalkInnerOffset = 10.55f;
+        public const float SidewalkOuterOffset = 13.1f;
         public const float MaxParkedHalfWidth = 1f;
 
         // Waypoints ride 0.3 m above the route centreline; the crowned road
@@ -157,6 +155,13 @@ namespace Afareet.Traffic
         public static float ParkedLateralForIndex(int index) =>
             index % 2 == 0 ? ParkedLateral : -ParkedLateral;
 
+        /// <summary>Q1: parked cars only exist where a sidewalk slab sits
+        /// behind the guardrail (14 m stages). Elevated/wider stages
+        /// (Ring Road, half width 9 m) have no parking lane: return false
+        /// instead of straddling the rail or floating beside the deck.</summary>
+        public static bool ParkedCarsEnabledForRoadHalfWidth(float roadHalfWidth) =>
+            roadHalfWidth <= RoadHalfWidth + .01f;
+
         public static int ParkedVariantForIndex(int index) =>
             Mathf.Clamp(Mathf.FloorToInt(Hash01(index, 53) * VariantCount), 0, VariantCount - 1);
 
@@ -176,7 +181,7 @@ namespace Afareet.Traffic
         public static bool ValidateContract(out string reason)
         {
             if (LaneLateral >= RoadHalfWidth) { reason = "traffic lane outside road"; return false; }
-            if (ParkedLateral <= RailLateral) { reason = "parked car inside rail line"; return false; }
+            if (ParkedLateral - MaxParkedHalfWidth <= RailLateral) { reason = "parked car not fully behind guardrail"; return false; }
             if (ParkedLateral - MaxParkedHalfWidth < SidewalkInnerOffset ||
                 ParkedLateral + MaxParkedHalfWidth > SidewalkOuterOffset)
             { reason = "parked car overhangs sidewalk slab"; return false; }

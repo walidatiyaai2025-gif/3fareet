@@ -50,9 +50,10 @@ namespace Afareet.World.Stages
     /// A full-3D authored procedural stage: a ~800 m closed desert circuit of
     /// sweeping fast corners (minimum corner radius ~48 m) looping around
     /// three stepped-course pyramids and an original low-poly sphinx
-    /// silhouette, with sand shoulders, dunes, palm clusters, camel props,
-    /// souvenir stalls, stone walls, chevron signs, checkpoint gates and a
-    /// start/finish gantry. Every mesh is generated in code from primitives
+    /// silhouette, with 2.5 m sand shoulders, a continuous dark-metal
+    /// guardrail at |lateral| 9.5 m, and dunes, palm clusters, camel
+    /// props, souvenir stalls, ruined stone walls, chevron signs,
+    /// checkpoint gates and a start/finish gantry. Every mesh is generated in code from primitives
     /// authored here; no external or copied assets are used.
     ///
     /// Contract with the existing runtime (same shape as CairoTrackBuilder):
@@ -104,14 +105,28 @@ namespace Afareet.World.Stages
         public const int VisualCheckpointGateCount = 8;
         public const float RoadWidthMeters = 14f;
 
-        /// <summary>Hard budgets the build is authored to stay inside.</summary>
+        /// <summary>Hard budgets the build is authored to stay inside.
+        /// Collider budget includes the continuous both-sides guardrail
+        /// (one exact-face box per route segment per side = 192).</summary>
         public const int MaxRendererCount = 40;
         public const int MaxTriangleCount = 90000;
-        public const int MaxColliderCount = 260;
+        public const int MaxColliderCount = 420;
+
+        // Q1 track-surface standard (NFS instructions §2): 14 m drivable
+        // asphalt (half-width 7 m), a 2.5 m non-collidable sand shoulder
+        // each side, then a continuous guardrail whose inner face sits at
+        // |lateral| = 9.5 m. Every collidable prop lives behind that face.
+        public const float ShoulderWidthMeters = 2.5f;
+        public const float GuardrailFaceOffsetMeters =
+            RoadWidthMeters * .5f + ShoulderWidthMeters; // 9.5 m
 
         private const float RoadHalfWidth = RoadWidthMeters * .5f;
-        private const float ShoulderWidth = 3.6f;
-        private const float WallOffset = RoadHalfWidth + ShoulderWidth + 1.1f;
+        private const float ShoulderWidth = ShoulderWidthMeters;
+        private const float GuardrailThickness = .3f;
+        private const float GuardrailHeight = 1.02f;
+        // Ruined stone walling behind the guardrail (outside of corners):
+        // cap inner face at 10.3 m, clear of the guardrail back (9.8 m).
+        private const float WallOffset = GuardrailFaceOffsetMeters + 1.25f;
 
         // Closed-loop control polygon (x, z), counter-clockwise seen from
         // above, starting on the southern straight heading east so the rival
@@ -251,6 +266,7 @@ namespace Afareet.World.Stages
             BuildPalmsCamelsAndStalls(batches, palette, route, frames, root);
 
             var track = new TrackRuntime();
+            track.OwnsGuardrailColliders = true; // Q1 exact-face rail built here
             for (var i = 0; i < route.Length; i++)
             {
                 var waypoint = new GameObject($"Waypoint {i:00}").transform;
@@ -261,8 +277,8 @@ namespace Afareet.World.Stages
                 track.Waypoints.Add(waypoint);
             }
 
-            BuildCheckpointGates(batches, palette, route, frames);
-            BuildStartGantry(batches, palette, route[0], frames[0]);
+            BuildCheckpointGates(batches, palette, route, frames, root);
+            BuildStartGantry(batches, palette, route[0], frames[0], root);
 
             var stats = batches.Flush(root);
             props.Flush();
@@ -371,6 +387,8 @@ namespace Afareet.World.Stages
             public readonly Material StoneLight = Lit(new Color(.78f, .64f, .44f), .02f, .22f);
             public readonly Material StoneDark = Lit(new Color(.64f, .50f, .34f), .02f, .20f);
             public readonly Material StoneWall = Lit(new Color(.58f, .46f, .33f), .02f, .18f);
+            public readonly Material GuardrailMetal =
+                Lit(new Color(.16f, .18f, .20f), .65f, .55f);
             public readonly Material RoadPaint = Lit(new Color(.92f, .88f, .78f), 0f, .30f);
             public readonly Material PaintDark = Lit(new Color(.10f, .09f, .09f), 0f, .30f);
             public readonly Material GoldGlow = Glow(new Color(1f, .62f, .16f), 1.6f);
@@ -563,7 +581,8 @@ namespace Afareet.World.Stages
         {
             var wall = batches.For(palette.StoneWall);
             var cap = batches.For(palette.StoneLight);
-            var post = batches.For(palette.StallWood);
+            var rail = batches.For(palette.GuardrailMetal);
+            var railStrip = batches.For(palette.GoldGlow);
             var reflector = batches.For(palette.AmberGlow);
             var chevronBoard = batches.For(palette.PaintDark);
             var chevronMark = batches.For(palette.AmberGlow);
@@ -574,9 +593,63 @@ namespace Afareet.World.Stages
                 var turn = TurnSign(frames[i].Forward, frames[j].Forward);
                 var curvature = 1f - Vector3.Dot(frames[i].Forward, frames[j].Forward);
 
-                // Low dry-stone wall on the outside of real corners (and a
-                // short run flanking the start straight), with gaps so it
-                // reads as ruined plateau walling rather than a barrier tube.
+                // Continuous dark-metal guardrail, both sides, every
+                // segment. The collider box and the visible panel share
+                // the same centre, thickness and height, so the collidable
+                // face is exactly the visible face at |lateral| = 9.5 m.
+                // The segment chord is pushed outward by its sagitta so
+                // the face never dips inside 9.5 m on the inside of a
+                // corner (exact at mid-segment, a few cm proud at joints).
+                for (var side = -1; side <= 1; side += 2)
+                {
+                    var sideDir = (frames[i].Right + frames[j].Right).normalized * side;
+                    var centerOffset = GuardrailFaceOffsetMeters + GuardrailThickness * .5f;
+                    var a = route[i] + frames[i].Right * (side * centerOffset);
+                    var b = route[j] + frames[j].Right * (side * centerOffset);
+                    var routeMid = (route[i] + route[j]) * .5f;
+                    var chordMid = (a + b) * .5f;
+                    var push = centerOffset -
+                               Vector3.Dot(chordMid - routeMid, sideDir);
+                    if (push > 0f)
+                    {
+                        a += sideDir * push;
+                        b += sideDir * push;
+                    }
+                    var mid = (a + b) * .5f;
+                    var length = Vector3.Distance(a, b) + .35f;
+                    var rotation = Quaternion.LookRotation((b - a).normalized);
+
+                    // Panel (0..0.9 m) + top rail (0.9..1.02 m), same
+                    // thickness, plus a glowing strip flush with the
+                    // inner face so the barrier line reads at speed.
+                    rail.AddBox(mid + Vector3.up * .45f,
+                        new Vector3(GuardrailThickness, .9f, length), rotation);
+                    rail.AddBox(mid + Vector3.up * .96f,
+                        new Vector3(GuardrailThickness, .12f, length), rotation);
+                    railStrip.AddBox(
+                        mid - sideDir * (GuardrailThickness * .5f - .02f)
+                            + Vector3.up * .72f,
+                        new Vector3(.04f, .14f, length), rotation);
+                    // Support posts behind the panel, never in the corridor.
+                    if (i % 2 == 0)
+                        rail.AddBox(
+                            route[i] + frames[i].Right *
+                                (side * (GuardrailFaceOffsetMeters + .45f))
+                                + Vector3.up * .45f,
+                            new Vector3(.16f, .9f, .16f),
+                            Quaternion.LookRotation(frames[i].Forward));
+
+                    var collision = new GameObject("Giza Guardrail Collision");
+                    collision.transform.SetParent(root, false);
+                    collision.transform.SetPositionAndRotation(
+                        mid + Vector3.up * (GuardrailHeight * .5f), rotation);
+                    collision.AddComponent<BoxCollider>().size =
+                        new Vector3(GuardrailThickness, GuardrailHeight, length);
+                }
+
+                // Low ruined dry-stone wall behind the guardrail on the
+                // outside of real corners (and flanking the start), with
+                // gaps so it reads as plateau walling, not the barrier.
                 var outside = turn >= 0f ? -1f : 1f;
                 var wallHere = curvature > .0028f || i < 4 || i > route.Length - 5;
                 if (wallHere && i % 7 != 6)
@@ -591,49 +664,54 @@ namespace Afareet.World.Stages
                     cap.AddBox(mid + Vector3.up * .98f,
                         new Vector3(.9f, .18f, length), rotation);
 
+                    // Collider matches the visible union (cap width and
+                    // full height), inner face at 10.3 m behind the rail.
                     var collision = new GameObject("Giza Wall Collision");
                     collision.transform.SetParent(root, false);
                     collision.transform.SetPositionAndRotation(
-                        mid + Vector3.up * .5f, rotation);
+                        mid + Vector3.up * .535f, rotation);
                     collision.AddComponent<BoxCollider>().size =
-                        new Vector3(.8f, 1f, length);
+                        new Vector3(.9f, 1.07f, length);
                 }
 
-                // Reflector posts both sides, every fourth sample.
+                // Metal reflector posts behind the guardrail, both sides,
+                // every fourth sample; reflector sits above the rail top.
                 if (i % 4 == 0)
                 {
                     for (var side = -1; side <= 1; side += 2)
                     {
-                        var basePos = route[i] +
-                            frames[i].Right * (side * (RoadHalfWidth + ShoulderWidth + .4f));
-                        post.AddBox(basePos + Vector3.up * .5f,
-                            new Vector3(.14f, 1f, .14f),
+                        var basePos = route[i] + frames[i].Right *
+                            (side * (GuardrailFaceOffsetMeters + .55f));
+                        rail.AddBox(basePos + Vector3.up * .65f,
+                            new Vector3(.14f, 1.3f, .14f),
                             Quaternion.LookRotation(frames[i].Forward));
-                        reflector.AddBox(basePos + Vector3.up * 1.02f,
-                            new Vector3(.3f, .18f, .1f),
+                        reflector.AddBox(basePos + Vector3.up * 1.36f,
+                            new Vector3(.34f, .2f, .1f),
                             Quaternion.LookRotation(frames[i].Forward));
                     }
                 }
 
-                // Chevron sign on the outside of the sharpest corners.
-                if (curvature > .0042f && i % 2 == 0)
+                // Chevron sign behind the guardrail on the outside of
+                // corners, facing oncoming traffic. Board inner edge sits
+                // at 10.2 m; metal post, no wood track furniture.
+                if (curvature > .0028f && i % 2 == 0)
                 {
-                    var signPos = route[i] +
-                        frames[i].Right * (outside * (RoadHalfWidth + ShoulderWidth + 2.2f));
+                    var signPos = route[i] + frames[i].Right *
+                        (outside * (GuardrailFaceOffsetMeters + 2.2f));
                     var facing = Quaternion.LookRotation(-frames[i].Forward);
-                    post.AddBox(signPos + Vector3.up * .8f,
-                        new Vector3(.16f, 1.6f, .16f), facing);
-                    chevronBoard.AddBox(signPos + Vector3.up * 1.9f,
-                        new Vector3(2.4f, 1.1f, .12f), facing);
+                    rail.AddBox(signPos + Vector3.up * .9f,
+                        new Vector3(.16f, 1.8f, .16f), facing);
+                    chevronBoard.AddBox(signPos + Vector3.up * 2.1f,
+                        new Vector3(3f, 1.3f, .12f), facing);
                     // Two angled bars form the chevron arrow pointing into
                     // the turn (toward the inside of the corner).
                     var arrowYaw = outside > 0f ? 1f : -1f;
                     for (var bar = -1; bar <= 1; bar += 2)
                     {
-                        var barCenter = signPos + Vector3.up * (1.9f + bar * .26f)
+                        var barCenter = signPos + Vector3.up * (2.1f + bar * .3f)
                             - frames[i].Forward * .1f;
                         chevronMark.AddBox(barCenter,
-                            new Vector3(1.5f, .26f, .08f),
+                            new Vector3(1.9f, .3f, .08f),
                             facing * Quaternion.Euler(0f, 0f, arrowYaw * bar * 32f));
                     }
                 }
@@ -665,8 +743,11 @@ namespace Afareet.World.Stages
                 slab.AddBox(pos + Vector3.up * .12f, new Vector3(7f, .24f, 4.2f),
                     Quaternion.Euler(0f, 38f, 0f));
             }
-            AddObelisk(batches, palette, new Vector3(44f, 0f, -92f));
-            AddObelisk(batches, palette, new Vector3(60f, 0f, -100f));
+            AddObelisk(batches, palette, new Vector3(44f, 0f, -92f), root);
+            // Was (60, -100): only 9.4 m from the centreline, i.e. inside
+            // the shoulder/guardrail corridor. Now ~14.4 m out, behind
+            // the guardrail with its full 3.4 m base clear of the face.
+            AddObelisk(batches, palette, new Vector3(62f, 0f, -94f), root);
         }
 
         private static void AddPyramid(
@@ -716,8 +797,10 @@ namespace Afareet.World.Stages
             collision.transform.SetPositionAndRotation(
                 center + Vector3.up * (height * .5f),
                 Quaternion.Euler(0f, yawDegrees, 0f));
+            // Footprint matches the visible base square exactly, so a car
+            // meets collision at the stone face, not inside it.
             collision.AddComponent<BoxCollider>().size =
-                new Vector3(baseSize * .8f, height, baseSize * .8f);
+                new Vector3(baseSize, height, baseSize);
         }
 
         private static void AddSphinx(
@@ -791,14 +874,17 @@ namespace Afareet.World.Stages
                 LocalRot(0f, 0f, 0f));
             gold.AddSphere(Local(0f, 14.6f, 7.6f), new Vector3(.85f, .85f, .35f), 10, 7);
 
+            // Matches the visible extent: 11 m plinth width, paws reaching
+            // z +17, plinth back at z -15, crown disc top at ~15.4 m.
             var collision = new GameObject("Giza Sphinx Collision");
             collision.transform.SetParent(root, false);
             collision.transform.SetPositionAndRotation(
-                center + Vector3.up * 5f, rotation);
-            collision.AddComponent<BoxCollider>().size = new Vector3(10f, 10f, 30f);
+                center + rotation * new Vector3(0f, 7.5f, 1f), rotation);
+            collision.AddComponent<BoxCollider>().size = new Vector3(11f, 15f, 32f);
         }
 
-        private static void AddObelisk(BatchSet batches, Palette palette, Vector3 basePos)
+        private static void AddObelisk(
+            BatchSet batches, Palette palette, Vector3 basePos, Transform root)
         {
             var stone = batches.For(palette.StoneDark);
             stone.AddBox(basePos + Vector3.up * .8f, new Vector3(3.4f, 1.6f, 3.4f),
@@ -807,6 +893,13 @@ namespace Afareet.World.Stages
                 2.2f, 2.2f, 1.3f, 1.3f, 11f, 0f);
             batches.For(palette.GoldGlow).AddPyramid(
                 basePos + Vector3.up * 12.6f, 1.9f, 1.7f, 0f);
+
+            // Collider footprint matches the 3.4 m base block exactly.
+            var collision = new GameObject("Giza Obelisk Collision");
+            collision.transform.SetParent(root, false);
+            collision.transform.position = basePos + Vector3.up * 6.3f;
+            collision.AddComponent<BoxCollider>().size =
+                new Vector3(3.4f, 12.6f, 3.4f);
         }
 
         // ------------------------------------------------------------------
@@ -834,8 +927,12 @@ namespace Afareet.World.Stages
             // A few interior dunes in the empty plateau corners, clear of the
             // monuments and the road.
             duneShade.AddDune(new Vector3(-95f, 0f, -45f), 26f, 7f, 40f);
-            duneLight.AddDune(new Vector3(95f, 0f, 30f), 30f, 8f, 130f);
-            duneShade.AddDune(new Vector3(30f, 0f, 78f), 22f, 6f, 260f);
+            // Interior dunes must keep their whole footprint behind the
+            // guardrail: the previous (95, 30) r30 dune edge reached the
+            // centreline and the (30, 78) r22 edge reached 4.6 m (on the
+            // asphalt). These keep every edge >= 13 m from the centreline.
+            duneLight.AddDune(new Vector3(84f, 0f, 20f), 20f, 8f, 130f);
+            duneShade.AddDune(new Vector3(30f, 0f, 78f), 13f, 6f, 260f);
             duneLight.AddDune(new Vector3(-70f, 0f, 62f), 24f, 6.5f, 310f);
 
             // Scattered rocks and dry scrub tufts along both verges.
@@ -917,12 +1014,12 @@ namespace Afareet.World.Stages
                     + frames[i].Right * (side * 2f);
                 AddCamel(batches, palette, camelPos,
                     Quaternion.Euler(0f, Hash(k * 23 + 3) * 360f, 0f),
-                    kneeling: k % 3 == 0, seed: k);
+                    kneeling: k % 3 == 0, seed: k, root: root);
                 if (k % 2 == 0)
                     AddCamel(batches, palette,
                         camelPos + frames[i].Forward * 5f,
                         Quaternion.Euler(0f, Hash(k * 23 + 9) * 360f, 0f),
-                        kneeling: false, seed: k + 20);
+                        kneeling: false, seed: k + 20, root: root);
             }
         }
 
@@ -981,7 +1078,7 @@ namespace Afareet.World.Stages
 
         private static void AddCamel(
             BatchSet batches, Palette palette, Vector3 basePos,
-            Quaternion rotation, bool kneeling, int seed)
+            Quaternion rotation, bool kneeling, int seed, Transform root)
         {
             // Simple original low-poly dromedary prop (static dressing).
             var hide = batches.For(palette.CamelHide);
@@ -1057,6 +1154,15 @@ namespace Afareet.World.Stages
                 Local(0f, bodyY - .55f, -1.95f), .1f, .07f, 5);
             dark.AddSphere(Local(0f, bodyY - .7f, -1.98f),
                 new Vector3(.14f, .24f, .14f), 6, 5);
+
+            // Collidable prop behind the guardrail: box covers the full
+            // visible extent (tail z -2 to muzzle z +3, blanket width).
+            var collision = new GameObject("Giza Camel Collision");
+            collision.transform.SetParent(root, false);
+            collision.transform.SetPositionAndRotation(
+                Local(0f, 1.5f, .5f), rotation);
+            collision.AddComponent<BoxCollider>().size =
+                new Vector3(1.5f, 3f, 5f);
         }
 
         private static void AddStall(
@@ -1135,11 +1241,16 @@ namespace Afareet.World.Stages
                     jarPos + Vector3.up * 1.45f, .2f, .3f, 8);
             }
 
+            // Collider covers the full visible footprint: crates/jars at
+            // x +/-3.9, rug front at z +3.3, canopy back at z -1.8. The
+            // stall centre sits at |lateral| 16 m, so the front face is
+            // at 12.7 m, behind the guardrail.
             var collision = new GameObject("Giza Stall Collision");
             collision.transform.SetParent(root, false);
             collision.transform.SetPositionAndRotation(
-                basePos + Vector3.up * 1.4f, facing);
-            collision.AddComponent<BoxCollider>().size = new Vector3(5.6f, 2.8f, 3.4f);
+                basePos + facing * new Vector3(0f, 1.9f, .76f), facing);
+            collision.AddComponent<BoxCollider>().size =
+                new Vector3(7.8f, 3.8f, 5.1f);
         }
 
         // ------------------------------------------------------------------
@@ -1147,7 +1258,8 @@ namespace Afareet.World.Stages
         // ------------------------------------------------------------------
 
         private static void BuildCheckpointGates(
-            BatchSet batches, Palette palette, Vector3[] route, Frame[] frames)
+            BatchSet batches, Palette palette, Vector3[] route, Frame[] frames,
+            Transform root)
         {
             // Visual gates every 12 waypoints. The ordered checkpoint
             // triggers themselves are built by RaceCheckpointRuntimeBuilder
@@ -1164,8 +1276,12 @@ namespace Afareet.World.Stages
                 var rotation = Quaternion.LookRotation(frames[i].Forward);
                 for (var side = -1; side <= 1; side += 2)
                 {
-                    var pylonBase = route[i] +
-                        frames[i].Right * (side * (RoadHalfWidth + 1.3f));
+                    // Pylon centre at 10.7 m: its 1.7 m base inner face
+                    // (9.85 m) sits behind the guardrail back (9.8 m).
+                    // Previously at 8.3 m with the face at 7.45 m, inside
+                    // the shoulder.
+                    var pylonBase = route[i] + frames[i].Right *
+                        (side * (GuardrailFaceOffsetMeters + 1.2f));
                     stone.AddTaperedBoxAt(pylonBase, 1.7f, 1.7f, 1.15f, 1.15f,
                         6.4f, rotation);
                     cap.AddBox(pylonBase + Vector3.up * 6.55f,
@@ -1175,17 +1291,28 @@ namespace Afareet.World.Stages
                     banner.AddBox(pylonBase + Vector3.up * 4.6f
                             - frames[i].Right * (side * .92f),
                         new Vector3(.1f, 2.6f, .85f), rotation);
+
+                    var collision = new GameObject("Giza Checkpoint Pylon Collision");
+                    collision.transform.SetParent(root, false);
+                    collision.transform.SetPositionAndRotation(
+                        pylonBase + Vector3.up * 3.36f, rotation);
+                    collision.AddComponent<BoxCollider>().size =
+                        new Vector3(1.7f, 6.72f, 1.7f);
                 }
-                // Lintel with a glowing teal band drivers can spot early.
+                // Lintel spanning pylon centre to pylon centre, with a
+                // glowing teal band drivers can spot early. Overhead only:
+                // soffit at ~6.6 m, clear of car and camera.
                 cap.AddBox(route[i] + Vector3.up * 6.9f,
-                    new Vector3(RoadWidthMeters + 4.4f, .55f, .8f), rotation);
+                    new Vector3((GuardrailFaceOffsetMeters + 1.2f) * 2f, .55f, .8f),
+                    rotation);
                 banner.AddBox(route[i] + Vector3.up * 6.45f,
                     new Vector3(RoadWidthMeters + 2.6f, .34f, .5f), rotation);
             }
         }
 
         private static void BuildStartGantry(
-            BatchSet batches, Palette palette, Vector3 start, Frame frame)
+            BatchSet batches, Palette palette, Vector3 start, Frame frame,
+            Transform root)
         {
             var stone = batches.For(palette.StoneLight);
             var shade = batches.For(palette.StoneDark);
@@ -1197,7 +1324,11 @@ namespace Afareet.World.Stages
 
             for (var side = -1; side <= 1; side += 2)
             {
-                var pylonBase = start + frame.Right * (side * (RoadHalfWidth + 2.2f));
+                // Pylon centre at 11.6 m: the 3.6 m base block inner face
+                // (9.8 m) is flush with the guardrail back. Previously at
+                // 9.2 m with the face at 7.4 m, inside the shoulder.
+                var pylonBase = start + frame.Right *
+                    (side * (GuardrailFaceOffsetMeters + 2.1f));
                 shade.AddBox(pylonBase + Vector3.up * .6f,
                     new Vector3(3.6f, 1.2f, 3.6f), rotation);
                 stone.AddTaperedBoxAt(pylonBase + Vector3.up * 1.2f,
@@ -1208,15 +1339,25 @@ namespace Afareet.World.Stages
                             - frame.Right * (side * 1.18f),
                         new Vector3(.1f, .5f, 1.5f), rotation);
                 gold.AddPyramidAt(pylonBase + Vector3.up * 9.4f, 2.2f, 1.6f, rotation);
+
+                var collision = new GameObject("Giza Gantry Pylon Collision");
+                collision.transform.SetParent(root, false);
+                collision.transform.SetPositionAndRotation(
+                    pylonBase + Vector3.up * 4.7f, rotation);
+                collision.AddComponent<BoxCollider>().size =
+                    new Vector3(3.6f, 9.4f, 3.6f);
+
                 // Flanking obelisk outside each pylon.
                 AddObelisk(batches, palette,
                     start + frame.Right * (side * (RoadHalfWidth + 7.5f))
-                    - frame.Forward * 3f);
+                    - frame.Forward * 3f, root);
             }
 
-            // Main beam, striped banner and hanging lanterns.
+            // Main beam (pylon centre to pylon centre), striped banner
+            // and hanging lanterns, all overhead.
             stone.AddBox(start + Vector3.up * 9.1f,
-                new Vector3(RoadWidthMeters + 7.6f, 1f, 1.1f), rotation);
+                new Vector3((GuardrailFaceOffsetMeters + 2.1f) * 2f, 1f, 1.1f),
+                rotation);
             gold.AddBox(start + Vector3.up * 9.85f,
                 new Vector3(RoadWidthMeters + 5f, .4f, .7f), rotation);
             for (var panel = 0; panel < 9; panel++)

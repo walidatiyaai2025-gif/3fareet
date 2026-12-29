@@ -136,19 +136,20 @@ class CairoAuthoredTrackDressingContractTests(unittest.TestCase):
         self.assertAlmostEqual(1.225, beacon_half_width, places=3)
 
         self.assertIn("RoadWidth = 14f", track_builder)
-        self.assertIn("RoadWidth * .56f", track_builder)
+        self.assertIn("GuardrailInnerLateral = RoadHalfWidth + ShoulderWidth", track_builder)
         self.assertIn("RoadWidth + 8f", track_builder)
         self.assertIn("var width = 5f + (seed * 3 % 6);", track_builder)
 
         road_width = 14.0
-        rail_offset = road_width * 0.56
+        rail_offset = road_width / 2 + 2.5  # Q1 guardrail inner face
         right_building_center = road_width + 8.0
         building_half_diagonal = 5.0 * math.sqrt(2.0) / 2.0
         minimum_building_inner_edge = right_building_center - building_half_diagonal
 
         rail_clearance = (beacon_offset - beacon_half_width) - rail_offset
         building_clearance = minimum_building_inner_edge - (beacon_offset + beacon_half_width)
-        self.assertGreaterEqual(rail_clearance, 5.0)
+        # Q1: rail face moved 7.84 -> 9.5 m; beacon inner face 13.775 m.
+        self.assertGreaterEqual(rail_clearance, 4.0)
         self.assertGreaterEqual(building_clearance, 2.0)
         self.assertIn("anchor.right * SectorBeaconLateralOffset", adapter)
         self.assertNotIn("anchor.right * 18f", adapter)
