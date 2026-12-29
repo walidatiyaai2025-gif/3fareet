@@ -10,6 +10,44 @@ namespace Afareet.World
     /// </summary>
     public static class CairoAuthoredStreetKit
     {
+        // ---- Q1-TRACK-001 corridor contract (NFS instructions sections 1/2) ----
+        // Drivable asphalt half-width 7m; non-collidable shoulder to 9.5m;
+        // guardrail inner face at 9.5m; collidable props only behind it.
+        // Extents below are measured from the tracked OBJ sources in
+        // docs/assets/02_tracks_environments/cairo_street_kit/source/:
+        //   SM_Prop_CairoBarrier_A  x -1..1, y 0..64, z -.28..28 (Jersey profile)
+        //   SM_Track_CairoRoad_A    x -7..7, y .12..195, z -5..5
+        //   SM_Track_CairoCurb_A    x -.34..49, y 0..43, z -5..5
+        //     (reflector mounts reach x=-.34, the innermost curb geometry)
+        public const float Q1DrivableHalfWidth = 7f;
+        public const float Q1GuardrailInnerFaceOffset = 9.5f;
+        public const float BarrierAuthoredLength = 2f;
+        public const float BarrierHeight = .64f;
+        public const float BarrierHalfDepth = .28f;
+
+        /// <summary>Centre offset a barrier needs so its visible inner face
+        /// sits exactly on the 9.5m guardrail line. TryCreateBarrier takes a
+        /// CENTRE position (legacy call-site semantics), so placing the centre
+        /// at 9.5m would put the visible face at 9.22m, inside the shoulder.</summary>
+        public const float BarrierCenterOffsetForGuardrailFace =
+            Q1GuardrailInnerFaceOffset + BarrierHalfDepth;
+
+        public const float CurbInnerExtent = .34f;
+        public const float CurbOuterExtent = .49f;
+
+        /// <summary>Curb centre offset that puts the innermost curb geometry
+        /// (reflector mounts) exactly on the drivable edge, never inside it.
+        /// The previous roadWidth/2+.28 put reflector mounts at 6.94m, 6cm
+        /// inside the 7m drivable half-width.</summary>
+        public static float CurbCenterOffset(float roadWidth) =>
+            roadWidth * .5f + CurbInnerExtent;
+
+        public static float BarrierInnerFaceOffset(float barrierCenterOffset) =>
+            barrierCenterOffset - BarrierHalfDepth;
+
+        public static bool BarrierClearsGuardrailFace(float barrierCenterOffset) =>
+            BarrierInnerFaceOffset(barrierCenterOffset) >= Q1GuardrailInnerFaceOffset - .0001f;
+
         private const string ResourceRoot = "Art/TracksEnvironments/CairoStreetKit/Generated";
         private static readonly string[] FacadePaths =
         {
@@ -66,14 +104,20 @@ namespace Afareet.World
             road.transform.localRotation = Quaternion.identity;
             road.transform.localScale = new Vector3(xScale, 1f, zScale);
             ApplyNamedMaterialsForEditorPreview(road, asphaltMaterial, accentMaterial, "EdgeSeam", "CenterDetail", "Drainage");
+            // Q1: authored road/curb are presentation only. Road collision is
+            // owned by the track builder and the shoulder must stay
+            // non-collidable, so any collider the OBJ importer generated is
+            // removed rather than trusted to match the visible surface.
+            StripImportedColliders(road);
 
-            var curbOffset = roadWidth * .5f + .28f;
+            var curbOffset = CurbCenterOffset(roadWidth);
             var rightCurb = Object.Instantiate(curbSource, root, false);
             rightCurb.name = "Authored Curb Right";
             rightCurb.transform.localPosition = new Vector3(curbOffset, 0f, 0f);
             rightCurb.transform.localRotation = Quaternion.identity;
             rightCurb.transform.localScale = new Vector3(1f, 1f, zScale);
             ApplyNamedMaterialsForEditorPreview(rightCurb, curbMaterial, accentMaterial, "Reflector", "NeonChannel");
+            StripImportedColliders(rightCurb);
 
             var leftCurb = Object.Instantiate(curbSource, root, false);
             leftCurb.name = "Authored Curb Left";
@@ -81,6 +125,7 @@ namespace Afareet.World
             leftCurb.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             leftCurb.transform.localScale = new Vector3(1f, 1f, zScale);
             ApplyNamedMaterialsForEditorPreview(leftCurb, curbMaterial, accentMaterial, "Reflector", "NeonChannel");
+            StripImportedColliders(leftCurb);
 
             LogActivation();
             if (!roadActivationLogged)
@@ -225,12 +270,78 @@ namespace Afareet.World
             }
 
             var barrier = Object.Instantiate(source, parent, false);
+            // Exact name is a contract: CairoStreetKitMobileLodRuntimePass
+            // resolves LOD sources by it. Do not rename without that pass.
             barrier.name = "AUTHORED CAIRO BARRIER";
             barrier.transform.SetPositionAndRotation(position, rotation);
+            // Length scale touches local X only, so the authored depth
+            // (+/-BarrierHalfDepth) and height are scale-invariant: the
+            // visible inner face is always BarrierHalfDepth from the centre
+            // position the caller supplied.
             barrier.transform.localScale = new Vector3(Mathf.Max(.5f, lengthScale), 1f, 1f);
-            ApplyMaterialForEditorPreview(barrier, material);
+            // Q1: the barrier helper creates no collider and strips any the
+            // importer generated. Wall collision is owned by the track
+            // boundary at the 9.5m face; a per-segment box here would snag
+            // at segment joints and could protrude past the visible face.
+            StripImportedColliders(barrier);
+            ApplyJerseyGuardrailMaterial(barrier, material);
             LogActivation();
             return true;
+        }
+
+        /// <summary>
+        /// Q1 presentation for the authored Jersey-profile barrier: dark
+        /// concrete/metal body carrying the caller's neon accent as a tinted
+        /// emission, applied in Player builds too. This is the one deliberate
+        /// exception to source-material preservation: the tracked source
+        /// material is a tan/wood-like tone (Kd .56/.49/.33) on a single
+        /// material slot, which reads as the banned wood furniture and has no
+        /// separate neon-strip slot to preserve. LOD1/LOD2 instances attached
+        /// later by the mobile LOD pass still carry the source material.
+        /// </summary>
+        private static void ApplyJerseyGuardrailMaterial(GameObject barrier, Material neonAccent)
+        {
+            var neon = new Color(.15f, .75f, 1f);
+            if (neonAccent != null && neonAccent.HasProperty("_EmissionColor"))
+            {
+                var emission = neonAccent.GetColor("_EmissionColor");
+                var peak = Mathf.Max(emission.r, Mathf.Max(emission.g, emission.b));
+                if (peak > .001f) neon = new Color(emission.r / peak, emission.g / peak, emission.b / peak);
+            }
+            else if (neonAccent != null && neonAccent.HasProperty("_BaseColor"))
+            {
+                neon = neonAccent.GetColor("_BaseColor");
+            }
+            else if (neonAccent != null && neonAccent.HasProperty("_Color"))
+            {
+                neon = neonAccent.GetColor("_Color");
+            }
+
+            var tint = Color.Lerp(new Color(.10f, .11f, .13f), neon, .45f);
+            var jersey = MaterialLibrary.PaintedMetal(tint, .55f);
+            // Not renamed: PaintedMetal returns a cached shared material.
+            foreach (var renderer in barrier.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (renderer == null) continue;
+                var count = Mathf.Max(1, renderer.sharedMaterials == null ? 0 : renderer.sharedMaterials.Length);
+                var bindings = new Material[count];
+                for (var i = 0; i < bindings.Length; i++) bindings[i] = jersey;
+                renderer.sharedMaterials = bindings;
+            }
+        }
+
+        /// <summary>Disable immediately, then destroy: a deferred Destroy
+        /// alone would leave an imported collider live for the rest of the
+        /// frame, inside a corridor that must stay non-collidable.</summary>
+        private static void StripImportedColliders(GameObject instance)
+        {
+            if (instance == null) return;
+            foreach (var collider in instance.GetComponentsInChildren<Collider>(true))
+            {
+                if (collider == null) continue;
+                collider.enabled = false;
+                Object.Destroy(collider);
+            }
         }
 
         private static int StableVariantIndex(Vector3 position, float width, float height, int count, int salt)

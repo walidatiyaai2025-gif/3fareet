@@ -43,6 +43,7 @@ Unity/device/APK-verified yet (see `docs/work/CODEX-REAL-DEVICE-HANDOFF.md`).
 | U3D-QA-001/002 | Muse Worker K | `Scripts/Core/Qa*.cs`, `Tests/EditMode/Qa/`, `tools/android/qa_evidence_check.py`, `docs/qa/QA_RUNTIME_DIAGNOSTICS.md` | IN REVIEW |
 | POST-P1 profile/garage | Muse Worker L | `Scripts/Progression/PlayerProfile*.cs`, progression tests, profile contract test | IN REVIEW |
 | Closure integration wiring | Muse Integrator | `Scripts/CareerRuntime/PlayerProfileStore.cs`, `Scripts/Core/AfareetBootstrap.cs`, `Scripts/Progression/CareerProgression.cs`, `CareerSaveCodec.cs`, asmdefs (Core/UI), `docs/work/CODEX-REAL-DEVICE-HANDOFF.md`, `docs/PROJECT_STATUS.md`, this file | IN REVIEW |
+| Q1-TRACK-001 | Muse Q1 Coordinator + programmers | Q1-only: `Scripts/World/` track/dressing/stage surface files, `Scripts/Race/TrackBoundary*.cs`, Q1 EditMode/Python contract tests, `docs/qa/Q1_TRACK_SURFACE_AUDIT.md`, `docs/PROJECT_STATUS.md`, this file | IN REVIEW |
 
 Paths are under `unity_game/Assets/Afareet/` unless shown otherwise.
 Shared-file coordination: `CarFactory.cs` (C + Integrator equipped/tag/light

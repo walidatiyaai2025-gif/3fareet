@@ -18,8 +18,9 @@ SOURCE_ROOT = (
 )
 ROAD_OBJ = SOURCE_ROOT / "SM_Track_CairoRoad_A.obj"
 CURB_OBJ = SOURCE_ROOT / "SM_Track_CairoCurb_A.obj"
-# CairoAuthoredStreetKit places curbs at +/-(roadWidth/2 + .28), roadWidth=14.
-CURB_PLACEMENT_OFFSET = 7.28
+# Q1: CairoAuthoredStreetKit places curbs at +/-(roadWidth/2 + .34) so the
+# innermost curb geometry sits exactly on the 7 m drivable edge.
+CURB_PLACEMENT_OFFSET = 7.34
 
 
 def obj_bounds(path: Path):
@@ -87,6 +88,20 @@ class CairoSidewalkGutterContractTest(unittest.TestCase):
         self.assertLess(tactile_outer, bollard)
         self.assertLess(bollard, planter)
         self.assertLess(planter, outer)
+
+    def test_q1_corridor_is_clear(self):
+        # Q1-TRACK-001: flat shoulder to the 9.5 m guardrail face; every
+        # standing prop fully behind it.
+        self.assertAlmostEqual(
+            policy_constant(self.source, "GuardrailInnerOffset"), 9.5, places=3)
+        self.assertGreaterEqual(
+            policy_constant(self.source, "BollardOffset"), 9.5)
+        self.assertGreaterEqual(
+            policy_constant(self.source, "PlanterOffset"), 9.5)
+        self.assertGreaterEqual(
+            policy_constant(self.source, "SidewalkInnerOffset"), 9.5)
+        self.assertGreaterEqual(
+            policy_constant(self.source, "CurbInnerOffset"), 7.0)
 
     def test_pass_is_world_only_and_self_installing(self):
         self.assertIn("RuntimeInitializeOnLoadMethod", self.source)

@@ -56,6 +56,12 @@ namespace Afareet.Traffic
         /// </summary>
         public static float DensityScale { get; set; } = 1f;
 
+        /// <summary>Q1: drivable half width of the current stage, set by
+        /// bootstrap from TrackRuntime. Parked scale-cue cars are suppressed
+        /// on wider/elevated stages with no sidewalk parking lane.</summary>
+        public static float RoadHalfWidthMeters { get; set; } =
+            CairoTrafficPolicy.RoadHalfWidth;
+
         /// <summary>
         /// Stage switch: drop the built route/cars so the pass re-collects
         /// the new stage's waypoints on its next scan. Bootstrap calls
@@ -266,6 +272,8 @@ namespace Afareet.Traffic
 
         private void BuildParked()
         {
+            if (!CairoTrafficPolicy.ParkedCarsEnabledForRoadHalfWidth(RoadHalfWidthMeters))
+                return;
             for (var i = 0; i < CairoTrafficPolicy.ParkedCarCount; i++)
             {
                 var arc = CairoTrafficPolicy.ParkedArcForIndex(i, routeLength);

@@ -24,9 +24,17 @@ namespace Afareet.Tests.Traffic
             for (var i = 0; i < CairoTrafficPolicy.ParkedCarCount; i++)
             {
                 var lateral = CairoTrafficPolicy.ParkedLateralForIndex(i);
-                Assert.That(Mathf.Abs(lateral), Is.GreaterThan(CairoTrafficPolicy.RailLateral));
+                Assert.That(Mathf.Abs(lateral) - CairoTrafficPolicy.MaxParkedHalfWidth,
+                    Is.GreaterThan(CairoTrafficPolicy.RailLateral));
                 Assert.That(Mathf.Sign(lateral), Is.EqualTo(i % 2 == 0 ? 1f : -1f));
             }
+        }
+
+        [Test]
+        public void ParkedCarsSuppressedOnWideElevatedStage()
+        {
+            Assert.That(CairoTrafficPolicy.ParkedCarsEnabledForRoadHalfWidth(7f), Is.True);
+            Assert.That(CairoTrafficPolicy.ParkedCarsEnabledForRoadHalfWidth(9f), Is.False);
         }
 
         [Test]

@@ -5,8 +5,13 @@ namespace Afareet.World
 {
     /// <summary>
     /// Replaces the visible UART-007 primitive track dressing after CairoTrackBuilder has
-    /// created the stable physics/layout objects. Existing colliders are preserved while
-    /// player-side primitive renderers are never accepted as production presentation.
+    /// created the stable physics/layout objects. Q1-TRACK-001: legacy dressing
+    /// primitives (finish pylons at +/-8m, rune strips on the centerline) are
+    /// collidable Cubes, so hiding their renderers is not enough — their colliders
+    /// are disabled too, or they remain invisible surprise collisions inside the
+    /// corridor. The one exception is the flat legacy Desert Ground slab (top at
+    /// y=-0.1, below the road surface), kept as a non-narrowing safety floor.
+    /// Player-side primitive renderers are never accepted as production presentation.
     /// </summary>
     public sealed class CairoAuthoredTrackDressingRuntimePass : MonoBehaviour
     {
@@ -46,14 +51,14 @@ namespace Afareet.World
             var magenta = RuntimeMaterials.Lit(new Color(1f, .06f, .48f), .18f, .86f, 3.5f);
 
             var groundOk = CairoAuthoredTrackDressing.TryCreateGround(trackRoot.transform, desert, purple);
-            ResolveLegacyRenderer("Desert Ground", groundOk, "GROUND");
+            ResolveLegacyRenderer("Desert Ground", groundOk, "GROUND", disableColliders: false);
 
             var finishOk = CairoAuthoredTrackDressing.TryCreateFinishGate(trackRoot.transform, w0, cyan, purple, gold);
-            ResolveLegacyRenderer("Finish Left", finishOk, "FINISH_GATE");
-            ResolveLegacyRenderer("Finish Right", finishOk, "FINISH_GATE");
-            ResolveLegacyRenderer("Finish Beam", finishOk, "FINISH_GATE");
-            ResolveLegacyRenderer("Finish Spirit Blade", finishOk, "FINISH_GATE");
-            ResolveLegacyRenderer("Finish Gold Blade", finishOk, "FINISH_GATE");
+            ResolveLegacyRenderer("Finish Left", finishOk, "FINISH_GATE", disableColliders: true);
+            ResolveLegacyRenderer("Finish Right", finishOk, "FINISH_GATE", disableColliders: true);
+            ResolveLegacyRenderer("Finish Beam", finishOk, "FINISH_GATE", disableColliders: true);
+            ResolveLegacyRenderer("Finish Spirit Blade", finishOk, "FINISH_GATE", disableColliders: true);
+            ResolveLegacyRenderer("Finish Gold Blade", finishOk, "FINISH_GATE", disableColliders: true);
 
             var allRunesOk = true;
             for (var i = 0; i < 72; i += 6)
@@ -66,19 +71,23 @@ namespace Afareet.World
                     continue;
                 }
 
-                var position = (current.position + next.position) * .5f + Vector3.up * .22f;
+                // Flat edge marking, alternating sides, outer edge flush with the
+                // 7m road edge; never a plate on the racing line.
+                var side = (i / 6) % 2 == 0 ? 1f : -1f;
+                var position = (current.position + next.position) * .5f
+                    + current.right * (side * CairoAuthoredTrackDressing.RoadRuneEdgeLateralOffset);
                 var primary = i % 12 == 0 ? gold : purple;
                 if (!CairoAuthoredTrackDressing.TryCreateRoadRune(trackRoot.transform, position, current.rotation, primary, gold))
                     allRunesOk = false;
             }
-            ResolveLegacyPrefix("Asphalt Spirit Rune", allRunesOk, "ROAD_RUNE");
+            ResolveLegacyPrefix("Asphalt Spirit Rune", allRunesOk, "ROAD_RUNE", disableColliders: true);
 
             var beaconsOk = true;
             beaconsOk &= CairoAuthoredTrackDressing.TryCreateSectorBeacon(trackRoot.transform, w0, gold, purple, dark, gold);
             beaconsOk &= CairoAuthoredTrackDressing.TryCreateSectorBeacon(trackRoot.transform, w18, cyan, purple, dark, gold);
             beaconsOk &= CairoAuthoredTrackDressing.TryCreateSectorBeacon(trackRoot.transform, w36, gold, cyan, dark, gold);
             beaconsOk &= CairoAuthoredTrackDressing.TryCreateSectorBeacon(trackRoot.transform, w54, purple, cyan, dark, magenta);
-            ResolveLegacyPrefix("Sector Beacon //", beaconsOk, "SECTOR_BEACON");
+            ResolveLegacyPrefix("Sector Beacon //", beaconsOk, "SECTOR_BEACON", disableColliders: true);
 
             if (groundOk && finishOk && allRunesOk && beaconsOk)
                 Debug.Log("AFAREET_UART007_AUTHORED_TRACK_DRESSING_RUNTIME_OK ground=true finish=true runes=true beacons=true");
@@ -94,10 +103,11 @@ namespace Afareet.World
             return waypoint == null ? null : waypoint.transform;
         }
 
-        private static void ResolveLegacyRenderer(string exactName, bool authoredActive, string marker)
+        private static void ResolveLegacyRenderer(string exactName, bool authoredActive, string marker, bool disableColliders)
         {
             var legacy = GameObject.Find(exactName);
             if (legacy == null) return;
+            if (disableColliders) SetCollidersEnabled(legacy, false);
             var shouldHide = authoredActive || !Application.isEditor;
             if (!shouldHide) return;
             SetRenderersEnabled(legacy, false);
@@ -105,21 +115,28 @@ namespace Afareet.World
                 Debug.LogError($"AFAREET_UART007_PLAYER_PRIMITIVE_{marker}_FALLBACK_DISABLED name={exactName}");
         }
 
-        private static void ResolveLegacyPrefix(string prefix, bool authoredActive, string marker)
+        private static void ResolveLegacyPrefix(string prefix, bool authoredActive, string marker, bool disableColliders)
         {
             var shouldHide = authoredActive || !Application.isEditor;
-            if (!shouldHide) return;
 
             var matched = 0;
             foreach (var candidate in GameObject.FindObjectsByType<GameObject>(FindObjectsSortMode.None))
             {
                 if (candidate == null || !candidate.name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                SetRenderersEnabled(candidate, false);
+                if (disableColliders) SetCollidersEnabled(candidate, false);
+                if (shouldHide) SetRenderersEnabled(candidate, false);
                 matched++;
             }
+            if (!shouldHide) return;
 
             if (!authoredActive)
                 Debug.LogError($"AFAREET_UART007_PLAYER_PRIMITIVE_{marker}_FALLBACK_DISABLED matches={matched}");
+        }
+
+        private static void SetCollidersEnabled(GameObject root, bool enabled)
+        {
+            foreach (var collider in root.GetComponentsInChildren<Collider>(true))
+                if (collider != null) collider.enabled = enabled;
         }
 
         private static void SetRenderersEnabled(GameObject root, bool enabled)

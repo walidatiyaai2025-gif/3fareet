@@ -6,7 +6,15 @@ namespace Afareet.World.Environment
     {
         // ---------------------------------------------------------------
         // Street props (lamps, barriers, cones, bus stops, kiosks,
-        // billboards, parked delivery bikes, crates/barrels/dumpsters)
+        // billboards, parked delivery bikes, blocks/barrels/dumpsters).
+        // Gate Q1: every prop sits behind the guardrail (inner face
+        // 9.5 m) by its full roadward extent, never on the drivable
+        // asphalt (half-width 7 m) or the shoulder. Offsets/extents are
+        // pinned in EnvironmentDetailPolicy; the clearance check uses
+        // the per-prop extent so hairpin far legs are protected too.
+        // This batch creates no colliders (merged visual mesh only),
+        // but visual clutter in front of the guardrail is still banned.
+        // No wood/rustic track furniture: concrete, dark metal, neon.
         // ---------------------------------------------------------------
 
         public static void BuildStreetProps(EnvironmentContext ctx, EnvironmentMeshBatch batch)
@@ -14,8 +22,9 @@ namespace Afareet.World.Environment
             var profile = ctx.Profile;
             var count = ctx.Route.Length;
             var elevated = profile.Facades == FacadePlacement.TowersFromGround;
-            var lampOffset = elevated ? 10.7f : 9.5f;
-            var propOffset = elevated ? 11.4f : 10.4f;
+            var lampOffset = elevated
+                ? EnvironmentDetailPolicy.LampPostElevatedOffset
+                : EnvironmentDetailPolicy.LampPostOffset;
 
             for (var i = 0; i < count; i++)
             {
@@ -25,7 +34,8 @@ namespace Afareet.World.Environment
                 {
                     var side = (i / 4) % 2 == 0 ? 1f : -1f;
                     var pos = GroundPoint(ctx, i, side * lampOffset);
-                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance))
+                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                            .RequiredCentreClearance(EnvironmentDetailPolicy.LampPostHalfExtent)))
                         BuildLamp(ctx, batch, pos, ctx.Forward[i],
                             -ctx.Right[i] * side, elevated);
                 }
@@ -37,16 +47,18 @@ namespace Afareet.World.Environment
                     for (var bIdx = -1; bIdx <= 1; bIdx++)
                     {
                         var j = (i + bIdx + count) % count;
-                        var pos = GroundPoint(ctx, j, side * (elevated ? 10.2f : 8.9f));
-                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance))
+                        var pos = GroundPoint(ctx, j, side * EnvironmentDetailPolicy.BarrierOffset);
+                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                                .RequiredCentreClearance(EnvironmentDetailPolicy.BarrierHalfExtent)))
                             BuildBarrier(ctx, batch, pos, ctx.Forward[j], -ctx.Right[j] * side);
                     }
-                    // Cone line guiding into the corner.
+                    // Cone line behind the guardrail guiding into the corner.
                     for (var cIdx = 0; cIdx < 4; cIdx++)
                     {
                         var j = (i - 3 + cIdx + count) % count;
-                        var pos = GroundPoint(ctx, j, side * (elevated ? 9.9f : 8.75f));
-                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance))
+                        var pos = GroundPoint(ctx, j, side * EnvironmentDetailPolicy.ConeOffset);
+                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                                .RequiredCentreClearance(EnvironmentDetailPolicy.ConeHalfExtent)))
                             BuildCone(ctx, batch, pos);
                     }
                 }
@@ -55,21 +67,29 @@ namespace Afareet.World.Environment
                 if (i % 18 == 9)
                 {
                     var side = (i / 18) % 2 == 0 ? 1f : -1f;
-                    var pos = GroundPoint(ctx, i, side * propOffset);
-                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance + 0.6f))
+                    var pos = GroundPoint(ctx, i, side * (elevated
+                        ? EnvironmentDetailPolicy.BusStopElevatedOffset
+                        : EnvironmentDetailPolicy.BusStopOffset));
+                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                            .RequiredCentreClearance(EnvironmentDetailPolicy.BusStopHalfExtent)))
                         BuildBusStop(ctx, batch, pos, ctx.Forward[i], -ctx.Right[i] * side, seed);
                 }
                 if (i % 16 == 5 && !elevated)
                 {
                     var side = (i / 16) % 2 == 0 ? -1f : 1f;
-                    var pos = GroundPoint(ctx, i, side * (propOffset + 0.7f));
-                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance + 0.8f))
+                    var pos = GroundPoint(ctx, i, side * EnvironmentDetailPolicy.KioskOffset);
+                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                            .RequiredCentreClearance(EnvironmentDetailPolicy.KioskHalfExtent)))
                         BuildKiosk(ctx, batch, pos, ctx.Forward[i], -ctx.Right[i] * side, seed);
                 }
                 if (i % 14 == 7)
                 {
                     var side = (i / 14) % 2 == 0 ? 1f : -1f;
-                    var pos = GroundPoint(ctx, i, side * (elevated ? 17f : 16.5f));
+                    var pos = GroundPoint(ctx, i, side * (elevated
+                        ? EnvironmentDetailPolicy.BillboardElevatedOffset
+                        : EnvironmentDetailPolicy.BillboardOffset));
+                    // 12 m centre check exceeds the extent requirement;
+                    // kept as extra hairpin far-leg margin for the posts.
                     if (ctx.ClearOfRoute(pos, 12f))
                         BuildBillboard(ctx, batch, pos, ctx.Forward[i],
                             -ctx.Right[i] * side, seed, elevated);
@@ -77,15 +97,17 @@ namespace Afareet.World.Environment
                 if (i % 11 == 3 && !elevated)
                 {
                     var side = ctx.Hash(seed + 62) < 0.5f ? -1f : 1f;
-                    var pos = GroundPoint(ctx, i, side * (propOffset + 1.6f));
-                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance + 0.8f))
+                    var pos = GroundPoint(ctx, i, side * EnvironmentDetailPolicy.ClutterOffset);
+                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                            .RequiredCentreClearance(EnvironmentDetailPolicy.ClutterHalfExtent)))
                         BuildClutter(ctx, batch, pos, ctx.Forward[i], -ctx.Right[i] * side, seed);
                 }
                 if (i % 20 == 11 && !elevated)
                 {
                     var side = (i / 20) % 2 == 0 ? 1f : -1f;
-                    var pos = GroundPoint(ctx, i, side * 9.9f);
-                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance + 0.4f))
+                    var pos = GroundPoint(ctx, i, side * EnvironmentDetailPolicy.ParkedBikeOffset);
+                    if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                            .RequiredCentreClearance(EnvironmentDetailPolicy.ParkedBikeHalfExtent)))
                         BuildParkedBike(ctx, batch, pos, ctx.Forward[i], seed);
                 }
             }
@@ -196,7 +218,7 @@ namespace Afareet.World.Environment
             for (var sSide = -1; sSide <= 1; sSide += 2)
                 batch.AddBox(pal.DarkMetal, P(pos, u, w, sSide * 2.15f, 1.3f, 0.75f),
                     new Vector3(0.12f, 2.6f, 0.12f), rot, White);
-            batch.AddBox(pal.CrateWood, P(pos, u, w, 0f, 0.55f, -0.35f),
+            batch.AddBox(pal.DarkMetal, P(pos, u, w, 0f, 0.55f, -0.35f), // metal bench seat
                 new Vector3(3.6f, 0.12f, 0.55f), rot, White);
             batch.AddBox(pal.DarkMetal, P(pos, u, w, 0f, 0.27f, -0.35f),
                 new Vector3(3.2f, 0.5f, 0.12f), rot, White);
@@ -216,7 +238,7 @@ namespace Afareet.World.Environment
                 new Vector3(3.4f, 2.5f, 2.4f), rot, White);
             // Open serving hatch with warm interior + counter.
             Quad(batch, pal.ShopGlass, pos, u, w, -1.35f, 1.15f, 1.35f, 2.25f, 1.22f, White);
-            batch.AddBox(pal.CrateWood, P(pos, u, w, 0f, 1.08f, 1.45f),
+            batch.AddBox(pal.DarkMetal, P(pos, u, w, 0f, 1.08f, 1.45f), // metal counter
                 new Vector3(3.0f, 0.1f, 0.55f), rot, White);
             // Goods silhouettes on the counter.
             for (var g = 0; g < 5; g++)
@@ -240,12 +262,12 @@ namespace Afareet.World.Environment
                 Mathf.Abs(seed + 5) % ArabicSignageStrokes.ShopNames.Length];
             DrawArabicSign(batch, pal.Neon(seed + 5), name, pos, u, w,
                 0f, 3.05f, 1.14f, 3.3f, 0.58f);
-            // Fridge glow box + crates beside the kiosk.
+            // Fridge glow box + concrete/metal storage blocks beside it.
             batch.AddBox(pal.WindowCool, P(pos, u, w, 2.05f, 0.95f, 0.7f),
                 new Vector3(0.8f, 1.9f, 0.7f), rot, White);
-            batch.AddBox(pal.CrateWood, P(pos, u, w, -2.1f, 0.3f, 0.9f),
+            batch.AddBox(pal.Concrete, P(pos, u, w, -2.1f, 0.3f, 0.9f),
                 new Vector3(0.65f, 0.6f, 0.65f), rot, White);
-            batch.AddBox(pal.CrateWood, P(pos, u, w, -2.05f, 0.88f, 0.85f),
+            batch.AddBox(pal.DarkMetal, P(pos, u, w, -2.05f, 0.88f, 0.85f),
                 new Vector3(0.55f, 0.5f, 0.55f), rot * Quaternion.Euler(0f, 18f, 0f), White);
         }
 
@@ -322,15 +344,17 @@ namespace Afareet.World.Environment
             }
             else
             {
-                // Crate stack + leaning planks.
-                batch.AddBox(pal.CrateWood, P(pos, u, w, 0f, 0.35f, 0f),
+                // Concrete block stack + leaning dark-metal panel.
+                batch.AddBox(pal.Concrete, P(pos, u, w, 0f, 0.35f, 0f),
                     new Vector3(0.95f, 0.7f, 0.95f), rot, White);
-                batch.AddBox(pal.CrateWood, P(pos, u, w, 0.85f, 0.3f, 0.25f),
+                batch.AddBox(pal.Concrete, P(pos, u, w, 0.85f, 0.3f, 0.25f),
                     new Vector3(0.8f, 0.6f, 0.8f), rot * Quaternion.Euler(0f, 14f, 0f), White);
-                batch.AddBox(pal.CrateWood, P(pos, u, w, 0.1f, 1.0f, 0f),
+                batch.AddBox(pal.DarkMetal, P(pos, u, w, 0.1f, 1.0f, 0f),
                     new Vector3(0.75f, 0.6f, 0.75f), rot * Quaternion.Euler(0f, -9f, 0f), White);
-                batch.AddBox(pal.CrateWood, P(pos, u, w, -0.95f, 0.75f, 0f),
+                batch.AddBox(pal.DarkMetal, P(pos, u, w, -0.95f, 0.75f, 0f),
                     new Vector3(0.09f, 1.9f, 0.42f), rot * Quaternion.Euler(0f, 0f, 24f), White);
+                batch.AddBox(pal.NeonCyan, P(pos, u, w, -1.34f, 1.62f, 0f), // strip on panel top edge
+                    new Vector3(0.11f, 0.08f, 0.44f), rot * Quaternion.Euler(0f, 0f, 24f), White);
             }
         }
 
@@ -356,7 +380,7 @@ namespace Afareet.World.Environment
                 new Vector3(0.34f, 0.62f, 0.36f), rot * Quaternion.Euler(0f, 0f, -14f), White);
             batch.AddBox(pal.DarkMetal, P(pos, u, w, -0.28f, 0.86f, 0f),
                 new Vector3(0.78f, 0.14f, 0.36f), rot, White);
-            batch.AddBox(pal.CrateWood, P(pos, u, w, -0.88f, 0.95f, 0f),
+            batch.AddBox(pal.DarkMetal, P(pos, u, w, -0.88f, 0.95f, 0f), // metal delivery box
                 new Vector3(0.52f, 0.52f, 0.52f), rot, White);
             batch.AddBeam(pal.DarkMetal, P(pos, u, w, 0.72f, 1.02f, -0.3f),
                 P(pos, u, w, 0.72f, 1.02f, 0.3f), 0.05f, White);
@@ -387,22 +411,25 @@ namespace Afareet.World.Environment
                     if (i % 3 == 0 && ctx.Hash(seed + 71) < profile.PalmDensity)
                     {
                         var side = (i / 3) % 2 == 0 ? 1f : -1f;
-                        var pos = GroundPoint(ctx, i, side * 11.6f);
-                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance + 1f))
+                        var pos = GroundPoint(ctx, i, side * EnvironmentDetailPolicy.PalmOffset);
+                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                                .RequiredCentreClearance(EnvironmentDetailPolicy.PalmHalfExtent)))
                             BuildPalm(ctx, batch, pos, seed, 0.9f + ctx.Hash(seed + 72) * 0.35f);
                     }
                     if (i % 4 == 2 && ctx.Hash(seed + 73) < 0.75f)
                     {
                         var side = (i / 4) % 2 == 0 ? -1f : 1f;
-                        var pos = GroundPoint(ctx, i, side * 11.1f);
-                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance + 0.8f))
+                        var pos = GroundPoint(ctx, i, side * EnvironmentDetailPolicy.StreetTreeOffset);
+                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                                .RequiredCentreClearance(EnvironmentDetailPolicy.StreetTreeHalfExtent)))
                             BuildStreetTree(ctx, batch, pos, seed);
                     }
                     if (i % 5 == 1)
                     {
                         var side = ctx.Hash(seed + 74) < 0.5f ? -1f : 1f;
-                        var pos = GroundPoint(ctx, i, side * 9.7f);
-                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy.MinRouteClearance))
+                        var pos = GroundPoint(ctx, i, side * EnvironmentDetailPolicy.PlanterOffset);
+                        if (ctx.ClearOfRoute(pos, EnvironmentDetailPolicy
+                                .RequiredCentreClearance(EnvironmentDetailPolicy.PlanterHalfExtent)))
                             BuildPlanter(ctx, batch, pos, ctx.Forward[i], seed);
                     }
                 }
@@ -428,7 +455,7 @@ namespace Afareet.World.Environment
                 var t = s / (float)segments;
                 var point = basePos + Vector3.up * (0.2f + height * t) +
                             lean * (1.15f * scale * t * t);
-                batch.AddFrustum(s % 2 == 0 ? pal.PalmTrunk : pal.CrateWood,
+                batch.AddFrustum(s % 2 == 0 ? pal.PalmTrunk : pal.Planter,
                     prev, point, Mathf.Lerp(0.30f, 0.16f, t) * scale,
                     Mathf.Lerp(0.30f, 0.16f, (s + 1f) / segments) * scale, 7, White);
                 prev = point;
@@ -539,6 +566,10 @@ namespace Afareet.World.Environment
             var u = ctx.Forward[i];
             var right = ctx.Right[i];
             var roadY = ctx.Route[i].y - 0.30f;
+            // Flush surface decals only (patches/cracks/manhole/oil/drain
+            // at roadY + ~0.02 m, no colliders, nothing raised): these are
+            // road-surface dressing, not clutter props, so the Q1
+            // behind-guardrail rule does not move them off the asphalt.
 
             // Asphalt patch rectangle, slightly rotated, vertex-darkened.
             if (ctx.Hash(seed + 92) < 0.55f)

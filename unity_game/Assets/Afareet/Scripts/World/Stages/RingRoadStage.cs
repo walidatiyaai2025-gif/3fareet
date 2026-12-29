@@ -35,7 +35,36 @@ namespace Afareet.World.Stages
         // Route / deck geometry. Wider than the 14 m Cairo street circuit:
         // three highway lanes plus shoulders, elevated well above the city.
         public const int WaypointCount = 96;
-        public const float RoadWidth = 18f;
+        public const float RoadWidth = 18f; // Drivable asphalt only (Q1 standard).
+        // Q1 corridor (NFS §2): 18 m drivable + 2.5 m non-collidable
+        // shoulder each side, then the guardrail. The deck slab/collider
+        // extends under the shoulder to the rail's outer face so a car on
+        // the shoulder is supported, but nothing collidable stands in
+        // |lateral| < GuardrailInnerLateral.
+        public const float ShoulderWidth = 2.5f;
+        public const float GuardrailInnerLateral = RoadWidth * .5f + ShoulderWidth; // 11.5
+        public const float GuardrailThickness = .55f;
+        public const float GuardrailCenterLateral =
+            GuardrailInnerLateral + GuardrailThickness * .5f; // 11.775
+        public const float GuardrailOuterLateral =
+            GuardrailInnerLateral + GuardrailThickness; // 12.05
+        public const float DeckWidth = GuardrailOuterLateral * 2f; // 24.1
+        public const float GuardrailConcreteHeight = 1.15f;
+        public const float GuardrailSteelHeight = .32f;
+        public const float GuardrailHeight =
+            GuardrailConcreteHeight + GuardrailSteelHeight; // 1.47, collider = visual
+        // Every collidable/visual prop stands behind the guardrail.
+        public const float GantryPostLateral = 12.6f;
+        public const float StartPostLateral = 12.6f;
+        public const float StreetLightLateral = 12.6f;
+        public const float RampCenterLateral = 15.9f; // 6.5 m ramp: inner edge 12.65
+        public const float ChevronLateral = 13.4f;
+        // Support columns sit under the deck (outer edge 6.56 < 9 drivable
+        // half-width, top below the deck surface, no collider).
+        public const float SupportColumnLateral = RoadWidth * .32f; // 5.76
+        public const float SupportColumnWidth = 1.6f;
+        // Lowest overhead furniture: gantry sign panel bottom above deck.
+        public const float GantrySignBottomHeight = 5f;
         public const float DeckThickness = 1.1f;
         public const float MinDeckHeight = 14f;
         public const float MaxBankDegrees = 7f;
@@ -56,7 +85,10 @@ namespace Afareet.World.Stages
         public const int MaxSceneryDrawCalls = 40;
         public const int MaxSceneryTriangles = 160000;
         public const int MaxDeckColliders = WaypointCount;
-        public const int MaxGuardrailColliders = WaypointCount; // One run per side per 2 segments.
+        // One collider per side per segment, exactly matching the visual
+        // rail box. (The old 2-segment runs' faces reached |lateral| ~7.8 at
+        // the tightest corner — inside the drivable surface.)
+        public const int MaxGuardrailColliders = WaypointCount * 2;
 
         /// <summary>Original Arabic direction legends for the overhead gantries.</summary>
         public static readonly string[] GantryLegends =
@@ -250,6 +282,25 @@ namespace Afareet.World.Stages
             if (RecommendedTrafficPoolSize <= 8)
             { reason = "ring road traffic must exceed the Cairo street pool"; return false; }
             if (GantryLegends.Length < 6) { reason = "too few gantry legends"; return false; }
+            // Q1 corridor contract.
+            if (RoadWidth < 14f || RoadWidth > 18f)
+            { reason = "drivable width outside 14-18 m Q1 band"; return false; }
+            if (ShoulderWidth < 2f || ShoulderWidth > 3f)
+            { reason = "shoulder outside 2-3 m Q1 band"; return false; }
+            if (Mathf.Abs(GuardrailInnerLateral - 11.5f) > .001f)
+            { reason = "guardrail inner face must be at |lateral| 11.5"; return false; }
+            if (DeckWidth < GuardrailOuterLateral * 2f - .001f)
+            { reason = "deck must support the shoulder up to the guardrail"; return false; }
+            if (GantryPostLateral - .225f <= GuardrailOuterLateral ||
+                StartPostLateral - .35f <= GuardrailOuterLateral ||
+                StreetLightLateral - .14f <= GuardrailOuterLateral ||
+                ChevronLateral - 1.1f <= GuardrailOuterLateral ||
+                RampCenterLateral - 3.25f <= GuardrailOuterLateral)
+            { reason = "prop inside the guardrail corridor"; return false; }
+            if (SupportColumnLateral + SupportColumnWidth * .5f >= RoadWidth * .5f)
+            { reason = "support column reaches the drivable surface"; return false; }
+            if (GantrySignBottomHeight < 5f)
+            { reason = "gantry sign too low over the deck"; return false; }
 
             var points = RoutePoints();
             var length = RouteLength(points);
@@ -290,6 +341,8 @@ namespace Afareet.World.Stages
             var props = new InstancedPropCollector(StageId);
             batches.EnableInstancing(props);
             var track = new TrackRuntime();
+            track.RoadHalfWidthMeters = RoadWidth * .5f; // 18 m drivable
+            track.OwnsGuardrailColliders = true; // Q1 exact-face rail built here
             var racingLine = new float[WaypointCount];
 
             BuildGround(batches);
@@ -301,6 +354,7 @@ namespace Afareet.World.Stages
             BuildStartFinish(root, batches, points);
             BuildTowerBlocks(batches, points);
             BuildStreetLights(batches, points);
+            BuildChevrons(batches, points);
 
             var (drawCalls, triangles) = batches.Flush(root);
             props.Flush();
@@ -345,16 +399,31 @@ namespace Afareet.World.Stages
                 var center = (points[i] + next) * .5f;
 
                 // Deck slab (visual) + matching collider the car drives on.
+                // Full DeckWidth: drivable asphalt + both shoulders + under
+                // the guardrails, top flush at the route height.
                 batches.AddBox(Batch.Asphalt, center - Vector3.up * (DeckThickness * .5f),
-                    frame, new Vector3(RoadWidth, DeckThickness, length));
+                    frame, new Vector3(DeckWidth, DeckThickness, length));
                 batches.AddBox(Batch.DeckEdge, center - Vector3.up * (DeckThickness + .35f),
-                    frame, new Vector3(RoadWidth + 1.2f, .7f, length));
+                    frame, new Vector3(DeckWidth + 1.2f, .7f, length));
                 var colliderObject = new GameObject($"RingRoad Deck Collision {i:00}");
                 colliderObject.transform.SetParent(root, false);
                 colliderObject.transform.SetPositionAndRotation(center, frame);
                 var collider = colliderObject.AddComponent<BoxCollider>();
-                collider.size = new Vector3(RoadWidth, DeckThickness, length);
+                collider.size = new Vector3(DeckWidth, DeckThickness, length);
                 collider.center = new Vector3(0f, -DeckThickness * .5f, 0f);
+
+                // Shoulder strips (visual only, flush, no collider/penalty)
+                // between the drivable edge and the guardrail face.
+                foreach (var side in new[] { -1f, 1f })
+                {
+                    var shoulderCenter = center +
+                        right * side * (RoadWidth * .5f + ShoulderWidth * .5f);
+                    batches.AddBox(Batch.DeckEdge, shoulderCenter,
+                        frame, new Vector3(ShoulderWidth, .04f, length));
+                    if (i % 2 == 0) // rumble ribs across the shoulder
+                        batches.AddBox(Batch.LaneMark, shoulderCenter + Vector3.up * .01f,
+                            frame, new Vector3(ShoulderWidth - .2f, .04f, .35f));
+                }
 
                 // Lane dashes (3 lanes) + neon edge strips, alternating accents.
                 if (i % 2 == 0)
@@ -364,30 +433,44 @@ namespace Afareet.World.Stages
                     batches.AddBox(Batch.LaneMark, center + right * 3f + Vector3.up * .04f,
                         frame, new Vector3(.28f, .05f, length * .55f));
                 }
+                // Flush white edge line on the drivable boundary + flush
+                // neon strip on the shoulder (was a raised strip at
+                // |lateral| 8.6-8.9, inside the drivable surface).
+                foreach (var side in new[] { -1f, 1f })
+                    batches.AddBox(Batch.LaneMark,
+                        center + right * side * (RoadWidth * .5f - .15f) + Vector3.up * .01f,
+                        frame, new Vector3(.25f, .03f, length));
                 var neon = i % 4 < 2 ? Batch.NeonCyan : Batch.NeonMagenta;
-                batches.AddBox(neon, center + right * (RoadWidth * .5f - .25f) + Vector3.up * .06f,
-                    frame, new Vector3(.3f, .08f, length));
-                batches.AddBox(neon, center - right * (RoadWidth * .5f - .25f) + Vector3.up * .06f,
-                    frame, new Vector3(.3f, .08f, length));
+                foreach (var side in new[] { -1f, 1f })
+                    batches.AddBox(neon,
+                        center + right * side * (GuardrailInnerLateral - .35f) +
+                        Vector3.up * .015f,
+                        frame, new Vector3(.3f, .04f, length));
 
-                // Guardrails: concrete barrier + steel top rail, both sides.
+                // Guardrails: concrete barrier + steel top rail sitting on
+                // it (no gap), both sides, inner face at |lateral| 11.5.
+                // One collider per segment exactly matching the visual
+                // barrier box (same center, thickness, length, height), so
+                // wall contact is the visible face and slides segment to
+                // segment with the .6 m join overlap.
                 foreach (var side in new[] { -1f, 1f })
                 {
-                    var railCenter = center + right * side * (RoadWidth * .5f + .45f);
-                    batches.AddBox(Batch.Concrete, railCenter + Vector3.up * .5f,
-                        frame, new Vector3(.55f, 1f, length));
-                    batches.AddBox(Batch.Steel, railCenter + Vector3.up * 1.25f,
-                        frame, new Vector3(.18f, .32f, length));
-                    if (i % 2 == 0)
-                    {
-                        // One collider run per side per two segments (budgeted).
-                        var railCollider = new GameObject($"RingRoad Guardrail Collision {i:00}");
-                        railCollider.transform.SetParent(root, false);
-                        railCollider.transform.SetPositionAndRotation(
-                            railCenter + Vector3.up * .7f, frame);
-                        railCollider.AddComponent<BoxCollider>().size =
-                            new Vector3(.8f, 1.5f, length * 2f);
-                    }
+                    var railCenter = center + right * side * GuardrailCenterLateral;
+                    batches.AddBox(Batch.Concrete,
+                        railCenter + Vector3.up * (GuardrailConcreteHeight * .5f),
+                        frame, new Vector3(GuardrailThickness,
+                            GuardrailConcreteHeight, length));
+                    batches.AddBox(Batch.Steel,
+                        railCenter + Vector3.up *
+                            (GuardrailConcreteHeight + GuardrailSteelHeight * .5f),
+                        frame, new Vector3(.18f, GuardrailSteelHeight, length));
+                    var railCollider = new GameObject(
+                        $"RingRoad Guardrail Collision {i:00} {(side < 0 ? "L" : "R")}");
+                    railCollider.transform.SetParent(root, false);
+                    railCollider.transform.SetPositionAndRotation(
+                        railCenter + Vector3.up * (GuardrailHeight * .5f), frame);
+                    railCollider.AddComponent<BoxCollider>().size =
+                        new Vector3(GuardrailThickness, GuardrailHeight, length);
                 }
 
                 var waypoint = new GameObject($"Waypoint {i:00}").transform;
@@ -407,11 +490,11 @@ namespace Afareet.World.Stages
                 var deckY = points[i].y;
                 foreach (var side in new[] { -1f, 1f })
                 {
-                    var column = points[i] + right * side * (RoadWidth * .32f);
+                    var column = points[i] + right * side * SupportColumnLateral;
                     batches.AddBox(Batch.Concrete,
                         new Vector3(column.x, deckY * .5f - .5f, column.z),
                         Quaternion.Euler(0f, frame.eulerAngles.y, 0f),
-                        new Vector3(1.6f, deckY, 1.6f));
+                        new Vector3(SupportColumnWidth, deckY, SupportColumnWidth));
                 }
                 // Crossbeam under the deck tying the pair together.
                 batches.AddBox(Batch.Concrete,
@@ -469,7 +552,7 @@ namespace Afareet.World.Stages
                 var frame = FrameAt(points, index);
                 var right = frame * Vector3.right;
                 var forward = frame * Vector3.forward;
-                var start = points[index] + right * side * (RoadWidth * .5f + 3.4f);
+                var start = points[index] + right * side * RampCenterLateral;
                 for (var s = 0; s < 10; s++)
                 {
                     var u = s / 9f;
@@ -503,15 +586,20 @@ namespace Afareet.World.Stages
                 var frame = FrameAt(points, index);
                 var right = frame * Vector3.right;
                 var center = points[index];
+                // Posts behind the guardrail (inner edge 12.375 > 12.05);
+                // sign panel bottom at GantrySignBottomHeight (5 m) so it
+                // clears car and chase camera.
                 foreach (var side in new[] { -1f, 1f })
                     batches.AddBox(Batch.Steel,
-                        center + right * side * (RoadWidth * .5f + 1.1f) + Vector3.up * 3.4f,
-                        frame, new Vector3(.45f, 6.8f, .45f));
-                batches.AddBox(Batch.Steel, center + Vector3.up * 6.9f, frame,
-                    new Vector3(RoadWidth + 2.6f, .5f, .5f));
-                batches.AddBox(Batch.SignPanel, center + Vector3.up * 5.6f, frame,
+                        center + right * side * GantryPostLateral + Vector3.up * 3.1f,
+                        frame, new Vector3(.45f, 9f, .45f));
+                batches.AddBox(Batch.Steel, center + Vector3.up * 7.4f, frame,
+                    new Vector3(GantryPostLateral * 2f + .45f, .5f, .5f));
+                batches.AddBox(Batch.SignPanel,
+                    center + Vector3.up * (GantrySignBottomHeight + 1.05f), frame,
                     new Vector3(11f, 2.1f, .28f));
-                batches.AddBox(Batch.NeonCyan, center + Vector3.up * 6.72f, frame,
+                batches.AddBox(Batch.NeonCyan,
+                    center + Vector3.up * (GantrySignBottomHeight + 2.17f), frame,
                     new Vector3(11f, .16f, .34f));
 
                 // Original Arabic legend. NOTE: Unity's default font has no
@@ -520,7 +608,8 @@ namespace Afareet.World.Stages
                 var label = new GameObject($"RingRoad Gantry Sign {g}");
                 label.transform.SetParent(root, false);
                 label.transform.SetPositionAndRotation(
-                    center - (frame * Vector3.forward) * .22f + Vector3.up * 5.6f,
+                    center - (frame * Vector3.forward) * .22f +
+                    Vector3.up * (GantrySignBottomHeight + 1.05f),
                     frame * Quaternion.Euler(0f, 180f, 0f));
                 var text = label.AddComponent<TextMesh>();
                 text.text = GantryLegends[g];
@@ -539,13 +628,16 @@ namespace Afareet.World.Stages
             var center = points[0];
             foreach (var side in new[] { -1f, 1f })
             {
+                // Posts behind the guardrail (inner edge 12.25 > 12.05).
                 batches.AddBox(Batch.Steel,
-                    center + right * side * (RoadWidth * .5f + 1.3f) + Vector3.up * 4.2f,
-                    frame, new Vector3(.7f, 8.4f, .7f));
+                    center + right * side * StartPostLateral + Vector3.up * 3.5f,
+                    frame, new Vector3(.7f, 9.8f, .7f));
                 batches.AddBox(side < 0 ? Batch.NeonCyan : Batch.NeonMagenta,
-                    center + right * side * (RoadWidth * .5f + 1.3f) + Vector3.up * 8.7f,
+                    center + right * side * StartPostLateral + Vector3.up * 8.7f,
                     frame, new Vector3(.9f, .5f, .9f));
             }
+            batches.AddBox(Batch.Steel, center + Vector3.up * 8.55f, frame,
+                new Vector3(StartPostLateral * 2f + .7f, .5f, .5f));
             batches.AddBox(Batch.SignPanel, center + Vector3.up * 7.9f, frame,
                 new Vector3(RoadWidth + 3.2f, 1.7f, .4f));
             batches.AddBox(Batch.NeonGold, center + Vector3.up * 6.95f, frame,
@@ -628,15 +720,50 @@ namespace Afareet.World.Stages
                 var frame = FrameAt(points, i);
                 var right = frame * Vector3.right;
                 var side = i % 8 == 0 ? 1f : -1f;
-                var basePos = points[i] + right * side * (RoadWidth * .5f + .45f);
-                batches.AddBox(Batch.Steel, basePos + Vector3.up * 4.4f, frame,
-                    new Vector3(.28f, 8.8f, .28f));
+                // Mast behind the guardrail (was on the rail centerline);
+                // arm/head overhead at 8.65 m, clear of car and camera.
+                var basePos = points[i] + right * side * StreetLightLateral;
+                batches.AddBox(Batch.Steel, basePos + Vector3.up * 3.7f, frame,
+                    new Vector3(.28f, 10.2f, .28f));
                 batches.AddBox(Batch.Steel,
-                    basePos - right * side * 1.6f + Vector3.up * 8.8f, frame,
-                    new Vector3(3.4f, .22f, .22f));
+                    basePos - right * side * 2.2f + Vector3.up * 8.8f, frame,
+                    new Vector3(4.6f, .22f, .22f));
                 batches.AddBox(Batch.WindowWarm,
-                    basePos - right * side * 3f + Vector3.up * 8.65f, frame,
+                    basePos - right * side * 4f + Vector3.up * 8.65f, frame,
                     new Vector3(1.5f, .18f, .5f));
+            }
+        }
+
+        private static void BuildChevrons(BatchSet batches, Vector3[] points)
+        {
+            // Glowing chevron boards behind the guardrail on the outside of
+            // the banked sweepers (NFS §2 readability). Visual only, no
+            // collider, board inner edge at |lateral| 12.3 > rail outer
+            // face 12.05.
+            for (var i = 0; i < WaypointCount; i += 4)
+            {
+                var bank = BankDegrees(points, i);
+                if (Mathf.Abs(bank) < 5.5f) continue;
+                var frame = FrameAt(points, i);
+                var right = frame * Vector3.right;
+                var side = bank < 0f ? 1f : -1f; // outside of the turn
+                var board = points[i] + right * side * ChevronLateral +
+                            Vector3.up * 1.7f;
+                batches.AddBox(Batch.SignPanel, board, frame,
+                    new Vector3(2.2f, .95f, .14f));
+                foreach (var post in new[] { -.8f, .8f })
+                    batches.AddBox(Batch.Steel,
+                        points[i] + right * (side * ChevronLateral + post) -
+                        Vector3.up * .05f,
+                        frame, new Vector3(.16f, 2.7f, .16f));
+                // Two diagonal stripes forming a chevron pointing into the
+                // turn (toward -side).
+                foreach (var stripe in new[] { -.45f, .45f })
+                    batches.AddBox(Batch.NeonGold,
+                        board + right * stripe -
+                        (frame * Vector3.forward) * .1f,
+                        frame * Quaternion.Euler(0f, 0f, side * 45f),
+                        new Vector3(.95f, .26f, .06f));
             }
         }
 

@@ -26,7 +26,21 @@ namespace Afareet.Race
         public float LateralDistance => Mathf.Abs(SignedLateralDistance);
         public float RoadHalfWidth { get; }
         public Vector3 ClosestPoint { get; }
+
+        /// <summary>
+        /// Surface classification only (Q1/Q2): true on the drivable asphalt
+        /// (|lat| &lt;= roadHalfWidth, hero 7 m). The 2.5 m shoulder beyond it is
+        /// traversable and non-collidable, so IsOnRoad stays false there while
+        /// the guardrail collider sits further out at the guardrail inner face
+        /// (|lat| = roadHalfWidth + 2.5 m, hero 9.5 m). Do not widen this to the
+        /// guardrail: Q2 surface logic keys off the asphalt edge.
+        /// </summary>
         public bool IsOnRoad => LateralDistance <= RoadHalfWidth;
+
+        /// <summary>True on the non-collidable shoulder between asphalt edge and guardrail face.</summary>
+        public bool IsOnShoulder =>
+            !IsOnRoad &&
+            LateralDistance <= RoadHalfWidth + TrackBoundaryPolicy.ShoulderWidthMeters;
     }
 
     /// <summary>
@@ -36,6 +50,22 @@ namespace Afareet.Race
     /// </summary>
     public static class TrackBoundaryPolicy
     {
+        /// <summary>Q1 common standard: non-collidable shoulder width each side of the drivable asphalt.</summary>
+        public const float ShoulderWidthMeters = 2.5f;
+
+        /// <summary>
+        /// Lateral offset of the visible guardrail inner face from the centreline:
+        /// drivable half width + shoulder (hero: 7 + 2.5 = 9.5 m). Boundary
+        /// colliders must put their inner face exactly here, thickness outward;
+        /// never an invisible wall at the asphalt edge.
+        /// </summary>
+        public static float GuardrailInnerFaceOffset(float roadHalfWidth)
+        {
+            if (roadHalfWidth <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(roadHalfWidth));
+            return roadHalfWidth + ShoulderWidthMeters;
+        }
+
         public static TrackBoundarySample Sample(
             IReadOnlyList<Transform> orderedWaypoints,
             Vector3 worldPosition,

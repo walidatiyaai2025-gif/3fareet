@@ -219,6 +219,7 @@ namespace Afareet.Core
                 definition.TrafficDensity * mode.TrafficScale * trafficScale;
 
             var track = BuildTrack(definition);
+            CairoTrafficPass.RoadHalfWidthMeters = track.RoadHalfWidthMeters;
             // Garage upgrades scale a clone of the stock config for the
             // player only; rivals keep stock tuning.
             upgradedConfig = GaragePaintApplier.CreateUpgradedConfig(vehicleConfig);
