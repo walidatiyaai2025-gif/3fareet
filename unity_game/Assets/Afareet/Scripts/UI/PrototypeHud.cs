@@ -1,5 +1,7 @@
 using Afareet.Race;
+using Afareet.UI.Menu;
 using Afareet.Vehicle;
+using Afareet.Vehicle.Handling;
 using AudioSettings = Afareet.Vehicle.AudioSettings;
 using UnityEngine;
 
@@ -71,7 +73,7 @@ namespace Afareet.UI
             if (!race.IsStarted)
             {
                 InvalidateMotionCalibration();
-                player.SetPlayerInput(0f, 0f, false, false, true);
+                ForwardPlayerInput(0f, 0f, false, false, true);
                 ReadStartInput();
                 return;
             }
@@ -79,7 +81,7 @@ namespace Afareet.UI
             if (race.IsPaused || race.Phase == RaceRoundPhase.Results)
             {
                 InvalidateMotionCalibration();
-                player.SetPlayerInput(0f, 0f, false, false, true);
+                ForwardPlayerInput(0f, 0f, false, false, true);
                 return;
             }
 
@@ -114,14 +116,15 @@ namespace Afareet.UI
             if (brakeReverseInput)
                 MobileDriveInputPolicy.ResolveBrakeReverse(player.SpeedKph, out throttleInput, out brakeInput);
 
-            player.SetPlayerInput(throttleInput, steerInput, driftInput, nitroInput, brakeInput);
+            ForwardPlayerInput(throttleInput, steerInput, driftInput, nitroInput, brakeInput);
         }
 
         private void ReadStartInput()
         {
             // Stage select covers the start button; its taps must not
             // launch the race underneath.
-            if (StageSelectOverlay.IsShowing)
+            if (StageSelectOverlay.IsShowing || UnitySplashOverlay.IsShowing ||
+                MainMenuOverlay.IsShowing)
                 return;
             for (var i = 0; i < Input.touchCount; i++)
             {
@@ -321,11 +324,27 @@ namespace Afareet.UI
             if (NitroRect().Contains(point)) nitroInput = true;
         }
 
+        // One input funnel: controller + handling adapter always see the
+        // same held buttons (drift button = handbrake in the AAA model).
+        // The adapter also reads the controller's raw inputs as a
+        // fallback, so desktop keys work without this forwarding.
+        private void ForwardPlayerInput(
+            float throttle, float steer, bool drift, bool nitro, bool brake)
+        {
+            player.SetPlayerInput(throttle, steer, drift, nitro, brake);
+            var handling = player.HandlingAdapter;
+            if (handling != null)
+            {
+                handling.SetHandbrakeInput(drift);
+                handling.SetNitroInput(nitro);
+            }
+        }
+
         private void RecoverPlayer()
         {
             ResetInput();
             InvalidateMotionCalibration();
-            player.SetPlayerInput(0f, 0f, false, false, false);
+            ForwardPlayerInput(0f, 0f, false, false, false);
             player.ResetToSpawn();
         }
 

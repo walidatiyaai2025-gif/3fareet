@@ -57,6 +57,19 @@ namespace Afareet.Race
             return true;
         }
 
+        /// <summary>Immediate reset on request (AiOpponentDriver brain
+        /// recovery verdict, polled by RaceDirector). Same teleport as
+        /// the low-speed guard; false when recovery is inactive or the
+        /// controller was never configured.</summary>
+        public bool RequestReset()
+        {
+            if (!Active || checkpoints == null || waypoints == null)
+                return false;
+            ResetToLastAcceptedWaypoint();
+            motionGuard?.Reset();
+            return true;
+        }
+
         private void FixedUpdate()
         {
             if (Active) Evaluate(Mathf.Abs(car.SpeedKph), Time.fixedDeltaTime);

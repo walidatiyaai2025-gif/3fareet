@@ -1,5 +1,8 @@
 using Afareet.CareerRuntime;
+using Afareet.Rendering;
+using Afareet.Vehicle.Handling;
 using Afareet.Race;
+using Afareet.UI.Menu;
 using Afareet.Vehicle;
 using AudioSettings = Afareet.Vehicle.AudioSettings;
 using UnityEngine;
@@ -43,6 +46,15 @@ namespace Afareet.UI
         private RectTransform resultsStagesButtonRect;
         private Text pauseStagesLabel;
         private Text resultsStagesLabel;
+        private Text hapticsLabel;
+        private Text hapticsButtonLabel;
+        private Text qualityLabel;
+        private Text handlingLabel;
+        private RectTransform hapticsTrack;
+        private RectTransform hapticsFill;
+        private RectTransform hapticsButtonRect;
+        private RectTransform qualityButtonRect;
+        private RectTransform handlingButtonRect;
         private const float SliderTrackWidth = 340f;
         private Rect lastSafeArea;
         private int lastScreenWidth;
@@ -106,31 +118,41 @@ namespace Afareet.UI
                 new Vector2(150f, RaceHudLayoutPolicy.PauseButtonHeight),
                 out pauseButtonLabel);
 
-            pausePanel = CreateCenteredPanel("Pause Panel", new Vector2(560f, 560f), out var pauseRoot);
-            pauseTitle = CreateText(pauseRoot, "Pause Title", new Vector2(0f, 238f), new Vector2(440f, 52f), 34, FontStyle.Bold);
-            walletLabel = CreateText(pauseRoot, "Wallet", new Vector2(0f, 196f), new Vector2(500f, 36f), 20, FontStyle.Bold);
-            masterTrack = CreateSliderRow(pauseRoot, "Master Volume", 146f, out masterLabel, out masterFill);
-            musicTrack = CreateSliderRow(pauseRoot, "Music Volume", 92f, out musicLabel, out musicFill);
-            sfxTrack = CreateSliderRow(pauseRoot, "Sfx Volume", 38f, out sfxLabel, out sfxFill);
+            pausePanel = CreateCenteredPanel("Pause Panel", new Vector2(620f, 664f), out var pauseRoot);
+            pauseTitle = CreateText(pauseRoot, "Pause Title", new Vector2(0f, 294f), new Vector2(440f, 52f), 34, FontStyle.Bold);
+            walletLabel = CreateText(pauseRoot, "Wallet", new Vector2(0f, 254f), new Vector2(500f, 36f), 20, FontStyle.Bold);
+            masterTrack = CreateSliderRow(pauseRoot, "Master Volume", 208f, out masterLabel, out masterFill);
+            musicTrack = CreateSliderRow(pauseRoot, "Music Volume", 160f, out musicLabel, out musicFill);
+            sfxTrack = CreateSliderRow(pauseRoot, "Sfx Volume", 112f, out sfxLabel, out sfxFill);
+            hapticsTrack = CreateSliderRow(pauseRoot, "Haptics Intensity", 64f, out hapticsLabel, out hapticsFill);
             muteButtonRect = CreateButtonVisual(
                 pauseRoot, "Mute Button", new Vector2(.5f, .5f),
-                new Vector2(-140f, -28f), new Vector2(260f, 56f), out muteLabel);
+                new Vector2(-202f, 2f), new Vector2(192f, 54f), out muteLabel);
             vehicleButtonRect = CreateButtonVisual(
                 pauseRoot, "Vehicle Button", new Vector2(.5f, .5f),
-                new Vector2(140f, -28f), new Vector2(260f, 56f), out vehicleLabel);
+                new Vector2(0f, 2f), new Vector2(192f, 54f), out vehicleLabel);
+            hapticsButtonRect = CreateButtonVisual(
+                pauseRoot, "Haptics Button", new Vector2(.5f, .5f),
+                new Vector2(202f, 2f), new Vector2(192f, 54f), out hapticsButtonLabel);
+            qualityButtonRect = CreateButtonVisual(
+                pauseRoot, "Quality Button", new Vector2(.5f, .5f),
+                new Vector2(-152f, -64f), new Vector2(292f, 54f), out qualityLabel);
+            handlingButtonRect = CreateButtonVisual(
+                pauseRoot, "Handling Button", new Vector2(.5f, .5f),
+                new Vector2(152f, -64f), new Vector2(292f, 54f), out handlingLabel);
             resumeButtonRect = CreateButtonVisual(
                 pauseRoot,
                 "Resume Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -104f),
-                new Vector2(300f, 64f),
+                new Vector2(0f, -140f),
+                new Vector2(300f, 62f),
                 out resumeLabel);
             pauseStagesButtonRect = CreateButtonVisual(
                 pauseRoot,
                 "Pause Stages Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -186f),
-                new Vector2(300f, 64f),
+                new Vector2(0f, -218f),
+                new Vector2(300f, 62f),
                 out pauseStagesLabel);
 
             resultsPanel = CreateCenteredPanel("Results Panel", new Vector2(700f, 440f), out var resultsRoot);
@@ -278,8 +300,10 @@ namespace Afareet.UI
 
         private void HandlePointerInput()
         {
-            // Stage select sits above this overlay; its taps are not ours.
-            if (StageSelectOverlay.IsShowing)
+            // Stage select / splash sit above this overlay; their taps
+            // are not ours.
+            if (StageSelectOverlay.IsShowing || UnitySplashOverlay.IsShowing ||
+                MainMenuOverlay.IsShowing)
                 return;
             for (var i = 0; i < Input.touchCount; i++)
             {
@@ -320,6 +344,28 @@ namespace Afareet.UI
                 // Garage equip: applies to the next race spawn; the car
                 // already on track keeps its livery until then.
                 PlayerProfileStore.EquipNextOwnedVehicle();
+                AudioSettings.RequestUiClick();
+                return;
+            }
+
+            if (race.IsPaused && Contains(hapticsButtonRect, screenPoint))
+            {
+                HapticsSettings.SetEnabled(!HapticsSettings.Enabled);
+                AudioSettings.RequestUiClick();
+                if (HapticsSettings.Enabled) Haptics.UiTap();
+                return;
+            }
+
+            if (race.IsPaused && Contains(qualityButtonRect, screenPoint))
+            {
+                CycleQuality();
+                AudioSettings.RequestUiClick();
+                return;
+            }
+
+            if (race.IsPaused && Contains(handlingButtonRect, screenPoint))
+            {
+                ToggleHandlingAuthority();
                 AudioSettings.RequestUiClick();
                 return;
             }
@@ -377,6 +423,17 @@ namespace Afareet.UI
                     AudioSettings.SetSfxVolume(sfx);
                 return true;
             }
+            if (TrySliderValue(hapticsTrack, screenPoint, out var haptics))
+            {
+                if (Mathf.Abs(haptics - HapticsSettings.Intensity) > .001f)
+                {
+                    HapticsSettings.SetIntensity(haptics);
+                    // Dragging intensity up from off means "I want it".
+                    if (haptics > 0.01f && !HapticsSettings.Enabled)
+                        HapticsSettings.SetEnabled(true);
+                }
+                return true;
+            }
             return false;
         }
 
@@ -417,6 +474,7 @@ namespace Afareet.UI
                 masterLabel.text = RuntimeLocalization.Text("master");
                 musicLabel.text = RuntimeLocalization.Text("music");
                 sfxLabel.text = RuntimeLocalization.Text("sfx");
+                hapticsLabel.text = RuntimeLocalization.Text("haptics");
             }
 
             if (mode == RaceOverlayMode.Pause)
@@ -427,10 +485,18 @@ namespace Afareet.UI
                     SliderTrackWidth * AudioSettings.MusicVolumeSetting, 28f);
                 sfxFill.sizeDelta = new Vector2(
                     SliderTrackWidth * AudioSettings.SfxVolumeSetting, 28f);
+                hapticsFill.sizeDelta = new Vector2(
+                    SliderTrackWidth * HapticsSettings.Intensity, 28f);
                 muteLabel.text =
-                    $"{RuntimeLocalization.Text("mute")}  {(AudioSettings.Muted ? "ON" : "OFF")}";
+                    $"{RuntimeLocalization.Text("mute")}  {OnOff(AudioSettings.Muted)}";
                 vehicleLabel.text =
                     $"{RuntimeLocalization.Text("vehicle")}  {PlayerProfileStore.EquippedVehicleId}";
+                hapticsButtonLabel.text =
+                    $"{RuntimeLocalization.Text("haptics")}  {OnOff(HapticsSettings.Enabled)}";
+                qualityLabel.text =
+                    $"{RuntimeLocalization.Text("quality")}  {QualityText()}";
+                handlingLabel.text =
+                    $"{RuntimeLocalization.Text("handling")}  {OnOff(HandlingActivation.AuthorityEnabled)}";
                 walletLabel.text = WalletText();
             }
 
@@ -447,6 +513,49 @@ namespace Afareet.UI
                 $"{RuntimeLocalization.Text("stars_earned")}  {starsEarned}/3" +
                 (starsEarned == 0 ? $"\n{RuntimeLocalization.Text("top3_hint")}" : string.Empty);
             resultsWalletLabel.text = $"{RuntimeLocalization.Text("total")}  {WalletText()}";
+        }
+
+        private static string OnOff(bool value) =>
+            RuntimeLocalization.Text(value ? "on" : "off");
+
+        private static string QualityText()
+        {
+            var arabic = RuntimeLocalization.IsRtl;
+            return QualitySettingsService.IsAuto
+                ? QualityLabels.AutoName(arabic) + " (" +
+                  QualityLabels.TierName(
+                      MobileRenderQualityController.CurrentTier, arabic) + ")"
+                : QualityLabels.TierName(
+                      QualitySettingsService.ManualTier.Value, arabic);
+        }
+
+        // Auto -> Low -> Mid -> High -> Ultra -> Auto. Applies live via
+        // QualitySettingsService (tier contract, DRS, fps target).
+        private static void CycleQuality()
+        {
+            if (QualitySettingsService.IsAuto)
+                QualitySettingsService.SetManualTier(MobileRenderTier.Low);
+            else if (QualitySettingsService.ManualTier.Value < MobileRenderTier.Ultra)
+                QualitySettingsService.SetManualTier(
+                    QualitySettingsService.ManualTier.Value + 1);
+            else
+                QualitySettingsService.SetAuto();
+        }
+
+        // Handling kill-switch: persists for next spawn AND applies to
+        // the live player car. Switching off seeds the legacy nitro
+        // tank from the adapter so the HUD does not jump.
+        private static void ToggleHandlingAuthority()
+        {
+            var enabled = !HandlingActivation.AuthorityEnabled;
+            HandlingActivation.SetAuthorityEnabled(enabled);
+            var adapter = FindFirstObjectByType<ArcadeHandlingAdapter>();
+            if (adapter == null)
+                return;
+            adapter.PhysicsAuthority = enabled;
+            if (!enabled)
+                adapter.GetComponent<ArcadeCarController>()
+                    ?.SyncLegacySpiritFromAdapter();
         }
 
         private static string WalletText() =>

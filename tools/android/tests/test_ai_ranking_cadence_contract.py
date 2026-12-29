@@ -22,10 +22,11 @@ class AiRankingCadenceContractTests(unittest.TestCase):
         end = source.index("private void PrepareRacer", start)
         fixed_update = source[start:end]
 
-        self.assertIn("if (ai == null || !ai.isActiveAndEnabled) continue;", fixed_update)
+        self.assertIn("if (driver == null && (ai == null || !ai.isActiveAndEnabled)) continue;", fixed_update)
         self.assertIn("aiDecisionRankedSnapshot ??= BuildRankedRace();", fixed_update)
         self.assertEqual(fixed_update.count("BuildRankedRace()"), 1)
-        self.assertIn("var execution = ai.EvaluateBoundPowerUpDecision();", fixed_update)
+        self.assertIn("driver.EvaluateBoundPowerUpDecision()", fixed_update)
+        self.assertIn("ai.EvaluateBoundPowerUpDecision();", fixed_update)
         self.assertIn("try", fixed_update)
         self.assertIn("finally", fixed_update)
         self.assertGreaterEqual(fixed_update.count("aiDecisionRankedSnapshot = null;"), 2)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Afareet.CareerRuntime;
+using Afareet.UI.Menu;
 using Afareet.Progression;
 using AudioSettings = Afareet.Vehicle.AudioSettings;
 using UnityEngine;
@@ -48,6 +49,7 @@ namespace Afareet.UI
         private Text statusLabel;
         private Text loadingNameLabel;
         private Text loadingLabel;
+        private Text loadingTipLabel;
         private RectTransform languageButtonRect;
         private Text languageLabel;
         private RectTransform backButtonRect;
@@ -103,6 +105,8 @@ namespace Afareet.UI
             overlay.loadingPanel.SetActive(true);
             overlay.loadingNameLabel.text =
                 definition.DisplayName(RuntimeLocalization.IsRtl);
+            if (overlay.loadingTipLabel != null)
+                overlay.loadingTipLabel.text = LoadingTips.TipForNow();
         }
 
         public static void HideLoading()
@@ -135,6 +139,8 @@ namespace Afareet.UI
                                     new string('.', dots);
             }
             if (selectPanel == null || !selectPanel.activeSelf)
+                return;
+            if (UnitySplashOverlay.IsShowing)
                 return;
             HandlePointerInput();
         }
@@ -195,6 +201,9 @@ namespace Afareet.UI
             loadingLabel = CreateText(loadingRoot, "Loading Label",
                 new Vector2(0f, -36f), new Vector2(600f, 48f), 26, FontStyle.Bold);
             loadingLabel.color = new Color(.45f, .85f, 1f);
+            loadingTipLabel = CreateText(loadingRoot, "Loading Tip",
+                new Vector2(0f, -120f), new Vector2(1000f, 56f), 21, FontStyle.Bold);
+            loadingTipLabel.color = new Color(1f, .78f, .25f);
 
             selectPanel.SetActive(false);
             loadingPanel.SetActive(false);

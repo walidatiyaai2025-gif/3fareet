@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Afareet.Vehicle.Handling;
 using Afareet.World;
 
 namespace Afareet.Vehicle
@@ -45,6 +46,23 @@ namespace Afareet.Vehicle
             var car = Create("PLAYER HERO — AFAREET", position, rotation, paint, accent,
                 ProceduralCarMeshBuilder.CarStyle.HeroCoupe, parent, config, true);
             car.AcceptsPlayerInput = true;
+
+            // AAA handling activation: player drives on the arcade-sim
+            // model by default. Authority follows the kill-switch pref
+            // (pause HANDLING toggle); with it off the adapter observes
+            // and the legacy controller forces drive, exactly as before.
+            // Rivals intentionally keep the legacy controller (their AI
+            // pace/nitro logic is tuned against it).
+            var handling = car.gameObject.AddComponent<ArcadeHandlingAdapter>();
+            handling.Configure(
+                HandlingActivation.ProfileForEquippedVehicle(equippedVehicleId));
+            handling.PhysicsAuthority = HandlingActivation.AuthorityEnabled;
+            Debug.Log(
+                "AFAREET_HANDLING_ACTIVE car=player class=" +
+                handling.Profile.Class +
+                " authority=" + handling.PhysicsAuthority +
+                " topSpeed=" + handling.Profile.MaxSpeedMetersPerSecond.ToString("F1") +
+                " verified=false");
             return car;
         }
 
@@ -145,27 +163,14 @@ namespace Afareet.Vehicle
             return controller;
         }
 
-        /// <summary>Shared cached materials per submesh (paint / dark /
-        /// glass / accent / headlight / taillight / interior / bright
-        /// trim); paint is deep and glossy with a whisper of emission so
-        /// it holds its colour at night without glowing like the old flat
-        /// accent slab. Requested from the materials owner (worker1):
-        /// a vertex-colour-aware clearcoat paint, transparent tinted
-        /// glass, and anisotropic bright trim under these same slots.</summary>
-        private static Material[] BodyMaterials(Color paint, Color accent, bool isHero)
-        {
-            return new[]
-            {
-                RuntimeMaterials.Lit(paint, .55f, .88f, isHero ? .22f : .14f),
-                RuntimeMaterials.Lit(new Color(.012f, .012f, .02f), .35f, .55f),
-                RuntimeMaterials.Lit(new Color(.02f, .08f, .14f), .85f, .95f, .35f),
-                RuntimeMaterials.Lit(accent, .25f, .9f, 1.9f),
-                RuntimeMaterials.Lit(new Color(.85f, .95f, 1f), .1f, .9f, 3.4f),
-                RuntimeMaterials.Lit(new Color(1f, .04f, .07f), .1f, .9f, 2.8f),
-                RuntimeMaterials.Lit(new Color(.045f, .04f, .055f), .05f, .32f),
-                RuntimeMaterials.Lit(new Color(.62f, .66f, .72f), .92f, .9f),
-            };
-        }
+        /// <summary>Shared cached materials per submesh from the AAA
+        /// material library (clearcoat vertex-colour paint, transparent
+        /// tinted glass, matte interior, bright trim). Sized by the
+        /// builder's submesh count, so the 6-slot body and the AAA
+        /// 8-slot body (interior + bright trim) both work unchanged.</summary>
+        private static Material[] BodyMaterials(Color paint, Color accent, bool isHero) =>
+            MaterialLibrary.CarBodySet(paint, accent, isHero,
+                ProceduralCarMeshBuilder.BodySubmeshCount);
 
         private static void CreateWheel(
             Transform root, int side, int axle, Color accent, bool isHero,
@@ -180,14 +185,8 @@ namespace Afareet.Vehicle
             var spin = new GameObject("WheelSpin");
             spin.transform.SetParent(pivot.transform, false);
 
-            var wheelMaterials = new[]
-            {
-                RuntimeMaterials.Lit(new Color(.008f, .008f, .012f), .05f, .35f),
-                RuntimeMaterials.Lit(isHero ? new Color(.55f, .34f, .08f) : new Color(.32f, .34f, .38f),
-                    .85f, .8f),
-                RuntimeMaterials.Lit(accent, .25f, .9f, 1.9f),
-                RuntimeMaterials.Lit(new Color(.38f, .40f, .44f), .9f, .62f),
-            };
+            var wheelMaterials = MaterialLibrary.CarWheelSet(accent, isHero,
+                ProceduralCarMeshBuilder.WheelSubmeshCount);
             for (var lod = 0; lod < 3; lod++)
             {
                 var wheel = new GameObject(lod == 0 ? "Wheel" : $"Wheel_LOD{lod}");

@@ -39,7 +39,7 @@ class PostP1LiveAiPowerUpBridgeContractTests(unittest.TestCase):
             "EnsurePowerUpRuntime();",
             "PowerUpRuntimeDefaults.CreatePrototypeRuleset()",
             "new PowerUpRacerRegistration(racers[i].RacerId)",
-            "ai.BindPowerUpRuntime(this, racers[i].RacerId);",
+            "driver.BindPowerUpRuntime(this, racers[i].RacerId);",
             "private void FixedUpdate()",
             "powerUpRuntime.TickAll(raceTimeSeconds);",
             "nextPowerUpDecisionRaceTime = raceTimeSeconds + AiPowerUpDecisionCadenceSeconds;",

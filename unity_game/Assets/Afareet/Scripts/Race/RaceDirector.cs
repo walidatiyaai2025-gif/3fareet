@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Race.AI;
 using Afareet.Vehicle;
 using Afareet.World;
 using UnityEngine;
@@ -24,6 +25,7 @@ namespace Afareet.Race
         private readonly List<ArcadeCarController> registeredRivals = new();
         private readonly List<RacerRuntime> racers = new();
         private ArcadeCarController player;
+        private int totalLaps = 1;
         private TrackRuntime track;
         private RaceRoundController round;
         private PowerUpRaceRuntime powerUpRuntime;
@@ -80,13 +82,18 @@ namespace Afareet.Race
 
         private RacerRuntime PlayerRuntime => racers.Count > 0 ? racers[0] : null;
 
-        public void Configure(ArcadeCarController playerCar, TrackRuntime runtimeTrack)
+        public int TotalLaps => totalLaps;
+
+        /// <param name="laps">Laps to finish (Circuit/Elimination pass 3;
+        /// default 1 keeps the original race).</param>
+        public void Configure(ArcadeCarController playerCar, TrackRuntime runtimeTrack, int laps = 1)
         {
             if (playerCar == null) throw new ArgumentNullException(nameof(playerCar));
             if (runtimeTrack == null) throw new ArgumentNullException(nameof(runtimeTrack));
             if (runtimeTrack.Waypoints.Count < 2) throw new ArgumentException("Track requires at least two ordered waypoints.", nameof(runtimeTrack));
 
             UnsubscribeRound();
+            totalLaps = Math.Max(1, laps);
             player = playerCar;
             track = runtimeTrack;
             racers.Clear();
@@ -102,7 +109,7 @@ namespace Afareet.Race
 
             round = player.GetComponent<RaceRoundController>();
             if (round == null) round = player.gameObject.AddComponent<RaceRoundController>();
-            round.Configure(track.Waypoints.Count, 3f);
+            round.Configure(track.Waypoints.Count, 3f, totalLaps);
             round.RaceStarted += OnRoundRaceStarted;
             round.ResultsReady += OnRoundResultsReady;
             round.RoundReset += OnRoundReset;
@@ -162,7 +169,7 @@ namespace Afareet.Race
             SetPausedInternal(false);
             round.RestartRound();
             for (var i = 1; i < racers.Count; i++)
-                racers[i].Lap.Configure(track.Waypoints.Count);
+                racers[i].Lap.Configure(track.Waypoints.Count, totalLaps);
 
             racersReleased = false;
             FreezeRacers();
@@ -170,6 +177,17 @@ namespace Afareet.Race
             StartRace();
             return true;
         }
+
+        /// <summary>Ends the race immediately (Elimination mode endings).
+        /// Results flow, reward snapshot and freezing run as for a normal
+        /// finish. False unless currently racing.</summary>
+        public bool ForceFinish() =>
+            round != null && round.ForceFinish(RaceTime);
+
+        /// <summary>Current position (1 = leading) of a registered rival,
+        /// or -1 when unknown. Used by Elimination mode.</summary>
+        public int PositionOf(ArcadeCarController car) =>
+            car == null || FindRuntime(car) == null ? -1 : CalculatePosition(car);
 
         public RaceRewardSettlement SettlePlayerFinishReward(int baseRewardUnits)
         {
@@ -266,13 +284,21 @@ namespace Afareet.Race
                 {
                     for (var i = 1; i < racers.Count; i++)
                     {
-                        var ai = racers[i].Car.GetComponent<AiRacer>();
-                        if (ai == null || !ai.isActiveAndEnabled) continue;
+                        // Brain driver first; AiRacer only as legacy/test
+                        // fallback (never both on one production car).
+                        var driver = racers[i].Car.GetComponent<AiOpponentDriver>();
+                        var ai = driver == null
+                            ? racers[i].Car.GetComponent<AiRacer>()
+                            : null;
+                        if (driver != null && !driver.isActiveAndEnabled) continue;
+                        if (driver == null && (ai == null || !ai.isActiveAndEnabled)) continue;
 
                         // Delay the allocation until the first eligible AI. Cadences without
                         // an active Rival therefore do not build a ranking at all.
                         aiDecisionRankedSnapshot ??= BuildRankedRace();
-                        var execution = ai.EvaluateBoundPowerUpDecision();
+                        var execution = driver != null
+                            ? driver.EvaluateBoundPowerUpDecision()
+                            : ai.EvaluateBoundPowerUpDecision();
                         if (execution?.UseResult != null && execution.UseResult.Status == PowerUpRuntimeUseStatus.Used)
                             driveProjectionDirty = true;
                     }
@@ -290,10 +316,9 @@ namespace Afareet.Race
 
 
         // Rubber-banding input: each rival's race-progress gap to the player
-        // in metres. Progress = accepted checkpoints + in-segment fraction,
-        // scaled by the average segment length (exact per-segment lengths are
-        // unnecessary for a pace nudge). Fed at 4 Hz; AiRacer smooths via the
-        // policy's smoothstep.
+        // in metres, plus nearest-chaser behind-gap for blocking and the
+        // brain reset poll. Progress = accepted checkpoints + in-segment
+        // fraction, scaled by the average segment length. Fed at 4 Hz.
         private void FeedRivalPaceGaps()
         {
             if (Phase != RaceRoundPhase.Racing || IsPaused || racers.Count < 2 || track == null)
@@ -306,11 +331,50 @@ namespace Afareet.Race
 
             var averageSegmentMeters = AverageSegmentMeters();
             var playerProgress = ProgressMeters(PlayerRuntime, averageSegmentMeters);
+            var progress = new float[racers.Count];
+            for (var i = 0; i < racers.Count; i++)
+                progress[i] = ProgressMeters(racers[i], averageSegmentMeters);
             for (var i = 1; i < racers.Count; i++)
             {
-                var ai = racers[i].Car.GetComponent<AiRacer>();
-                if (ai == null) continue;
-                ai.SetPaceGapMeters(ProgressMeters(racers[i], averageSegmentMeters) - playerProgress);
+                // Single rubber-band source: the brain's AiRubberBandPolicy
+                // for driver cars; AiRacer/RivalPacePolicy only for the
+                // legacy fallback. Never feed both.
+                var driver = racers[i].Car.GetComponent<AiOpponentDriver>();
+                if (driver == null)
+                {
+                    var ai = racers[i].Car.GetComponent<AiRacer>();
+                    if (ai != null)
+                        ai.SetPaceGapMeters(progress[i] - playerProgress);
+                    continue;
+                }
+                driver.SetPaceGapMeters(progress[i] - playerProgress);
+
+                // Nearest chaser behind by race progress (player included)
+                // for the brain's one-move blocking.
+                var behindGap = float.PositiveInfinity;
+                var behindLateral = 0f;
+                for (var j = 0; j < racers.Count; j++)
+                {
+                    if (j == i) continue;
+                    var gap = progress[i] - progress[j];
+                    if (gap <= 0f || gap >= behindGap) continue;
+                    behindGap = gap;
+                    var expected = racers[i].Checkpoints.ExpectedCheckpointIndex;
+                    if (expected >= 0 && expected < track.Waypoints.Count)
+                    {
+                        var waypoint = track.Waypoints[expected];
+                        behindLateral = Vector3.Dot(
+                            racers[j].Car.transform.position - waypoint.position,
+                            waypoint.right);
+                    }
+                }
+                driver.SetBehindGapMeters(behindGap, behindLateral);
+
+                // Brain recovery verdict -> existing reset teleport
+                // (driver latch/cooldown prevents reset spam).
+                if (driver.ConsumeResetRecommendation())
+                    racers[i].Car.GetComponent<RivalResetController>()
+                        ?.RequestReset();
             }
         }
 
@@ -348,7 +412,7 @@ namespace Afareet.Race
 
             var lap = car.GetComponent<OneLapRaceTracker>();
             if (lap == null) lap = car.gameObject.AddComponent<OneLapRaceTracker>();
-            lap.Configure(track.Waypoints.Count);
+            lap.Configure(track.Waypoints.Count, totalLaps);
 
             TrackBoundaryRuntimeBuilder.EnsureMonitor(car.gameObject, track, P1RoadHalfWidth);
 
@@ -392,9 +456,12 @@ namespace Afareet.Race
 
             for (var i = 1; i < racers.Count; i++)
             {
-                var ai = racers[i].Car.GetComponent<AiRacer>();
-                if (ai != null)
-                    ai.BindPowerUpRuntime(this, racers[i].RacerId);
+                var driver = racers[i].Car.GetComponent<AiOpponentDriver>();
+                if (driver != null)
+                    driver.BindPowerUpRuntime(this, racers[i].RacerId);
+                else
+                    racers[i].Car.GetComponent<AiRacer>()
+                        ?.BindPowerUpRuntime(this, racers[i].RacerId);
             }
         }
 
@@ -489,8 +556,17 @@ namespace Afareet.Race
                 }
                 else
                 {
-                    var ai = car.GetComponent<AiRacer>();
-                    if (ai != null) ai.enabled = true;
+                    var driver = car.GetComponent<AiOpponentDriver>();
+                    if (driver != null)
+                    {
+                        driver.enabled = true;
+                        driver.NotifyGreenLight();
+                    }
+                    else
+                    {
+                        var ai = car.GetComponent<AiRacer>();
+                        if (ai != null) ai.enabled = true;
+                    }
                 }
             }
 
@@ -515,6 +591,12 @@ namespace Afareet.Race
                 body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
                 body.isKinematic = true;
+            }
+            var driver = car.GetComponent<AiOpponentDriver>();
+            if (driver != null)
+            {
+                driver.enabled = false;
+                driver.ArmForGreenLight();
             }
             var ai = car.GetComponent<AiRacer>();
             if (ai != null) ai.enabled = false;

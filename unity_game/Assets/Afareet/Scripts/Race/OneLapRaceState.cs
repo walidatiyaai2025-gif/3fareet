@@ -14,6 +14,9 @@ namespace Afareet.Race
     public sealed class OneLapRaceState
     {
         public int CheckpointCount { get; }
+        /// <summary>Laps required to finish (1 = original one-lap race;
+        /// Circuit/Elimination modes pass 3).</summary>
+        public int TotalLaps { get; }
         public OneLapRacePhase Phase { get; private set; } = OneLapRacePhase.Ready;
         public int AcceptedCheckpointsThisLap { get; private set; }
         public int ExpectedCheckpointIndex { get; private set; } = 1;
@@ -23,11 +26,14 @@ namespace Afareet.Race
         public bool IsStarted => Phase != OneLapRacePhase.Ready;
         public bool IsFinished => Phase == OneLapRacePhase.Finished;
 
-        public OneLapRaceState(int checkpointCount)
+        public OneLapRaceState(int checkpointCount, int totalLaps = 1)
         {
             if (checkpointCount < 2)
                 throw new ArgumentOutOfRangeException(nameof(checkpointCount));
+            if (totalLaps < 1)
+                throw new ArgumentOutOfRangeException(nameof(totalLaps));
             CheckpointCount = checkpointCount;
+            TotalLaps = totalLaps;
         }
 
         public void StartRace()
@@ -73,7 +79,14 @@ namespace Afareet.Race
             if (checkpointIndex != 0 || AcceptedCheckpointsThisLap != CheckpointCount)
                 return false;
 
-            CompletedLaps = 1;
+            CompletedLaps++;
+            if (CompletedLaps < TotalLaps)
+            {
+                // Lap done, race continues: next lap starts counting
+                // checkpoints again from the start/finish gate.
+                AcceptedCheckpointsThisLap = 0;
+                return false;
+            }
             FinishTime = ElapsedTime;
             Phase = OneLapRacePhase.Finished;
             return true;
@@ -92,13 +105,18 @@ namespace Afareet.Race
         public bool IsFinished => state?.IsFinished ?? false;
         public OneLapRacePhase Phase => state?.Phase ?? OneLapRacePhase.Ready;
         public int CompletedLaps => state?.CompletedLaps ?? 0;
+        public int TotalLaps => state?.TotalLaps ?? 1;
+        /// <summary>1-based lap the racer is currently on.</summary>
+        public int CurrentLap => Math.Min(TotalLaps, CompletedLaps + 1);
         public float ElapsedTime => state?.ElapsedTime ?? 0f;
         public float FinishTime => state?.FinishTime ?? -1f;
 
         public event Action RaceStarted;
         public event Action<float> RaceFinished;
+        /// <summary>Fired when a non-final lap is completed (lap number done).</summary>
+        public event Action<int> LapCompleted;
 
-        public void Configure(int checkpointCount)
+        public void Configure(int checkpointCount, int totalLaps = 1)
         {
             if (checkpointCount < 2)
                 throw new ArgumentOutOfRangeException(nameof(checkpointCount));
@@ -110,7 +128,7 @@ namespace Afareet.Race
             checkpointTracker.Configure(checkpointCount, firstExpectedCheckpointIndex: 1);
             checkpointTracker.CheckpointAccepted += OnCheckpointAccepted;
             car = GetComponent<ArcadeCarController>();
-            state = new OneLapRaceState(checkpointCount);
+            state = new OneLapRaceState(checkpointCount, totalLaps);
         }
 
         public void StartRace()
@@ -142,8 +160,11 @@ namespace Afareet.Race
         private void OnCheckpointAccepted(int checkpointIndex)
         {
             if (state == null) return;
+            var lapsBefore = state.CompletedLaps;
             if (state.NotifyAcceptedCheckpoint(checkpointIndex))
                 RaceFinished?.Invoke(state.FinishTime);
+            else if (state.CompletedLaps > lapsBefore)
+                LapCompleted?.Invoke(state.CompletedLaps);
         }
 
         private void OnDestroy()

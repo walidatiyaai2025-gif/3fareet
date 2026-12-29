@@ -29,8 +29,8 @@ namespace Afareet.World
             CreateGround(root);
 
             var route = ResolveRoute();
-            var asphalt = Material(new Color(.17f, .18f, .24f), .18f, .58f);
-            var curbStone = Material(new Color(.38f, .30f, .30f), .12f, .46f);
+            var asphalt = MaterialLibrary.Asphalt();
+            var curbStone = MaterialLibrary.Concrete(new Color(.38f, .30f, .30f));
             var cyan = Emissive(new Color(0f, .72f, 1f), 4.2f);
             var purple = Emissive(new Color(.5f, .03f, .95f), 4.8f);
             var gold = Emissive(new Color(1f, .48f, .06f), 3.5f);
@@ -134,7 +134,7 @@ namespace Afareet.World
 
         private static void CreateGround(Transform root)
         {
-            var ground = Cube(root, "Desert Ground", Vector3.down * .35f, new Vector3(260f, .5f, 210f), Material(new Color(.22f, .16f, .19f), 0f, .14f), Quaternion.identity);
+            var ground = Cube(root, "Desert Ground", Vector3.down * .35f, new Vector3(260f, .5f, 210f), MaterialLibrary.Sandstone(new Color(.30f, .22f, .24f)), Quaternion.identity);
             ground.GetComponent<Collider>().isTrigger = false;
         }
 
@@ -271,7 +271,7 @@ namespace Afareet.World
             float height,
             Quaternion rotation)
         {
-            var building = Cube(root, "DEV Cairo Building Blockout", position + Vector3.up * height * .5f, new Vector3(width, height, width), Material(new Color(.42f, .34f, .36f), .18f, .38f), rotation);
+            var building = Cube(root, "DEV Cairo Building Blockout", position + Vector3.up * height * .5f, new Vector3(width, height, width), MaterialLibrary.Facade(new Color(.42f, .34f, .36f), seed % 4), rotation);
             var collider = building.GetComponent<Collider>();
             if (collider != null) UnityEngine.Object.Destroy(collider);
 

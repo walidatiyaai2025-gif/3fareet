@@ -18,7 +18,7 @@ class Urac012RestartContractTests(unittest.TestCase):
         required = [
             "Phase != RaceRoundPhase.Results",
             "round.RestartRound();",
-            "racers[i].Lap.Configure(track.Waypoints.Count);",
+            "racers[i].Lap.Configure(track.Waypoints.Count, totalLaps);",
             "racersReleased = false;",
             "FreezeRacers();",
             "ResetRacersToGrid();",
@@ -27,8 +27,8 @@ class Urac012RestartContractTests(unittest.TestCase):
         for token in required:
             self.assertIn(token, block)
 
-        self.assertLess(block.index("round.RestartRound();"), block.index("racers[i].Lap.Configure(track.Waypoints.Count);"))
-        self.assertLess(block.index("racers[i].Lap.Configure(track.Waypoints.Count);"), block.index("ResetRacersToGrid();"))
+        self.assertLess(block.index("round.RestartRound();"), block.index("racers[i].Lap.Configure(track.Waypoints.Count, totalLaps);"))
+        self.assertLess(block.index("racers[i].Lap.Configure(track.Waypoints.Count, totalLaps);"), block.index("ResetRacersToGrid();"))
         self.assertLess(block.index("ResetRacersToGrid();"), block.index("StartRace();"))
 
     def test_round_restart_reconfigures_player_lap_before_reset_event(self):
@@ -38,9 +38,9 @@ class Urac012RestartContractTests(unittest.TestCase):
         block = text[start:end]
 
         self.assertIn("flow.Restart();", block)
-        self.assertIn("lapTracker.Configure(checkpointCount);", block)
+        self.assertIn("lapTracker.Configure(checkpointCount, totalLaps);", block)
         self.assertIn("RoundReset?.Invoke();", block)
-        self.assertLess(block.index("lapTracker.Configure(checkpointCount);"), block.index("RoundReset?.Invoke();"))
+        self.assertLess(block.index("lapTracker.Configure(checkpointCount, totalLaps);"), block.index("RoundReset?.Invoke();"))
 
     def test_playmode_regression_finishes_partial_rival_then_restarts_fresh_round(self):
         text = PLAYMODE.read_text(encoding="utf-8")

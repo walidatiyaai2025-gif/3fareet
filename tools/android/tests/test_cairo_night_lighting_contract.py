@@ -30,7 +30,10 @@ class CairoNightLightingContractTests(unittest.TestCase):
             # The old flat diffuse floor must not return.
             self.assertNotIn('* .72 + .28', text, path)
             # Emission belongs to the base pass only (never added twice).
-            self.assertEqual(1, text.count('+ _EmissionColor.rgb'), path)
+            # Base-pass-only emission: legacy direct add, or the AAA
+            # emission-map variable defined once in ForwardBase.
+            self.assertEqual(1, text.count('+ _EmissionColor.rgb') +
+                             text.count('float3 emission = _EmissionColor.rgb'), path)
 
     def test_hierarchy_is_bright_medium_dark_ordered(self):
         text = self._read(POLICY)

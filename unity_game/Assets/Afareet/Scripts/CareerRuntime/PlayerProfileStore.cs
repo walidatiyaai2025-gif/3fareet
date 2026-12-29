@@ -209,6 +209,26 @@ namespace Afareet.CareerRuntime
                 profile.Spirit);
         }
 
+
+        /// <summary>
+        /// Idempotent bonus grant for the modes/career layer (mode bonus,
+        /// championship cup payout, daily event). Same claim ledger as
+        /// race settlement, so re-recording a result cannot farm currency.
+        /// Returns false when the claim was already granted.
+        /// </summary>
+        public static bool TryGrantBonus(string claimId, int coins, int spirit)
+        {
+            EnsureLoaded();
+            if (coins < 0 || spirit < 0 || (coins == 0 && spirit == 0))
+                return false;
+            var result = ProfileService.GrantRaceReward(profile, claimId, coins, spirit);
+            if (result.Status != RewardClaimStatus.Granted)
+                return false;
+            profile = result.Profile;
+            Save();
+            return true;
+        }
+
         /// <summary>
         /// Spends wallet coins (stage-unlock purchases) and persists.
         /// Returns false without touching the wallet when unaffordable.

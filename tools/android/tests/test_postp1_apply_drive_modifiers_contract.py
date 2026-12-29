@@ -86,7 +86,7 @@ class PostP1ApplyDriveModifiersContractTests(unittest.TestCase):
             self.assertIn(required, source)
 
         tick_index = source.index("var tickResults = powerUpRuntime.TickAll(raceTimeSeconds);")
-        decision_index = source.index("var execution = ai.EvaluateBoundPowerUpDecision();")
+        decision_index = source.index("driver.EvaluateBoundPowerUpDecision()")
         apply_index = source.index("ApplyPowerUpDriveModifiers(raceTimeSeconds);")
         self.assertLess(tick_index, decision_index)
         self.assertLess(decision_index, apply_index)

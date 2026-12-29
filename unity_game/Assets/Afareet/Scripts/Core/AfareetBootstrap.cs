@@ -1,10 +1,15 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using Afareet.CareerRuntime;
+using Afareet.CareerRuntime.Modes;
 using Afareet.Progression;
+using Afareet.Rendering;
 using Afareet.Race;
+using Afareet.Race.AI;
 using Afareet.Traffic;
 using Afareet.UI;
+using Afareet.UI.Menu;
 using Afareet.Vehicle;
 using Afareet.World;
 using UnityEngine;
@@ -32,6 +37,10 @@ namespace Afareet.Core
         private string lastCountdownText = string.Empty;
         private bool resultsSettled;
         private bool loadingStage;
+        private ModeRaceController modeController;
+        private PhotoModeOverlay photoMode;
+        private ArcadeCarConfig upgradedConfig;
+        private string builtRaceSignature = string.Empty;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void CreatePrototype()
@@ -53,6 +62,10 @@ namespace Afareet.Core
 
         private void Build()
         {
+            // Activation order: first-run defaults, then quality
+            // auto-detect applied before any screen/stage reads the tier.
+            FirstRunDefaults.ApplyIfNeeded();
+            MobileRenderQualityController.EnsureBootedAndApplied();
             vehicleConfig = LoadConfig<ArcadeCarConfig>("Config/ArcadeCarConfig");
             cameraConfig = LoadConfig<ChaseCameraConfig>("Config/ChaseCameraConfig");
             SetupLighting();
@@ -60,6 +73,7 @@ namespace Afareet.Core
             // per-stage progress before the select screen reads them.
             PlayerProfileStore.EnsureLoaded();
             StageCareerStore.EnsureLoaded();
+            CareerModesStore.EnsureLoaded();
             Debug.Log(
                 $"AFAREET_PROFILE_ACTIVE equipped={PlayerProfileStore.EquippedVehicleId} " +
                 $"coins={PlayerProfileStore.Profile.Coins} " +
@@ -72,7 +86,10 @@ namespace Afareet.Core
             CreateMenuCamera();
             gameObject.AddComponent<UnitySplashOverlay>();
             StageSelectOverlay.StageChosen += OnStageChosen;
-            StageSelectOverlay.Show(canClose: false);
+            StageSelectOverlay.Closed += OnStageSelectClosed;
+            MainMenuOverlay.RaceRequested += OnStageChosen;
+            // Menu first: modes/cups/garage/paint/daily, then stage select.
+            MainMenuOverlay.Show();
         }
 
         private void OnStageChosen(string stageId)
@@ -81,15 +98,35 @@ namespace Afareet.Core
             if (loadingStage)
                 return;
             if (race != null && currentStage != null &&
-                currentStage.Id == definition.Id)
+                currentStage.Id == definition.Id &&
+                builtRaceSignature == RaceSignature() &&
+                CareerModesStore.ActiveCupId == null &&
+                !CareerModesStore.DailyRaceArmed)
             {
-                // Re-picked the stage already built (from pause/results):
-                // back to the race as-is, no rebuild.
+                // Re-picked the stage already built (from pause/results)
+                // with the same mode/garage/paint: back to the race as-is.
                 StageSelectOverlay.HideLoading();
                 return;
             }
             StartCoroutine(LoadStage(definition));
         }
+
+        private void OnStageSelectClosed()
+        {
+            // Backing out of stage select before any race (or from the
+            // results screen) returns to the main menu so garage/paint/
+            // modes stay reachable between races.
+            if (race == null || race.Phase == RaceRoundPhase.Results)
+                MainMenuOverlay.Show();
+        }
+
+        private static string RaceSignature() =>
+            CareerModesStore.SelectedMode.Key + "|" +
+            CareerModesStore.LevelOf(UpgradeTrack.Engine) + "," +
+            CareerModesStore.LevelOf(UpgradeTrack.Tires) + "," +
+            CareerModesStore.LevelOf(UpgradeTrack.Nitro) + "," +
+            CareerModesStore.LevelOf(UpgradeTrack.Visual) + "|" +
+            CareerModesStore.SelectedPaint.Id;
 
         private IEnumerator LoadStage(StageDefinition definition)
         {
@@ -136,25 +173,62 @@ namespace Afareet.Core
             currentStage = definition;
             resultsSettled = false;
             lastCountdownText = string.Empty;
-            CairoTrafficPass.DensityScale = definition.TrafficDensity;
+            var mode = CareerModesStore.SelectedMode;
+            builtRaceSignature = RaceSignature();
+            // Post grade/weather + handling wet-grip resolve from this
+            // stage (not just the persisted selection, which can differ
+            // after a fallback build).
+            AfareetPostFxPass.SetStageId(definition.Id);
+            // Traffic: stage density x mode scale x quality tier budget
+            // (Low 0.45x .. Ultra 1.0x) so weak devices shed traffic.
+            var trafficScale = MobileRenderQualityController.HasAppliedTier
+                ? MobileRenderQualityController.CurrentBudget.TrafficDensityScale
+                : 1f;
+            CairoTrafficPass.DensityScale =
+                definition.TrafficDensity * mode.TrafficScale * trafficScale;
 
             var track = BuildTrack(definition);
+            // Garage upgrades scale a clone of the stock config for the
+            // player only; rivals keep stock tuning.
+            upgradedConfig = GaragePaintApplier.CreateUpgradedConfig(vehicleConfig);
             var player = CarFactory.CreatePlayer(
-                track.StartPosition, track.StartRotation, transform, vehicleConfig,
+                track.StartPosition, track.StartRotation, transform,
+                upgradedConfig != null ? upgradedConfig : vehicleConfig,
                 PlayerProfileStore.EquippedVehicleId);
+            GaragePaintApplier.ApplyPaintAndVisual(player);
 
             race = gameObject.AddComponent<RaceDirector>();
-            race.Configure(player, track);
+            race.Configure(player, track, mode.Laps);
 
-            for (var i = 0; i < 3; i++)
+            var rivals = new List<ArcadeCarController>();
+            for (var i = 0; i < mode.RivalCount; i++)
             {
                 var ai = CarFactory.CreateRival(
                     i, track.GridPosition(i + 1), track.StartRotation, transform,
                     vehicleConfig);
-                ai.gameObject.AddComponent<AiRacer>()
-                    .Configure(track.Waypoints, i, definition.RivalPaceScale);
+                // Brain-driven rivals (personalities, racing line,
+                // mistakes, blocking). Pace scale single source:
+                // StageRegistry x mode; difficulty tier from stage.
+                // Holds the grid until RaceDirector green light.
+                ai.gameObject.AddComponent<AiOpponentDriver>()
+                    .Configure(track.Waypoints, i, definition.Id,
+                        AiDifficulty.FromStageDifficulty(definition.Difficulty),
+                        definition.RivalPaceScale * mode.RivalPaceScale);
                 race.RegisterRival(ai);
+                rivals.Add(ai);
             }
+
+            var routeLength = 0f;
+            for (var i = 0; i < track.Waypoints.Count; i++)
+                routeLength += Vector3.Distance(
+                    track.Waypoints[i].position,
+                    track.Waypoints[(i + 1) % track.Waypoints.Count].position);
+            if (modeController == null)
+                modeController = gameObject.AddComponent<ModeRaceController>();
+            modeController.Configure(race, player, rivals, mode, definition, routeLength);
+            if (photoMode == null)
+                photoMode = gameObject.AddComponent<PhotoModeOverlay>();
+            photoMode.Configure(race, player);
 
             CreateCamera(player.transform, cameraConfig);
             hud = gameObject.AddComponent<PrototypeHud>();
@@ -164,7 +238,7 @@ namespace Afareet.Core
             race.ResultsReady += OnRaceResultsReady;
 
             Debug.Log(
-                $"AFAREET_STAGE_ACTIVE stage={definition.Id} " +
+                $"AFAREET_STAGE_ACTIVE stage={definition.Id} mode={mode.Key} " +
                 $"difficulty={definition.Difficulty} " +
                 $"rivalPaceScale={definition.RivalPaceScale:F2} " +
                 $"trafficDensity={definition.TrafficDensity:F2} " +
@@ -195,6 +269,15 @@ namespace Afareet.Core
 
         private void TeardownRace()
         {
+            if (modeController != null)
+                modeController.Teardown();
+            if (photoMode != null)
+                photoMode.Teardown();
+            if (upgradedConfig != null)
+            {
+                Destroy(upgradedConfig);
+                upgradedConfig = null;
+            }
             if (race != null)
             {
                 race.PauseChanged -= OnRacePauseChanged;
@@ -239,7 +322,11 @@ namespace Afareet.Core
 
         private void OnRaceResultsReady(float finishTime)
         {
-            var position = race.Position;
+            // Solo/elimination modes define their own final position
+            // (medal / drift score / elimination outcome).
+            var position = modeController != null
+                ? modeController.ResolveFinalPosition(race.Position, finishTime)
+                : race.Position;
             CairoMusicLifecycle.PlayFinish(position <= 1);
             if (resultsSettled)
                 return;
@@ -257,6 +344,10 @@ namespace Afareet.Core
                     $"race:{nodeId}:{DateTime.UtcNow.Ticks}");
                 var stageSummary = StageCareerStore.RecordStageResult(
                     currentStage?.Id, position);
+                // Mode bests + bonus/cup/daily payouts (idempotent claim
+                // ids derived from this settlement).
+                modeController?.RecordOutcome(
+                    position, finishTime, $"{nodeId}:{DateTime.UtcNow.Ticks}");
                 Debug.Log(
                     $"AFAREET_RACE_SETTLED node={summary.NodeId} " +
                     $"stage={stageSummary.StageId} " +
@@ -282,6 +373,8 @@ namespace Afareet.Core
         private void OnDestroy()
         {
             StageSelectOverlay.StageChosen -= OnStageChosen;
+            StageSelectOverlay.Closed -= OnStageSelectClosed;
+            MainMenuOverlay.RaceRequested -= OnStageChosen;
             if (race == null)
                 return;
             race.PauseChanged -= OnRacePauseChanged;

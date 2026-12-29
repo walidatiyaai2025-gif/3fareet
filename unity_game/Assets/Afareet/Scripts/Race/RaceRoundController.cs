@@ -8,6 +8,7 @@ namespace Afareet.Race
         private OneLapRaceTracker lapTracker;
         private RaceRoundFlowState flow;
         private int checkpointCount;
+        private int totalLaps = 1;
         private float countdownSeconds;
         public RaceRoundPhase Phase => flow?.Phase ?? RaceRoundPhase.Ready;
         public float CountdownRemaining => flow?.CountdownRemaining ?? 0f;
@@ -18,15 +19,16 @@ namespace Afareet.Race
         public event Action<float> ResultsReady;
         public event Action RoundReset;
 
-        public void Configure(int orderedCheckpointCount, float countdownDurationSeconds = 3f)
+        public void Configure(int orderedCheckpointCount, float countdownDurationSeconds = 3f, int laps = 1)
         {
             if (orderedCheckpointCount < 2) throw new ArgumentOutOfRangeException(nameof(orderedCheckpointCount));
             if (countdownDurationSeconds <= 0f) throw new ArgumentOutOfRangeException(nameof(countdownDurationSeconds));
             if (lapTracker != null) lapTracker.RaceFinished -= OnRaceFinished;
             checkpointCount = orderedCheckpointCount;
+            totalLaps = Math.Max(1, laps);
             countdownSeconds = countdownDurationSeconds;
             lapTracker = GetComponent<OneLapRaceTracker>();
-            lapTracker.Configure(checkpointCount);
+            lapTracker.Configure(checkpointCount, totalLaps);
             lapTracker.RaceFinished += OnRaceFinished;
             flow = new RaceRoundFlowState();
         }
@@ -47,11 +49,22 @@ namespace Afareet.Race
             return true;
         }
 
+        /// <summary>Ends the race now (Elimination mode: player eliminated
+        /// or last rival eliminated). No-op unless racing.</summary>
+        public bool ForceFinish(float finishTime)
+        {
+            EnsureConfigured();
+            if (flow.Phase != RaceRoundPhase.Racing) return false;
+            flow.Finish(Math.Max(0f, finishTime));
+            ResultsReady?.Invoke(flow.FinishTime);
+            return true;
+        }
+
         public void RestartRound()
         {
             EnsureConfigured();
             flow.Restart();
-            lapTracker.Configure(checkpointCount);
+            lapTracker.Configure(checkpointCount, totalLaps);
             RoundReset?.Invoke();
         }
 
