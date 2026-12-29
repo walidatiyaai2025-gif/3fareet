@@ -210,6 +210,23 @@ namespace Afareet.CareerRuntime
         }
 
         /// <summary>
+        /// Spends wallet coins (stage-unlock purchases) and persists.
+        /// Returns false without touching the wallet when unaffordable.
+        /// </summary>
+        public static bool TrySpendCoins(int amount)
+        {
+            EnsureLoaded();
+            if (amount < 0)
+                return false;
+            var result = ProfileService.SpendCoins(profile, amount);
+            if (result.Status != WalletSpendStatus.Spent)
+                return false;
+            profile = result.Profile;
+            Save();
+            return true;
+        }
+
+        /// <summary>
         /// Cycles the equipped vehicle through owned catalog vehicles
         /// (garage equip from the pause panel). Returns the new equipped id.
         /// </summary>

@@ -40,7 +40,13 @@ namespace Afareet.Traffic
         public const float TrafficGroundOffsetFromWaypoint = -0.15f;
         public const float ParkedGroundOffsetFromWaypoint = 0.04f;
 
+        /// <summary>Baseline ambient cars at density 1.0 (stage 1).</summary>
         public const int TrafficPoolSize = 8;
+        /// <summary>
+        /// Pool actually built; stage TrafficDensity activates a subset
+        /// (quiet Giza) or up to this many (dense Ring Road).
+        /// </summary>
+        public const int MaxTrafficPoolSize = 12;
         public const int ParkedCarCount = 12;
         public const int VariantCount = 4;
         public const float MinCruiseSpeed = 7.5f;
@@ -153,6 +159,19 @@ namespace Afareet.Traffic
 
         public static int ParkedVariantForIndex(int index) =>
             Mathf.Clamp(Mathf.FloorToInt(Hash01(index, 53) * VariantCount), 0, VariantCount - 1);
+
+        /// <summary>
+        /// Ambient cars active for a stage's TrafficDensity: baseline pool
+        /// scaled by density, clamped so a stage never feels empty and
+        /// never exceeds the built pool. Invalid density = baseline.
+        /// </summary>
+        public static int ActiveTrafficCount(float density)
+        {
+            if (float.IsNaN(density) || float.IsInfinity(density))
+                density = 1f;
+            var count = Mathf.RoundToInt(TrafficPoolSize * density);
+            return Mathf.Clamp(count, 3, MaxTrafficPoolSize);
+        }
 
         public static bool ValidateContract(out string reason)
         {

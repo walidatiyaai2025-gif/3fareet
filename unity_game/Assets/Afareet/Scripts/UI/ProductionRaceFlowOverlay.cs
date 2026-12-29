@@ -39,6 +39,10 @@ namespace Afareet.UI
         private RectTransform sfxFill;
         private RectTransform muteButtonRect;
         private RectTransform vehicleButtonRect;
+        private RectTransform pauseStagesButtonRect;
+        private RectTransform resultsStagesButtonRect;
+        private Text pauseStagesLabel;
+        private Text resultsStagesLabel;
         private const float SliderTrackWidth = 340f;
         private Rect lastSafeArea;
         private int lastScreenWidth;
@@ -118,11 +122,18 @@ namespace Afareet.UI
                 pauseRoot,
                 "Resume Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -118f),
-                new Vector2(300f, 72f),
+                new Vector2(0f, -104f),
+                new Vector2(300f, 64f),
                 out resumeLabel);
+            pauseStagesButtonRect = CreateButtonVisual(
+                pauseRoot,
+                "Pause Stages Button",
+                new Vector2(.5f, .5f),
+                new Vector2(0f, -186f),
+                new Vector2(300f, 64f),
+                out pauseStagesLabel);
 
-            resultsPanel = CreateCenteredPanel("Results Panel", new Vector2(560f, 440f), out var resultsRoot);
+            resultsPanel = CreateCenteredPanel("Results Panel", new Vector2(700f, 440f), out var resultsRoot);
             resultsTitle = CreateText(resultsRoot, "Results Title", new Vector2(0f, 158f), new Vector2(480f, 58f), 32, FontStyle.Bold);
             positionLabel = CreateText(resultsRoot, "Position", new Vector2(0f, 92f), new Vector2(440f, 46f), 24, FontStyle.Bold);
             timeLabel = CreateText(resultsRoot, "Finish Time", new Vector2(0f, 44f), new Vector2(440f, 46f), 24, FontStyle.Bold);
@@ -135,9 +146,16 @@ namespace Afareet.UI
                 resultsRoot,
                 "Restart Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -132f),
-                new Vector2(300f, 72f),
+                new Vector2(-160f, -140f),
+                new Vector2(300f, 68f),
                 out restartLabel);
+            resultsStagesButtonRect = CreateButtonVisual(
+                resultsRoot,
+                "Results Stages Button",
+                new Vector2(.5f, .5f),
+                new Vector2(160f, -140f),
+                new Vector2(300f, 68f),
+                out resultsStagesLabel);
 
             pausePanel.SetActive(false);
             resultsPanel.SetActive(false);
@@ -260,6 +278,9 @@ namespace Afareet.UI
 
         private void HandlePointerInput()
         {
+            // Stage select sits above this overlay; its taps are not ours.
+            if (StageSelectOverlay.IsShowing)
+                return;
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var touch = Input.GetTouch(i);
@@ -307,6 +328,21 @@ namespace Afareet.UI
             {
                 AudioSettings.RequestUiClick();
                 race.SetPaused(false);
+                return;
+            }
+
+            if (race.IsPaused && Contains(pauseStagesButtonRect, screenPoint))
+            {
+                AudioSettings.RequestUiClick();
+                StageSelectOverlay.Show(canClose: true);
+                return;
+            }
+
+            if (RaceUiPresentationPolicy.CanRestart(race.Phase) &&
+                Contains(resultsStagesButtonRect, screenPoint))
+            {
+                AudioSettings.RequestUiClick();
+                StageSelectOverlay.Show(canClose: true);
                 return;
             }
 
@@ -376,6 +412,8 @@ namespace Afareet.UI
                 resumeLabel.text = RuntimeLocalization.Text("resume");
                 resultsTitle.text = RuntimeLocalization.Text("results");
                 restartLabel.text = RuntimeLocalization.Text("restart");
+                pauseStagesLabel.text = RuntimeLocalization.Text("stages");
+                resultsStagesLabel.text = RuntimeLocalization.Text("stages");
                 masterLabel.text = RuntimeLocalization.Text("master");
                 musicLabel.text = RuntimeLocalization.Text("music");
                 sfxLabel.text = RuntimeLocalization.Text("sfx");

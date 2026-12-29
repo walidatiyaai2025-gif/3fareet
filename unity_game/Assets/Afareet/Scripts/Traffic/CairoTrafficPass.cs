@@ -18,6 +18,7 @@ namespace Afareet.Traffic
     {
         private const float ScanIntervalSeconds = .75f;
         private const float PlayerArcRefreshSeconds = .25f;
+        private const float RouteCheckIntervalSeconds = 2f;
 
         private static readonly Color[] PaintPalette =
         {
@@ -43,6 +44,29 @@ namespace Afareet.Traffic
         private float nextPlayerArcAt;
         private int frame;
         private bool built;
+        private string builtRouteSignature;
+
+        private static CairoTrafficPass instance;
+
+        /// <summary>
+        /// Stage TrafficDensity for the current race, set by bootstrap
+        /// before/at stage build. Read every frame, so a late set (pass
+        /// built before bootstrap ran) still takes effect immediately:
+        /// slots beyond the active count hide and stop moving.
+        /// </summary>
+        public static float DensityScale { get; set; } = 1f;
+
+        /// <summary>
+        /// Stage switch: drop the built route/cars so the pass re-collects
+        /// the new stage's waypoints on its next scan. Bootstrap calls
+        /// this during teardown; the route-signature check in Update is
+        /// the safety net if a stage is swapped without notice.
+        /// </summary>
+        public static void NotifyStageChanged()
+        {
+            if (instance != null)
+                instance.Teardown();
+        }
 
         private sealed class TrafficCar
         {
@@ -69,7 +93,17 @@ namespace Afareet.Traffic
             host.AddComponent<CairoTrafficPass>();
         }
 
-        private void Awake() => nextScanAt = Time.unscaledTime + ScanIntervalSeconds;
+        private void Awake()
+        {
+            instance = this;
+            nextScanAt = Time.unscaledTime + ScanIntervalSeconds;
+        }
+
+        private void OnDestroy()
+        {
+            if (instance == this)
+                instance = null;
+        }
 
         private void Update()
         {
@@ -80,6 +114,18 @@ namespace Afareet.Traffic
                 nextScanAt = Time.unscaledTime + ScanIntervalSeconds;
                 TryBuild();
                 return;
+            }
+
+            // Stage swapped under us (new waypoint route): rebuild rather
+            // than drive the old stage's streets forever.
+            if (Time.unscaledTime >= nextScanAt)
+            {
+                nextScanAt = Time.unscaledTime + RouteCheckIntervalSeconds;
+                if (CurrentRouteSignature() != builtRouteSignature)
+                {
+                    Teardown();
+                    return;
+                }
             }
 
             if (player == null) FindPlayer();
@@ -119,9 +165,57 @@ namespace Afareet.Traffic
                 return;
             }
             built = true;
+            builtRouteSignature = RouteSignature(routePoints);
             Debug.Log(
                 $"AFAREET_U3D_TRF001_TRAFFIC_ACTIVE parked={parked.Count} pool={traffic.Count} " +
+                $"active={CairoTrafficPolicy.ActiveTrafficCount(DensityScale)} " +
                 $"routeLength={routeLength:F1} colliders=none lights=emissive-only verified=false");
+        }
+
+        private void Teardown()
+        {
+            for (var i = transform.childCount - 1; i >= 0; i--)
+                Destroy(transform.GetChild(i).gameObject);
+            traffic.Clear();
+            parked.Clear();
+            routePoints.Clear();
+            routeForwards.Clear();
+            routeArc.Clear();
+            routeLength = 0f;
+            player = null;
+            built = false;
+            builtRouteSignature = null;
+            nextScanAt = Time.unscaledTime + ScanIntervalSeconds;
+        }
+
+        private static string RouteSignature(IReadOnlyList<Vector3> points)
+        {
+            if (points == null || points.Count == 0)
+                return "none";
+            var first = points[0];
+            var middle = points[points.Count / 2];
+            var last = points[points.Count - 1];
+            return $"{points.Count}:{first.x:F1},{first.z:F1}:" +
+                   $"{middle.x:F1},{middle.z:F1}:{last.x:F1},{last.z:F1}";
+        }
+
+        private string CurrentRouteSignature()
+        {
+            var found = new SortedDictionary<int, Transform>();
+            foreach (var candidate in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+            {
+                if (candidate == null ||
+                    !candidate.name.StartsWith("Waypoint ", StringComparison.Ordinal))
+                    continue;
+                if (int.TryParse(candidate.name.Substring("Waypoint ".Length), out var index))
+                    found[index] = candidate;
+            }
+            if (found.Count < 8)
+                return "none";
+            var points = new List<Vector3>(found.Count);
+            foreach (var pair in found)
+                points.Add(pair.Value.position);
+            return RouteSignature(points);
         }
 
         private bool TryCollectRoute()
@@ -197,7 +291,7 @@ namespace Afareet.Traffic
 
         private void BuildTrafficPool()
         {
-            for (var slot = 0; slot < CairoTrafficPolicy.TrafficPoolSize; slot++)
+            for (var slot = 0; slot < CairoTrafficPolicy.MaxTrafficPoolSize; slot++)
             {
                 var variant = CairoTrafficPolicy.VariantForSlot(slot);
                 var car = CreateCarObject(
@@ -249,8 +343,16 @@ namespace Afareet.Traffic
 
         private void UpdateTraffic(float deltaTime)
         {
+            var activeCount = CairoTrafficPolicy.ActiveTrafficCount(DensityScale);
             foreach (var car in traffic)
             {
+                if (car.Slot >= activeCount)
+                {
+                    // Beyond this stage's density: parked out of sight.
+                    car.Renderer.enabled = false;
+                    car.PendingDelta = 0f;
+                    continue;
+                }
                 var distance = player != null
                     ? Vector3.Distance(player.position, car.Root.position)
                     : 0f;
@@ -269,21 +371,21 @@ namespace Afareet.Traffic
                     car.Arc = respawnArc;
 
                 var speed = car.CruiseSpeed;
-                if (TryLeader(car, out var leaderSpeed, out var gap))
+                if (TryLeader(car, activeCount, out var leaderSpeed, out var gap))
                     speed = CairoTrafficPolicy.FollowSpeed(car.CruiseSpeed, leaderSpeed, gap);
                 car.Arc = CairoTrafficPolicy.WrapArc(car.Arc + speed * step, routeLength);
                 PlaceTrafficCar(car);
             }
         }
 
-        private bool TryLeader(TrafficCar car, out float leaderSpeed, out float gap)
+        private bool TryLeader(TrafficCar car, int activeCount, out float leaderSpeed, out float gap)
         {
             leaderSpeed = 0f;
             gap = float.MaxValue;
             var lane = CairoTrafficPolicy.LaneLateralForSlot(car.Slot);
             foreach (var other in traffic)
             {
-                if (other == car ||
+                if (other == car || other.Slot >= activeCount ||
                     !Mathf.Approximately(CairoTrafficPolicy.LaneLateralForSlot(other.Slot), lane))
                     continue;
                 var delta = CairoTrafficPolicy.SignedArcDelta(car.Arc, other.Arc, routeLength);

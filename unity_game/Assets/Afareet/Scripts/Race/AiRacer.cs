@@ -17,6 +17,7 @@ namespace Afareet.Race
         private int waypointIndex;
         private int rivalIndex;
         private float paceGapMeters;
+        private float paceScale = 1f;
         private float skill;
         private float laneBias;
         private float aggression;
@@ -26,11 +27,20 @@ namespace Afareet.Race
         public bool HasPowerUpRuntimeBinding => powerUpDirector != null && !string.IsNullOrWhiteSpace(powerUpRacerId);
         public int NavigationWaypointIndex => waypointIndex;
 
-        public void Configure(IReadOnlyList<Transform> path, int rivalIndex)
+        public void Configure(IReadOnlyList<Transform> path, int rivalIndex) =>
+            Configure(path, rivalIndex, 1f);
+
+        /// <summary>
+        /// Stage-aware configure: paceScale is the selected stage's
+        /// RivalPaceScale (difficulty). It lifts both throttle demand
+        /// (skill) and the enforceable pace ceiling (CurrentPace).
+        /// </summary>
+        public void Configure(IReadOnlyList<Transform> path, int rivalIndex, float paceScale)
         {
             RacingLineLookahead.ValidatePath(path);
             waypoints = path;
             this.rivalIndex = rivalIndex;
+            this.paceScale = paceScale;
             paceGapMeters = 0f;
             var random = new System.Random(17011 + rivalIndex * 7919);
             aggression = Mathf.Lerp(.68f, .96f, (float)random.NextDouble());
@@ -39,14 +49,15 @@ namespace Afareet.Race
             // Base throttle demand; the enforceable pace ceiling lives in
             // RivalPacePolicy (0.80/0.85/0.89 by slot) so no rival matches a
             // full-throttle player.
-            skill = RivalPacePolicy.BasePace(rivalIndex);
+            skill = RivalPacePolicy.ScaledBasePace(rivalIndex, paceScale);
             SynchronizeNavigation(path.Count - rivalIndex * 2);
         }
 
         /// <summary>Race-progress gap to the player in metres (+ = ahead), fed by RaceDirector for rubber-banding.</summary>
         public void SetPaceGapMeters(float gapMeters) => paceGapMeters = gapMeters;
 
-        public float CurrentPace => RivalPacePolicy.EffectivePace(rivalIndex, paceGapMeters);
+        public float CurrentPace =>
+            RivalPacePolicy.EffectivePace(rivalIndex, paceGapMeters, paceScale);
 
         public void SynchronizeNavigation(int nextWaypointIndex)
         {

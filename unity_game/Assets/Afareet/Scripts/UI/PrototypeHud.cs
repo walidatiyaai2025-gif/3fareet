@@ -119,6 +119,10 @@ namespace Afareet.UI
 
         private void ReadStartInput()
         {
+            // Stage select covers the start button; its taps must not
+            // launch the race underneath.
+            if (StageSelectOverlay.IsShowing)
+                return;
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var touch = Input.GetTouch(i);

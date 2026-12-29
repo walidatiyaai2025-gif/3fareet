@@ -70,12 +70,34 @@ namespace Afareet.Race
         }
 
         /// <summary>Effective pace = base pace x rubber band, hard-clamped.</summary>
-        public static float EffectivePace(int rivalIndex, float gapMeters)
+        public static float EffectivePace(int rivalIndex, float gapMeters) =>
+            EffectivePace(rivalIndex, gapMeters, 1f);
+
+        /// <summary>
+        /// Stage difficulty scaling: the stage's RivalPaceScale multiplies
+        /// base pace before rubber-banding. The same hard clamp applies, so
+        /// even the hardest stage's fastest rival stays below a full-
+        /// throttle player; scaling mainly lifts the slower rivals and
+        /// compresses the field. Invalid scales fall back to 1.
+        /// </summary>
+        public static float EffectivePace(int rivalIndex, float gapMeters, float paceScale)
         {
-            var pace = BasePace(rivalIndex) * RubberBandMultiplier(gapMeters);
+            var pace = ScaledBasePace(rivalIndex, paceScale) *
+                       RubberBandMultiplier(gapMeters);
             if (pace < 0.70f) return 0.70f;
             if (pace > 0.97f) return 0.97f;
             return pace;
+        }
+
+        /// <summary>Base pace with stage scaling applied (pre-rubber-band).</summary>
+        public static float ScaledBasePace(int rivalIndex, float paceScale)
+        {
+            var scale = paceScale;
+            if (float.IsNaN(scale) || float.IsInfinity(scale))
+                scale = 1f;
+            if (scale < 0.85f) scale = 0.85f;
+            if (scale > 1.15f) scale = 1.15f;
+            return BasePace(rivalIndex) * scale;
         }
 
         /// <summary>

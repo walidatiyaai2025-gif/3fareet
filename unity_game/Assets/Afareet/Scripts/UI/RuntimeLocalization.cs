@@ -32,7 +32,20 @@ namespace Afareet.UI
             ["stars"] = "STARS",
             ["total"] = "TOTAL",
             ["stars_earned"] = "STARS EARNED",
-            ["top3_hint"] = "FINISH TOP 3 TO EARN STARS"
+                        ["top3_hint"] = "FINISH TOP 3 TO EARN STARS",
+            ["stages"] = "STAGES",
+            ["select_stage"] = "SELECT STAGE",
+            ["locked"] = "LOCKED",
+            ["difficulty"] = "DIFFICULTY",
+            ["loading"] = "LOADING",
+            ["need_stars"] = "NEEDS STARS",
+            ["or_coins"] = "OR COINS",
+            ["tap_buy"] = "TAP AGAIN TO BUY",
+            ["best"] = "BEST",
+            ["back"] = "BACK",
+            ["unlocked"] = "UNLOCKED",
+            ["not_enough_coins"] = "NOT ENOUGH COINS",
+            ["race_now"] = "RACE"
         };
 
         private static readonly Dictionary<string, string> Ar = new()
@@ -60,7 +73,20 @@ namespace Afareet.UI
             ["stars"] = "\u0646\u062c\u0648\u0645",
             ["total"] = "\u0627\u0644\u0645\u062c\u0645\u0648\u0639",
             ["stars_earned"] = "\u0627\u0644\u0646\u062c\u0648\u0645 \u0627\u0644\u0645\u0643\u062a\u0633\u0628\u0629",
-            ["top3_hint"] = "\u0627\u0646\u0647\u0650 \u0627\u0644\u0633\u0628\u0627\u0642 \u0636\u0645\u0646 \u0623\u0648\u0644 3 \u0644\u062a\u0643\u0633\u0628 \u0627\u0644\u0646\u062c\u0648\u0645"
+            ["top3_hint"] = "\u0627\u0646\u0647\u0650 \u0627\u0644\u0633\u0628\u0627\u0642 \u0636\u0645\u0646 \u0623\u0648\u0644 3 \u0644\u062a\u0643\u0633\u0628 \u0627\u0644\u0646\u062c\u0648\u0645",
+            ["stages"] = "\u0627\u0644\u0645\u0631\u0627\u062d\u0644",
+            ["select_stage"] = "\u0627\u062e\u062a\u0631 \u0627\u0644\u0645\u0631\u062d\u0644\u0629",
+            ["locked"] = "\u0645\u0642\u0641\u0644",
+            ["difficulty"] = "\u0627\u0644\u0635\u0639\u0648\u0628\u0629",
+            ["loading"] = "\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644",
+            ["need_stars"] = "\u062a\u062d\u062a\u0627\u062c \u0646\u062c\u0648\u0645",
+            ["or_coins"] = "\u0623\u0648 \u0639\u0645\u0644\u0627\u062a",
+            ["tap_buy"] = "\u0627\u0636\u063a\u0637 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0644\u0644\u0634\u0631\u0627\u0621",
+            ["best"] = "\u0627\u0644\u0623\u0641\u0636\u0644",
+            ["back"] = "\u0631\u062c\u0648\u0639",
+            ["unlocked"] = "\u062a\u0645 \u0627\u0644\u0641\u062a\u062d",
+            ["not_enough_coins"] = "\u0639\u0645\u0644\u0627\u062a \u063a\u064a\u0631 \u0643\u0627\u0641\u064a\u0629",
+            ["race_now"] = "\u0627\u0644\u0639\u0628 \u0627\u0644\u0622\u0646"
         };
 
         public static AfareetLocale Locale { get; private set; } = Detect();
