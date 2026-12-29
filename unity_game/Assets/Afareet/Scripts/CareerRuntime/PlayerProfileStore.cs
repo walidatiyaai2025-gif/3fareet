@@ -33,7 +33,7 @@ namespace Afareet.CareerRuntime
             VehicleUnlockedId = vehicleUnlockedId;
             EquippedVehicleId = equippedVehicleId;
             WalletCoins = walletCoins;
-            WalletSpirit = spiritSpirit;
+            WalletSpirit = walletSpirit;
         }
     }
 

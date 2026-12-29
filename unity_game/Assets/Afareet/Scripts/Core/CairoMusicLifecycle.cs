@@ -1,4 +1,5 @@
 using Afareet.Vehicle;
+using AudioSettings = Afareet.Vehicle.AudioSettings;
 using UnityEngine;
 
 namespace Afareet.Core

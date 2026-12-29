@@ -404,7 +404,7 @@ namespace Afareet.World
         {
             var template = GameObject.CreatePrimitive(type);
             var mesh = template.GetComponent<MeshFilter>().sharedMesh;
-            Object.Destroy(template);
+            UnityEngine.Object.Destroy(template);
             return mesh;
         }
 
