@@ -2,11 +2,14 @@ using System;
 
 namespace Afareet.Rendering
 {
+    // Ordered: comparisons (tier >= High) are meaningful. Mid is the
+    // user-facing "Medium" (name kept for save/config compatibility).
     public enum MobileRenderTier
     {
         Low,
         Mid,
-        High
+        High,
+        Ultra
     }
 
     [Serializable]
@@ -18,6 +21,9 @@ namespace Afareet.Rendering
         public int highAtOrAboveGraphicsMemoryMb;
         public int lowBelowShaderLevel;
         public int highAtOrAboveShaderLevel;
+        // Schema v2: RAM floor for Ultra (GPU class gates it in
+        // DeviceTierPolicy; this only caps low-RAM flagships).
+        public int ultraAtOrAboveSystemMemoryMb;
     }
 
     [Serializable]
@@ -37,6 +43,18 @@ namespace Afareet.Rendering
         public int shaderMaximumLod;
         public bool softParticles;
         public bool realtimeReflectionProbes;
+        // --- Schema v2 tier-contract budgets (see QualityTierContract) ---
+        public float minRenderScale;
+        public int vertexLightBudget;
+        public bool postProcessingEnabled;
+        public float postResolutionScale;
+        public float trafficDensityScale;
+        public int maxTrafficVehicles;
+        public float envDetailDistanceMeters;
+        public float propCullDistanceMeters;
+        public float trafficCullDistanceMeters;
+        public float particleBudgetScale;
+        public int maxParticles;
     }
 
     [Serializable]
@@ -47,12 +65,15 @@ namespace Afareet.Rendering
         public MobileRenderProfile low;
         public MobileRenderProfile mid;
         public MobileRenderProfile high;
+        public MobileRenderProfile ultra;
 
         public MobileRenderProfile Profile(MobileRenderTier tier) => tier switch
         {
             MobileRenderTier.Low => low,
             MobileRenderTier.Mid => mid,
             MobileRenderTier.High => high,
+            // v1 configs have no ultra block: fall back to high, never crash.
+            MobileRenderTier.Ultra => ultra ?? high,
             _ => throw new ArgumentOutOfRangeException(nameof(tier))
         };
     }
@@ -61,6 +82,12 @@ namespace Afareet.Rendering
     {
         public const string ResourcePath = "Config/runtime_builtin_quality_tiers";
         public const string OverridePlayerPrefsKey = "afareet.render_quality";
+        // "auto" (default) or a tier name; manual override persisted by settings UI.
+        public const string ModePlayerPrefsKey = "afareet.render_quality_mode";
+        // 30 or 60; 0/absent = tier default.
+        public const string FpsTargetPlayerPrefsKey = "afareet.fps_target";
+        // 1 = show the opt-in QA perf overlay.
+        public const string QaOverlayPlayerPrefsKey = "afareet.qa_perf_overlay";
 
         public static MobileRenderTier Select(
             MobileRenderSelection selection,
@@ -102,6 +129,11 @@ namespace Afareet.Rendering
                 tier = MobileRenderTier.High;
                 return true;
             }
+            if (string.Equals(value, "ultra", StringComparison.OrdinalIgnoreCase))
+            {
+                tier = MobileRenderTier.Ultra;
+                return true;
+            }
 
             tier = MobileRenderTier.Mid;
             return false;
@@ -110,11 +142,23 @@ namespace Afareet.Rendering
         public static void ValidateConfig(MobileRenderQualityConfig config)
         {
             if (config == null) throw new ArgumentNullException(nameof(config));
-            if (config.schemaVersion != 1) throw new InvalidOperationException("Unsupported render-quality schema version.");
+            if (config.schemaVersion != 1 && config.schemaVersion != 2)
+                throw new InvalidOperationException("Unsupported render-quality schema version.");
             ValidateSelection(config.selection);
             ValidateProfile("low", config.low);
             ValidateProfile("mid", config.mid);
             ValidateProfile("high", config.high);
+            if (config.schemaVersion >= 2)
+            {
+                if (config.ultra == null)
+                    throw new InvalidOperationException("Render profile 'ultra' is missing.");
+                ValidateProfile("ultra", config.ultra);
+                ValidateBudgetProfile("low", config.low);
+                ValidateBudgetProfile("mid", config.mid);
+                ValidateBudgetProfile("high", config.high);
+                ValidateBudgetProfile("ultra", config.ultra);
+                ValidateBudgetMonotonic(config);
+            }
 
             if (!(config.low.targetFps <= config.mid.targetFps && config.mid.targetFps <= config.high.targetFps))
                 throw new InvalidOperationException("Render target FPS must be monotonic Low <= Mid <= High.");
@@ -126,6 +170,52 @@ namespace Afareet.Rendering
                 throw new InvalidOperationException("Shadow distance must be monotonic Low <= Mid <= High.");
             if (!(config.low.lodBias <= config.mid.lodBias && config.mid.lodBias <= config.high.lodBias))
                 throw new InvalidOperationException("LOD bias must be monotonic Low <= Mid <= High.");
+        }
+
+        private static void ValidateBudgetProfile(string name, MobileRenderProfile p)
+        {
+            if (p.minRenderScale < DynamicResolutionPolicy.MinAllowedScale || p.minRenderScale > p.renderScale)
+                throw new InvalidOperationException($"{name}: minRenderScale is invalid.");
+            if (p.vertexLightBudget < 0 || p.vertexLightBudget > 32)
+                throw new InvalidOperationException($"{name}: vertexLightBudget is invalid.");
+            if (p.postResolutionScale <= 0f || p.postResolutionScale > 1f)
+                throw new InvalidOperationException($"{name}: postResolutionScale is invalid.");
+            if (p.trafficDensityScale <= 0f || p.trafficDensityScale > 1f)
+                throw new InvalidOperationException($"{name}: trafficDensityScale is invalid.");
+            if (p.maxTrafficVehicles < 0 || p.maxTrafficVehicles > 64)
+                throw new InvalidOperationException($"{name}: maxTrafficVehicles is invalid.");
+            if (p.envDetailDistanceMeters < 100f || p.envDetailDistanceMeters > 1000f)
+                throw new InvalidOperationException($"{name}: envDetailDistanceMeters is invalid.");
+            if (p.propCullDistanceMeters <= 0f || p.propCullDistanceMeters > p.envDetailDistanceMeters)
+                throw new InvalidOperationException($"{name}: propCullDistanceMeters is invalid.");
+            if (p.trafficCullDistanceMeters <= 0f || p.trafficCullDistanceMeters > p.envDetailDistanceMeters)
+                throw new InvalidOperationException($"{name}: trafficCullDistanceMeters is invalid.");
+            if (p.particleBudgetScale <= 0f || p.particleBudgetScale > 1f)
+                throw new InvalidOperationException($"{name}: particleBudgetScale is invalid.");
+            if (p.maxParticles < 0 || p.maxParticles > 20000)
+                throw new InvalidOperationException($"{name}: maxParticles is invalid.");
+        }
+
+        private static void ValidateBudgetMonotonic(MobileRenderQualityConfig c)
+        {
+            var tiers = new[] { c.low, c.mid, c.high, c.ultra };
+            for (var i = 1; i < tiers.Length; i++)
+            {
+                var a = tiers[i - 1];
+                var b = tiers[i];
+                if (a.renderScale > b.renderScale || a.pixelLightCount > b.pixelLightCount ||
+                    a.vertexLightBudget > b.vertexLightBudget ||
+                    a.shadowDistanceMeters > b.shadowDistanceMeters ||
+                    a.trafficDensityScale > b.trafficDensityScale ||
+                    a.maxTrafficVehicles > b.maxTrafficVehicles ||
+                    a.envDetailDistanceMeters > b.envDetailDistanceMeters ||
+                    a.particleBudgetScale > b.particleBudgetScale ||
+                    a.maxParticles > b.maxParticles || a.lodBias > b.lodBias)
+                    throw new InvalidOperationException(
+                        "Tier budgets must be monotonic Low <= Medium <= High <= Ultra.");
+                if (a.postProcessingEnabled && !b.postProcessingEnabled)
+                    throw new InvalidOperationException("Post-processing must not turn off at a higher tier.");
+            }
         }
 
         private static void ValidateSelection(MobileRenderSelection selection)

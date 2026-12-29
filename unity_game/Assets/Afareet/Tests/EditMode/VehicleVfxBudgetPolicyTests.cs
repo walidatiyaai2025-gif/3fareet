@@ -14,7 +14,12 @@ namespace Afareet.Tests
 
             Assert.That(low.WorstCaseParticles, Is.LessThan(mid.WorstCaseParticles));
             Assert.That(mid.WorstCaseParticles, Is.LessThan(high.WorstCaseParticles));
-            Assert.That(high.WorstCaseParticles, Is.LessThanOrEqualTo(300));
+            // AAA uplift: flames + wet spray + scrape sparks joined the budget
+            // (documented in VehicleVfxBudgetPolicy); they are gated by nitro /
+            // weather / contact so they never all peak together.
+            Assert.That(high.WorstCaseParticles, Is.LessThanOrEqualTo(460));
+            Assert.That(low.WetSprayParticles, Is.EqualTo(0));
+            Assert.That(high.NitroFlameParticles, Is.GreaterThan(low.NitroFlameParticles));
             Assert.That(low.SkidMaxSegments, Is.LessThan(high.SkidMaxSegments));
         }
 

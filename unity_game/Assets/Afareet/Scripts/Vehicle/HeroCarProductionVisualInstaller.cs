@@ -22,6 +22,12 @@ namespace Afareet.Vehicle
             if (hero == null || hero.GetComponent<ArcadeCarController>() == null) return;
 
             var proceduralRenderers = hero.GetComponentsInChildren<MeshRenderer>(true);
+            // The procedural car carries an LODGroup (CarFactory v2); it
+            // must stop driving renderer.enabled before we hide the
+            // procedural body, or it would resurrect it over the
+            // production visual.
+            var proceduralLodGroup = hero.GetComponent<LODGroup>();
+            if (proceduralLodGroup != null) proceduralLodGroup.enabled = false;
             foreach (var renderer in proceduralRenderers)
                 renderer.enabled = false;
 
@@ -42,6 +48,7 @@ namespace Afareet.Vehicle
 #if AFAREET_EXPERIMENTAL_APK
             foreach (var renderer in proceduralRenderers)
                 if (renderer != null) renderer.enabled = true;
+            if (proceduralLodGroup != null) proceduralLodGroup.enabled = true;
             Debug.LogWarning(
                 $"AFAREET_HERO_EXPERIMENTAL_BLOCKOUT_FALLBACK_ACTIVE " +
                 $"renderers={proceduralRenderers.Length} production=false"
@@ -54,6 +61,7 @@ namespace Afareet.Vehicle
             {
                 foreach (var renderer in proceduralRenderers)
                     if (renderer != null) renderer.enabled = true;
+                if (proceduralLodGroup != null) proceduralLodGroup.enabled = true;
                 Debug.LogWarning("AFAREET_HERO_EDITOR_BLOCKOUT_FALLBACK_ACTIVE");
             }
             else

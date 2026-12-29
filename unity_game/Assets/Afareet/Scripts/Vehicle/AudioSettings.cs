@@ -17,11 +17,13 @@ namespace Afareet.Vehicle
         public const string MusicVolumeKey = "afareet.audio.music";
         public const string SfxVolumeKey = "afareet.audio.sfx";
         public const string MutedKey = "afareet.audio.muted";
+        public const string AmbienceVolumeKey = "afareet.audio.ambience";
 
         private static bool loaded;
         private static float masterVolume = 0.9f;
         private static float musicVolume = 0.85f;
         private static float sfxVolume = 1f;
+        private static float ambienceVolume = 0.8f;
         private static bool muted;
         private static bool gamePaused;
         private static bool applicationPaused;
@@ -31,6 +33,7 @@ namespace Afareet.Vehicle
         public static float MasterVolume { get { EnsureLoaded(); return muted ? 0f : masterVolume; } }
         public static float MusicVolume { get { EnsureLoaded(); return musicVolume; } }
         public static float SfxVolume { get { EnsureLoaded(); return sfxVolume; } }
+        public static float AmbienceVolume { get { EnsureLoaded(); return ambienceVolume; } }
         public static bool Muted { get { EnsureLoaded(); return muted; } }
 
         /// <summary>
@@ -41,6 +44,7 @@ namespace Afareet.Vehicle
         public static float MasterVolumeSetting { get { EnsureLoaded(); return masterVolume; } }
         public static float MusicVolumeSetting { get { EnsureLoaded(); return musicVolume; } }
         public static float SfxVolumeSetting { get { EnsureLoaded(); return sfxVolume; } }
+        public static float AmbienceVolumeSetting { get { EnsureLoaded(); return ambienceVolume; } }
 
         private static int pendingUiClicks;
 
@@ -52,7 +56,6 @@ namespace Afareet.Vehicle
         {
             if (pendingUiClicks < 4)
                 pendingUiClicks++;
-            Haptics.UiTap();
         }
 
         public static bool TryConsumeUiClick()
@@ -65,6 +68,29 @@ namespace Afareet.Vehicle
 
         /// <summary>Master x SFX multiplier for engine and driving SFX.</summary>
         public static float SfxGain => MasterVolume * SfxVolume;
+
+        /// <summary>Master x ambience multiplier for stage beds/crowd.</summary>
+        public static float AmbienceGain => MasterVolume * AmbienceVolume;
+
+        // Dynamic-music channels (AAA wave). RaceAudioDirector writes
+        // the intensity target, the player engine writes the sidechain
+        // duck, and CairoMusicLifecycle reads both. Static channels keep
+        // the assemblies decoupled exactly like the duck request above.
+        private static float musicIntensityTarget01 = 0.12f;
+        private static float engineDuck01;
+
+        public static float MusicIntensityTarget01 => musicIntensityTarget01;
+        public static float EngineDuck01 => engineDuck01;
+
+        public static void SetMusicIntensityTarget(float intensity01)
+        {
+            musicIntensityTarget01 = AudioMixPolicy.ClampVolume(intensity01, 0.12f);
+        }
+
+        public static void SetEngineDuck(float duck01)
+        {
+            engineDuck01 = AudioMixPolicy.ClampVolume(duck01, 0f);
+        }
 
         public static bool GamePaused => gamePaused;
         public static bool ApplicationPaused => applicationPaused;
@@ -97,6 +123,14 @@ namespace Afareet.Vehicle
             EnsureLoaded();
             sfxVolume = AudioMixPolicy.ClampVolume(volume, sfxVolume);
             PlayerPrefs.SetFloat(SfxVolumeKey, sfxVolume);
+            PlayerPrefs.Save();
+        }
+
+        public static void SetAmbienceVolume(float volume)
+        {
+            EnsureLoaded();
+            ambienceVolume = AudioMixPolicy.ClampVolume(volume, ambienceVolume);
+            PlayerPrefs.SetFloat(AmbienceVolumeKey, ambienceVolume);
             PlayerPrefs.Save();
         }
 
@@ -149,6 +183,7 @@ namespace Afareet.Vehicle
             masterVolume = AudioMixPolicy.ClampVolume(PlayerPrefs.GetFloat(MasterVolumeKey, 0.9f), 0.9f);
             musicVolume = AudioMixPolicy.ClampVolume(PlayerPrefs.GetFloat(MusicVolumeKey, 0.85f), 0.85f);
             sfxVolume = AudioMixPolicy.ClampVolume(PlayerPrefs.GetFloat(SfxVolumeKey, 1f), 1f);
+            ambienceVolume = AudioMixPolicy.ClampVolume(PlayerPrefs.GetFloat(AmbienceVolumeKey, 0.8f), 0.8f);
             muted = PlayerPrefs.GetInt(MutedKey, 0) == 1;
         }
     }

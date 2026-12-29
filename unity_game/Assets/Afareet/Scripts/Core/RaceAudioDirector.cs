@@ -1,0 +1,336 @@
+using System.Collections.Generic;
+using Afareet.CareerRuntime;
+using Afareet.Race;
+using Afareet.Vehicle;
+using AudioSettings = Afareet.Vehicle.AudioSettings;
+using UnityEngine;
+
+namespace Afareet.Core
+{
+    /// <summary>
+    /// AAA audio wave race director: the place-and-moment layer of the
+    /// mix. Self-installing like the other audio passes; it only reads
+    /// race state (stage id, phase, checkpoint progress, car positions)
+    /// and never writes gameplay state.
+    ///
+    /// - Per-stage ambience beds + sparse detail (Corniche water/birds,
+    ///   Downtown traffic/distant horns, Giza desert wind/gusts, Ring
+    ///   Road highway wash/passes), crossfaded on stage change and
+    ///   masked by speed.
+    /// - Crowd murmur at start/finish, swelling in the final sector.
+    /// - Checkpoint stingers pitched by lap progress.
+    /// - Dynamic music intensity published to AudioSettings
+    ///   (menu calm -> countdown -> race -> final push -> results).
+    /// - Spatial rival pass-by whoosh with stereo pan sweep.
+    /// All clips are original synthesis from ProceduralAudioSynth.
+    /// </summary>
+    public sealed class RaceAudioDirector : MonoBehaviour
+    {
+        private static RaceAudioDirector instance;
+
+        private readonly AudioSource[] bedSources = new AudioSource[2];
+        private readonly AudioSource[] detailSources = new AudioSource[2];
+        private AudioSource crowdSource;
+        private readonly AudioSource[] whooshSources = new AudioSource[3];
+        private readonly float[] whooshStartTime = new float[3];
+        private readonly float[] whooshFromPan = new float[3];
+        private int nextWhoosh;
+
+        private ArcadeCarController player;
+        private readonly List<ArcadeCarController> rivals = new List<ArcadeCarController>();
+        private readonly Dictionary<ArcadeCarController, float> rivalLongitudinal =
+            new Dictionary<ArcadeCarController, float>();
+        private readonly Dictionary<ArcadeCarController, float> rivalWhooshCooldown =
+            new Dictionary<ArcadeCarController, float>();
+        private RaceDirector race;
+        private RacerCheckpointTracker playerTracker;
+        private int checkpointTotal;
+        private float nextScan;
+
+        private AudioMixPolicy.StageAmbienceKind currentKind =
+            AudioMixPolicy.StageAmbienceKind.Generic;
+        private bool ambienceStarted;
+        private int activeAmbienceSlot;
+        private float ambienceFade01 = 1f;
+        private bool sourcesPaused;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Boot()
+        {
+            if (instance != null || FindFirstObjectByType<RaceAudioDirector>() != null) return;
+            var host = new GameObject("3FAREET RACE AUDIO DIRECTOR");
+            DontDestroyOnLoad(host);
+            host.AddComponent<RaceAudioDirector>();
+        }
+
+        private void Awake()
+        {
+            if (instance != null && instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            instance = this;
+
+            for (var slot = 0; slot < 2; slot++)
+            {
+                bedSources[slot] = CreateLoopSource("Ambience Bed " + slot, 90);
+                detailSources[slot] = CreateLoopSource("Ambience Detail " + slot, 92);
+            }
+            crowdSource = CreateLoopSource("Crowd", 88);
+            crowdSource.clip = ProceduralAudioSynth.CrowdLoop();
+            crowdSource.Play();
+            for (var i = 0; i < whooshSources.Length; i++)
+            {
+                whooshSources[i] = CreateLoopSource("Rival Pass By " + i, 48);
+                whooshSources[i].loop = false;
+                whooshSources[i].clip = ProceduralAudioSynth.Whoosh();
+                whooshStartTime[i] = -10f;
+            }
+        }
+
+        private AudioSource CreateLoopSource(string sourceName, int priority)
+        {
+            var host = new GameObject(sourceName);
+            host.transform.SetParent(transform, false);
+            var source = host.AddComponent<AudioSource>();
+            source.loop = true;
+            source.playOnAwake = false;
+            source.spatialBlend = 0f;
+            source.priority = priority;
+            source.volume = 0f;
+            return source;
+        }
+
+        private void Update()
+        {
+            if (Time.unscaledTime >= nextScan)
+            {
+                nextScan = Time.unscaledTime + .5f;
+                Scan();
+            }
+
+            var dt = Time.unscaledDeltaTime;
+            var phase = race != null ? race.Phase : RaceRoundPhase.Ready;
+            var racing = phase == RaceRoundPhase.Racing;
+            var progress = PlayerProgress01();
+
+            // Dynamic music intensity follows race state.
+            AudioSettings.SetMusicIntensityTarget(AudioMixPolicy.MusicIntensity(
+                racing,
+                phase == RaceRoundPhase.Countdown,
+                phase == RaceRoundPhase.Results,
+                progress,
+                race != null ? race.Position : 1));
+
+            if (AudioSettings.IsPaused)
+            {
+                SetSourcesPaused(true);
+                return;
+            }
+            SetSourcesPaused(false);
+
+            UpdateAmbience(dt, racing);
+            UpdateCrowd(dt, racing, phase == RaceRoundPhase.Results, progress);
+            UpdatePassBys();
+            UpdateWhooshPans();
+        }
+
+        private float PlayerProgress01()
+        {
+            if (playerTracker == null || checkpointTotal <= 0) return 0f;
+            return Mathf.Clamp01(playerTracker.AcceptedCount / (float)checkpointTotal);
+        }
+
+        private void Scan()
+        {
+            race = FindFirstObjectByType<RaceDirector>();
+            checkpointTotal = FindObjectsByType<RaceCheckpointTrigger>(FindObjectsSortMode.None).Length;
+
+            player = null;
+            rivals.Clear();
+            foreach (var car in FindObjectsByType<ArcadeCarController>(FindObjectsSortMode.None))
+            {
+                if (car.gameObject.name.Contains("PLAYER HERO")) player = car;
+                else rivals.Add(car);
+            }
+
+            var tracker = player != null ? player.GetComponent<RacerCheckpointTracker>() : null;
+            if (tracker != playerTracker)
+            {
+                if (playerTracker != null)
+                    playerTracker.CheckpointAccepted -= OnCheckpointAccepted;
+                playerTracker = tracker;
+                if (playerTracker != null)
+                    playerTracker.CheckpointAccepted += OnCheckpointAccepted;
+            }
+
+            // Prune pass-by state for cars destroyed on stage teardown.
+            var stale = new List<ArcadeCarController>();
+            foreach (var entry in rivalLongitudinal)
+                if (entry.Key == null || !rivals.Contains(entry.Key)) stale.Add(entry.Key);
+            foreach (var car in stale)
+            {
+                rivalLongitudinal.Remove(car);
+                rivalWhooshCooldown.Remove(car);
+            }
+
+            var kind = AudioMixPolicy.AmbienceForStageId(StageCareerStore.SelectedStage.Id);
+            if (!ambienceStarted)
+            {
+                ambienceStarted = true;
+                currentKind = kind;
+                StartAmbienceSlot(activeAmbienceSlot, kind);
+                ambienceFade01 = 1f;
+            }
+            else if (kind != currentKind)
+            {
+                currentKind = kind;
+                activeAmbienceSlot = 1 - activeAmbienceSlot;
+                StartAmbienceSlot(activeAmbienceSlot, kind);
+                ambienceFade01 = 0f;
+            }
+        }
+
+        private void StartAmbienceSlot(int slot, AudioMixPolicy.StageAmbienceKind kind)
+        {
+            bedSources[slot].clip = ProceduralAudioSynth.AmbienceBed(kind);
+            detailSources[slot].clip = ProceduralAudioSynth.AmbienceDetail(kind);
+            bedSources[slot].volume = 0f;
+            detailSources[slot].volume = 0f;
+            if (!sourcesPaused)
+            {
+                bedSources[slot].Play();
+                detailSources[slot].Play();
+            }
+        }
+
+        private void UpdateAmbience(float dt, bool racing)
+        {
+            ambienceFade01 = Mathf.Clamp01(ambienceFade01 + dt / 2f);
+            var speed = player != null ? player.SpeedKph : 0f;
+            var mix = AudioMixPolicy.Ambience(currentKind, speed);
+            // Menu ambience sits quieter under the stage-select screen.
+            var placeFactor = racing || race != null ? 1f : .55f;
+            var gain = AudioSettings.AmbienceGain * placeFactor;
+
+            for (var slot = 0; slot < 2; slot++)
+            {
+                var weight = slot == activeAmbienceSlot ? ambienceFade01 : 1f - ambienceFade01;
+                bedSources[slot].pitch = mix.BedPitch;
+                bedSources[slot].volume = AudioMixPolicy.Smooth(
+                    bedSources[slot].volume, mix.BedGain * gain * weight, dt, 3f);
+                detailSources[slot].volume = AudioMixPolicy.Smooth(
+                    detailSources[slot].volume, mix.DetailGain * gain * weight, dt, 3f);
+                if (weight <= 0f && bedSources[slot].isPlaying && ambienceFade01 >= 1f)
+                {
+                    bedSources[slot].Stop();
+                    detailSources[slot].Stop();
+                }
+            }
+        }
+
+        private void UpdateCrowd(float dt, bool racing, bool finished, float progress)
+        {
+            var target = AudioMixPolicy.CrowdGain(racing, finished, progress) *
+                         AudioSettings.AmbienceGain;
+            crowdSource.volume = AudioMixPolicy.Smooth(crowdSource.volume, target, dt, 2.5f);
+        }
+
+        private void OnCheckpointAccepted(int checkpointIndex)
+        {
+            if (AudioSettings.IsPaused) return;
+            if (race == null || race.Phase != RaceRoundPhase.Racing) return;
+            var progress = PlayerProgress01();
+            // The finish itself gets the finish stinger, not a checkpoint one.
+            if (progress >= .98f) return;
+            CairoMusicLifecycle.PlayCheckpoint(progress);
+        }
+
+        private void UpdatePassBys()
+        {
+            if (player == null) return;
+            var playerPosition = player.transform.position;
+            var forward = player.transform.forward;
+            var right = player.transform.right;
+
+            foreach (var rival in rivals)
+            {
+                if (rival == null) continue;
+                var offset = rival.transform.position - playerPosition;
+                var longitudinal = Vector3.Dot(offset, forward);
+                var lateral = Vector3.Dot(offset, right);
+                var relativeSpeed = Mathf.Abs(rival.SpeedKph - player.SpeedKph);
+
+                if (rivalLongitudinal.TryGetValue(rival, out var previous))
+                {
+                    var mix = AudioMixPolicy.PassBy(previous, longitudinal, lateral, relativeSpeed);
+                    var cooldownUntil = rivalWhooshCooldown.TryGetValue(rival, out var until)
+                        ? until : 0f;
+                    if (mix.Trigger && Time.unscaledTime >= cooldownUntil)
+                    {
+                        rivalWhooshCooldown[rival] = Time.unscaledTime + 1.4f;
+                        PlayWhoosh(mix);
+                    }
+                }
+                rivalLongitudinal[rival] = longitudinal;
+            }
+        }
+
+        private void PlayWhoosh(AudioMixPolicy.PassByMix mix)
+        {
+            var index = nextWhoosh;
+            nextWhoosh = (nextWhoosh + 1) % whooshSources.Length;
+            var source = whooshSources[index];
+            source.pitch = mix.Pitch;
+            source.panStereo = mix.Pan;
+            source.volume = mix.Gain * AudioSettings.SfxGain;
+            source.Play();
+            whooshStartTime[index] = Time.unscaledTime;
+            whooshFromPan[index] = mix.Pan;
+            AudioSettings.RequestMusicDuck(.18f, .3f);
+        }
+
+        private void UpdateWhooshPans()
+        {
+            // Sweep the image across as the rival passes the listener.
+            for (var i = 0; i < whooshSources.Length; i++)
+            {
+                if (!whooshSources[i].isPlaying) continue;
+                var elapsed = (Time.unscaledTime - whooshStartTime[i]) / .55f;
+                whooshSources[i].panStereo =
+                    Mathf.Lerp(whooshFromPan[i], -whooshFromPan[i], Mathf.Clamp01(elapsed));
+            }
+        }
+
+        private void SetSourcesPaused(bool paused)
+        {
+            if (paused == sourcesPaused) return;
+            sourcesPaused = paused;
+            foreach (var source in bedSources) ApplyPause(source, paused);
+            foreach (var source in detailSources) ApplyPause(source, paused);
+            ApplyPause(crowdSource, paused);
+        }
+
+        private static void ApplyPause(AudioSource source, bool paused)
+        {
+            if (source == null || source.clip == null) return;
+            if (paused)
+            {
+                if (source.isPlaying) source.Pause();
+            }
+            else if (source.volume > 0f || source.time > 0f)
+            {
+                source.UnPause();
+                if (!source.isPlaying) source.Play();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (playerTracker != null)
+                playerTracker.CheckpointAccepted -= OnCheckpointAccepted;
+            if (instance == this) instance = null;
+        }
+    }
+}

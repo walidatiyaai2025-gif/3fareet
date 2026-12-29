@@ -3,23 +3,27 @@ using UnityEngine;
 namespace Afareet.Vehicle
 {
     /// <summary>
-    /// UAUD-001: three-layer procedural engine (low/mid/high) driven by
-    /// the RPM/gear/load model in AudioMixPolicy, with gear-shift pitch
-    /// dip, persisted volume settings, shared pause truth, and rival
-    /// voice culling/priority so four cars cannot swamp the mix.
-    /// Authored loops can replace the generated clips later without
-    /// changing this telemetry contract.
+    /// AAA audio wave engine: six crossfaded procedural layers
+    /// (idle / low / mid / high / load / nitro) driven by the
+    /// RPM+gear+load model in AudioMixPolicy, plus listener wind for
+    /// the player. Gear-shift pitch dip, exponential fader smoothing,
+    /// persisted volume settings, shared pause truth, and rival voice
+    /// culling/priority keep four cars inside the mix budget. The
+    /// player also publishes the engine sidechain duck so music sits
+    /// under a working engine between impact events.
+    /// Voice budget: player 7 loops (6 engine + wind), each rival 5
+    /// (idle and wind are listener-local and omitted for rivals).
     /// </summary>
     public sealed class VehicleEngineAudioPresentation : MonoBehaviour
     {
-        private static AudioClip lowEngineClip;
-        private static AudioClip midEngineClip;
-        private static AudioClip highEngineClip;
-
         private ArcadeCarController car;
+        private AudioSource idleSource;
         private AudioSource lowSource;
         private AudioSource midSource;
         private AudioSource highSource;
+        private AudioSource loadSource;
+        private AudioSource nitroSource;
+        private AudioSource windSource;
         private bool isPlayer;
         private bool sourcesPaused;
         private bool voicesCulled;
@@ -45,17 +49,21 @@ namespace Afareet.Vehicle
                 return;
             }
 
-            lowEngineClip ??= BuildEngineLoop("3Fareet Engine Low", 58f, .24f);
-            midEngineClip ??= BuildEngineLoop("3Fareet Engine Mid", 74f, .34f);
-            highEngineClip ??= BuildEngineLoop("3Fareet Engine High", 92f, .42f);
-
             isPlayer = gameObject.name.Contains("PLAYER HERO");
-            lowSource = CreateLoopSource("Engine Low Layer", lowEngineClip);
-            midSource = CreateLoopSource("Engine Mid Layer", midEngineClip);
-            highSource = CreateLoopSource("Engine High Layer", highEngineClip);
-            lowSource.Play();
-            midSource.Play();
-            highSource.Play();
+            if (isPlayer)
+                idleSource = CreateLoopSource("Engine Idle Layer", ProceduralAudioSynth.EngineIdleLoop());
+            lowSource = CreateLoopSource("Engine Low Layer", ProceduralAudioSynth.EngineLowLoop());
+            midSource = CreateLoopSource("Engine Mid Layer", ProceduralAudioSynth.EngineMidLoop());
+            highSource = CreateLoopSource("Engine High Layer", ProceduralAudioSynth.EngineHighLoop());
+            loadSource = CreateLoopSource("Engine Load Layer", ProceduralAudioSynth.EngineLoadLoop());
+            nitroSource = CreateLoopSource("Engine Nitro Layer", ProceduralAudioSynth.EngineNitroLoop());
+            if (isPlayer)
+            {
+                windSource = CreateLoopSource("Wind Rush", ProceduralAudioSynth.WindLoop());
+                windSource.spatialBlend = 0f;
+                windSource.priority = 40;
+            }
+            ForEachSource(source => source.Play());
         }
 
         private void Update()
@@ -65,6 +73,7 @@ namespace Afareet.Vehicle
             if (AudioSettings.IsPaused)
             {
                 SetSourcesPaused(true);
+                if (isPlayer) AudioSettings.SetEngineDuck(0f);
                 return;
             }
             SetSourcesPaused(false);
@@ -72,8 +81,9 @@ namespace Afareet.Vehicle
             UpdateVoiceBudget();
             if (voicesCulled) return;
 
+            var nitroActive = car.NitroActive && car.NitroEnergy > .01f;
             var mix = AudioMixPolicy.Engine(
-                car.SpeedKph, car.CurrentThrottleInput, car.NitroActive, isPlayer);
+                car.SpeedKph, car.CurrentThrottleInput, nitroActive, isPlayer);
             var settingsGain = AudioSettings.SfxGain;
             var dt = Time.unscaledDeltaTime;
 
@@ -83,17 +93,45 @@ namespace Afareet.Vehicle
             shiftDipRemaining = Mathf.Max(0f, shiftDipRemaining - dt);
             var shiftPitchScale = shiftDipRemaining > 0f ? .92f : 1f;
 
-            lowSource.pitch = Mathf.MoveTowards(lowSource.pitch, mix.LowPitch * shiftPitchScale, dt * 2.4f);
-            midSource.pitch = Mathf.MoveTowards(midSource.pitch, mix.MidPitch * shiftPitchScale, dt * 2.8f);
-            highSource.pitch = Mathf.MoveTowards(highSource.pitch, mix.HighPitch * shiftPitchScale, dt * 3.2f);
-            lowSource.volume = Mathf.MoveTowards(lowSource.volume, mix.LowGain * settingsGain, dt * .8f);
-            midSource.volume = Mathf.MoveTowards(midSource.volume, mix.MidGain * settingsGain, dt * .9f);
-            highSource.volume = Mathf.MoveTowards(highSource.volume, mix.HighGain * settingsGain, dt * 1f);
+            // Pitch tracks fast (throttle response), gains glide slower
+            // (mixer feel). Both exponential, frame-rate independent.
+            ApplyLayer(idleSource, mix.IdlePitch, mix.IdleGain, shiftPitchScale, settingsGain, dt);
+            ApplyLayer(lowSource, mix.LowPitch, mix.LowGain, shiftPitchScale, settingsGain, dt);
+            ApplyLayer(midSource, mix.MidPitch, mix.MidGain, shiftPitchScale, settingsGain, dt);
+            ApplyLayer(highSource, mix.HighPitch, mix.HighGain, shiftPitchScale, settingsGain, dt);
+            ApplyLayer(loadSource, mix.LoadPitch, mix.LoadGain, shiftPitchScale, settingsGain, dt);
+            ApplyLayer(nitroSource, mix.NitroPitch, mix.NitroGain, 1f, settingsGain, dt);
+
+            if (windSource != null)
+            {
+                windSource.pitch = AudioMixPolicy.Smooth(
+                    windSource.pitch, AudioMixPolicy.WindPitch(car.SpeedKph), dt, 2.5f);
+                windSource.volume = AudioMixPolicy.Smooth(
+                    windSource.volume,
+                    AudioMixPolicy.WindGain(car.SpeedKph, nitroActive, true) * settingsGain,
+                    dt, 3.5f);
+            }
+
+            if (isPlayer)
+            {
+                AudioSettings.SetEngineDuck(
+                    AudioMixPolicy.EngineDuck(mix.Rpm01, mix.Load01, nitroActive));
+            }
+        }
+
+        private static void ApplyLayer(
+            AudioSource source, float pitch, float gain,
+            float pitchScale, float settingsGain, float dt)
+        {
+            if (source == null) return;
+            source.pitch = AudioMixPolicy.Smooth(source.pitch, pitch * pitchScale, dt, 9f);
+            source.volume = AudioMixPolicy.Smooth(source.volume, gain * settingsGain, dt, 7f);
         }
 
         private void OnDisable()
         {
             SetSourcesPaused(true);
+            if (isPlayer) AudioSettings.SetEngineDuck(0f);
         }
 
         private void UpdateVoiceBudget()
@@ -105,25 +143,15 @@ namespace Afareet.Vehicle
             if (listener == null) return;
             var distance = Vector3.Distance(listener.transform.position, transform.position);
             var priority = AudioMixPolicy.SourcePriority(false, distance);
-            lowSource.priority = priority;
-            midSource.priority = priority;
-            highSource.priority = priority;
+            ForEachSource(source => source.priority = priority);
 
             var culled = !AudioMixPolicy.RivalVoiceAudible(distance);
             if (culled == voicesCulled) return;
             voicesCulled = culled;
             if (culled)
-            {
-                lowSource.Pause();
-                midSource.Pause();
-                highSource.Pause();
-            }
+                ForEachSource(source => source.Pause());
             else if (!sourcesPaused)
-            {
-                lowSource.UnPause();
-                midSource.UnPause();
-                highSource.UnPause();
-            }
+                ForEachSource(source => source.UnPause());
         }
 
         private void SetSourcesPaused(bool paused)
@@ -131,17 +159,20 @@ namespace Afareet.Vehicle
             if (paused == sourcesPaused || lowSource == null) return;
             sourcesPaused = paused;
             if (paused)
-            {
-                lowSource.Pause();
-                midSource.Pause();
-                highSource.Pause();
-            }
+                ForEachSource(source => source.Pause());
             else if (!voicesCulled)
-            {
-                lowSource.UnPause();
-                midSource.UnPause();
-                highSource.UnPause();
-            }
+                ForEachSource(source => source.UnPause());
+        }
+
+        private void ForEachSource(System.Action<AudioSource> action)
+        {
+            if (idleSource != null) action(idleSource);
+            if (lowSource != null) action(lowSource);
+            if (midSource != null) action(midSource);
+            if (highSource != null) action(highSource);
+            if (loadSource != null) action(loadSource);
+            if (nitroSource != null) action(nitroSource);
+            if (windSource != null) action(windSource);
         }
 
         private AudioSource CreateLoopSource(string sourceName, AudioClip clip)
@@ -160,35 +191,6 @@ namespace Afareet.Vehicle
             source.priority = AudioMixPolicy.SourcePriority(isPlayer, 0f);
             source.volume = 0f;
             return source;
-        }
-
-        private static AudioClip BuildEngineLoop(string clipName, float baseHz, float grit)
-        {
-            const int sampleRate = 22050;
-            const float duration = 1f;
-            var sampleCount = Mathf.RoundToInt(sampleRate * duration);
-            var data = new float[sampleCount];
-
-            for (var i = 0; i < sampleCount; i++)
-            {
-                var t = i / (float)sampleRate;
-                // Integer harmonics only: every partial completes whole
-                // cycles in the 1s loop, so the loop point cannot click.
-                var fundamental = Mathf.Sin(2f * Mathf.PI * baseHz * t) * .42f;
-                var second = Mathf.Sin(2f * Mathf.PI * baseHz * 2f * t) * .24f;
-                var third = Mathf.Sin(2f * Mathf.PI * baseHz * 3f * t) * .13f;
-                var fourth = Mathf.Sin(2f * Mathf.PI * baseHz * 4f * t) * .07f;
-                var texture = Mathf.Sin(2f * Mathf.PI * baseHz * 5f * t) * grit * .09f;
-                // Firing-rate amplitude pulse, also integer Hz.
-                var pulse = .88f + .12f * Mathf.Sin(2f * Mathf.PI * baseHz * .5f * t);
-                var raw = (fundamental + second + third + fourth + texture) * .72f * pulse;
-                // Soft saturation instead of hard clipping.
-                data[i] = raw / (1f + Mathf.Abs(raw) * .35f);
-            }
-
-            var clip = AudioClip.Create(clipName, sampleCount, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
         }
     }
 

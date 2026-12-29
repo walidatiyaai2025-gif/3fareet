@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Afareet.World;
 
@@ -73,19 +74,43 @@ namespace Afareet.Vehicle
             // Sprung body parts live under BodyVisual so the grounding
             // presentation can roll/pitch/heave them relative to the planted
             // wheels without touching the physics root. The body itself is
-            // one authored procedural mesh (lofted panels, glasshouse,
-            // fascia, lamps, spoiler) — see ProceduralCarMeshBuilder.
+            // one authored procedural mesh per LOD (lofted panels,
+            // glasshouse + interior, fascia, lamps, spoiler) — see
+            // ProceduralCarMeshBuilder. Naming contract is unchanged:
+            // BodyVisual/Body is LOD0, Body_LOD1/Body_LOD2 sit beside it;
+            // WheelPivot FL/FR/RL/RR > WheelSpin > Wheel (+ _LOD1/_LOD2).
             var bodyVisual = new GameObject("BodyVisual");
             bodyVisual.transform.SetParent(root.transform, false);
-            var bodyMesh = new GameObject("Body");
-            bodyMesh.transform.SetParent(bodyVisual.transform, false);
-            bodyMesh.AddComponent<MeshFilter>().sharedMesh =
-                ProceduralCarMeshBuilder.BodyMesh(style);
-            bodyMesh.AddComponent<MeshRenderer>().sharedMaterials = BodyMaterials(paint, accent, isHero);
+            var bodyMaterials = BodyMaterials(paint, accent, isHero);
+            var lodRenderers = new List<Renderer>[3];
+            for (var lod = 0; lod < 3; lod++) lodRenderers[lod] = new List<Renderer>();
+            for (var lod = 0; lod < 3; lod++)
+            {
+                var bodyMesh = new GameObject(lod == 0 ? "Body" : $"Body_LOD{lod}");
+                bodyMesh.transform.SetParent(bodyVisual.transform, false);
+                bodyMesh.AddComponent<MeshFilter>().sharedMesh =
+                    ProceduralCarMeshBuilder.BodyMesh(style, (ProceduralCarMeshBuilder.CarLod)lod);
+                var renderer = bodyMesh.AddComponent<MeshRenderer>();
+                renderer.sharedMaterials = bodyMaterials;
+                lodRenderers[lod].Add(renderer);
+            }
 
             for (var side = -1; side <= 1; side += 2)
             for (var axle = -1; axle <= 1; axle += 2)
-                CreateWheel(root.transform, side, axle, accent, isHero);
+                CreateWheel(root.transform, side, axle, accent, isHero, lodRenderers);
+
+            // One LODGroup drives body + all four wheels together so a car
+            // never mixes a High body with Low wheels. Screen-height
+            // transitions: hero stays LOD0 in chase view, rivals step down
+            // as they pull away, cull only when truly tiny.
+            var lodGroup = root.AddComponent<LODGroup>();
+            lodGroup.SetLODs(new[]
+            {
+                new LOD(.22f, lodRenderers[0].ToArray()),
+                new LOD(.09f, lodRenderers[1].ToArray()),
+                new LOD(.015f, lodRenderers[2].ToArray()),
+            });
+            lodGroup.RecalculateBounds();
 
             var underglow = new GameObject("Spirit Underglow").AddComponent<Light>();
             underglow.transform.SetParent(root.transform, false);
@@ -120,9 +145,13 @@ namespace Afareet.Vehicle
             return controller;
         }
 
-        /// <summary>Shared cached materials per submesh; paint is deep and
-        /// glossy with a whisper of emission so it holds its colour at
-        /// night without glowing like the old flat accent slab.</summary>
+        /// <summary>Shared cached materials per submesh (paint / dark /
+        /// glass / accent / headlight / taillight / interior / bright
+        /// trim); paint is deep and glossy with a whisper of emission so
+        /// it holds its colour at night without glowing like the old flat
+        /// accent slab. Requested from the materials owner (worker1):
+        /// a vertex-colour-aware clearcoat paint, transparent tinted
+        /// glass, and anisotropic bright trim under these same slots.</summary>
         private static Material[] BodyMaterials(Color paint, Color accent, bool isHero)
         {
             return new[]
@@ -133,10 +162,14 @@ namespace Afareet.Vehicle
                 RuntimeMaterials.Lit(accent, .25f, .9f, 1.9f),
                 RuntimeMaterials.Lit(new Color(.85f, .95f, 1f), .1f, .9f, 3.4f),
                 RuntimeMaterials.Lit(new Color(1f, .04f, .07f), .1f, .9f, 2.8f),
+                RuntimeMaterials.Lit(new Color(.045f, .04f, .055f), .05f, .32f),
+                RuntimeMaterials.Lit(new Color(.62f, .66f, .72f), .92f, .9f),
             };
         }
 
-        private static void CreateWheel(Transform root, int side, int axle, Color accent, bool isHero)
+        private static void CreateWheel(
+            Transform root, int side, int axle, Color accent, bool isHero,
+            List<Renderer>[] lodRenderers)
         {
             // Pivot yaws for steering (front axle), WheelSpin child rolls with
             // travel speed; the spoked wheel mesh shares the spin so tire,
@@ -147,18 +180,26 @@ namespace Afareet.Vehicle
             var spin = new GameObject("WheelSpin");
             spin.transform.SetParent(pivot.transform, false);
 
-            var wheel = new GameObject("Wheel");
-            wheel.transform.SetParent(spin.transform, false);
-            // Mesh outer face is +X; flip it outward on the left side.
-            if (side < 0) wheel.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-            wheel.AddComponent<MeshFilter>().sharedMesh = ProceduralCarMeshBuilder.WheelMesh();
-            wheel.AddComponent<MeshRenderer>().sharedMaterials = new[]
+            var wheelMaterials = new[]
             {
                 RuntimeMaterials.Lit(new Color(.008f, .008f, .012f), .05f, .35f),
                 RuntimeMaterials.Lit(isHero ? new Color(.55f, .34f, .08f) : new Color(.32f, .34f, .38f),
                     .85f, .8f),
                 RuntimeMaterials.Lit(accent, .25f, .9f, 1.9f),
+                RuntimeMaterials.Lit(new Color(.38f, .40f, .44f), .9f, .62f),
             };
+            for (var lod = 0; lod < 3; lod++)
+            {
+                var wheel = new GameObject(lod == 0 ? "Wheel" : $"Wheel_LOD{lod}");
+                wheel.transform.SetParent(spin.transform, false);
+                // Mesh outer face is +X; flip it outward on the left side.
+                if (side < 0) wheel.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                wheel.AddComponent<MeshFilter>().sharedMesh =
+                    ProceduralCarMeshBuilder.WheelMesh((ProceduralCarMeshBuilder.CarLod)lod);
+                var renderer = wheel.AddComponent<MeshRenderer>();
+                renderer.sharedMaterials = wheelMaterials;
+                lodRenderers[lod].Add(renderer);
+            }
         }
 
         private static void CreateAccentLight(Transform root, string name, Vector3 localPosition, Color color)

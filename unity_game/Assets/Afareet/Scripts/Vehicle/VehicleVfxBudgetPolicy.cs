@@ -6,13 +6,19 @@ namespace Afareet.Vehicle
     /// U3D-VFX-001/002/003 budget contract.
     ///
     /// Particle / overdraw budget (per car, worst case, all systems live):
-    ///   Low : smoke  48 + nitro 16 + impact 24 =  88 particles,  96 skid quads
-    ///   Mid : smoke  96 + nitro 28 + impact 44 = 168 particles, 192 skid quads
-    ///   High: smoke 160 + nitro 44 + impact 72 = 276 particles, 320 skid quads
-    /// Smoke is the only continuous emitter and is alpha-blended, so it is the
-    /// dominant overdraw cost; its rate and particle size are capped here and
-    /// halved again under reduced-motion. Skid marks are one pooled mesh
-    /// (2 triangles per quad, single draw call). Nitro/impact are bursts only.
+    ///   Low : smoke 48 + flame 24 + spray 0 + nitro 16 + impact 24
+    ///         + scrape 10 = 122 particles,  96 skid quads
+    ///   Mid : smoke 96 + flame 40 + spray 48 + nitro 28 + impact 44
+    ///         + scrape 18 = 274 particles, 192 skid quads
+    ///   High: smoke 160 + flame 64 + spray 80 + nitro 44 + impact 72
+    ///         + scrape 28 = 448 particles, 320 skid quads
+    /// Smoke and wet spray are the continuous alpha-blended emitters and the
+    /// dominant overdraw cost; their rates are capped here and halved again
+    /// under reduced-motion. Nitro flames are small additive stretched
+    /// billboards (cheap fill). Skid marks are one pooled mesh (single draw
+    /// call). Nitro burst / impact / scrape are bursts or contact-gated.
+    /// Spray only emits on wet/rain stages, flames only while nitro burns,
+    /// so the true simultaneous worst case is well under the sum.
     /// Tier is an int (0=Low, 1=Mid, 2=High) so this policy stays free of a
     /// Rendering-assembly dependency; the runtime pass maps the render tier /
     /// PlayerPrefs override onto it.
@@ -26,7 +32,10 @@ namespace Afareet.Vehicle
             float skidLifetimeSeconds,
             int nitroBurstParticles,
             int impactSparkParticles,
-            int impactDustParticles)
+            int impactDustParticles,
+            int nitroFlameParticles = 0,
+            int wetSprayParticles = 0,
+            int scrapeSparkParticles = 0)
         {
             SmokeMaxParticles = smokeMaxParticles;
             SmokeRatePerSecond = smokeRatePerSecond;
@@ -35,6 +44,9 @@ namespace Afareet.Vehicle
             NitroBurstParticles = nitroBurstParticles;
             ImpactSparkParticles = impactSparkParticles;
             ImpactDustParticles = impactDustParticles;
+            NitroFlameParticles = nitroFlameParticles;
+            WetSprayParticles = wetSprayParticles;
+            ScrapeSparkParticles = scrapeSparkParticles;
         }
 
         public int SmokeMaxParticles { get; }
@@ -44,9 +56,17 @@ namespace Afareet.Vehicle
         public int NitroBurstParticles { get; }
         public int ImpactSparkParticles { get; }
         public int ImpactDustParticles { get; }
+        /// <summary>Continuous nitro exhaust flames (both exhausts combined).</summary>
+        public int NitroFlameParticles { get; }
+        /// <summary>Wet-road tire spray (wet/rain stages only).</summary>
+        public int WetSprayParticles { get; }
+        /// <summary>Sustained scrape sparks while grinding a surface.</summary>
+        public int ScrapeSparkParticles { get; }
 
         public int WorstCaseParticles =>
-            SmokeMaxParticles + NitroBurstParticles + ImpactSparkParticles + ImpactDustParticles;
+            SmokeMaxParticles + NitroBurstParticles + ImpactSparkParticles +
+            ImpactDustParticles + NitroFlameParticles + WetSprayParticles +
+            ScrapeSparkParticles;
     }
 
     public static class VehicleVfxBudgetPolicy
@@ -63,9 +83,9 @@ namespace Afareet.Vehicle
         {
             var budget = tier switch
             {
-                TierLow => new VehicleVfxBudget(48, 26f, 96, 6f, 16, 14, 10),
-                TierHigh => new VehicleVfxBudget(160, 72f, 320, 12f, 44, 42, 30),
-                _ => new VehicleVfxBudget(96, 46f, 192, 9f, 28, 26, 18),
+                TierLow => new VehicleVfxBudget(48, 26f, 96, 6f, 16, 14, 10, 24, 0, 10),
+                TierHigh => new VehicleVfxBudget(160, 72f, 320, 12f, 44, 42, 30, 64, 80, 28),
+                _ => new VehicleVfxBudget(96, 46f, 192, 9f, 28, 26, 18, 40, 48, 18),
             };
 
             if (!reducedMotion) return budget;
@@ -79,7 +99,10 @@ namespace Afareet.Vehicle
                 budget.SkidLifetimeSeconds * 0.6f,
                 Half(budget.NitroBurstParticles),
                 Half(budget.ImpactSparkParticles),
-                Half(budget.ImpactDustParticles));
+                Half(budget.ImpactDustParticles),
+                Half(budget.NitroFlameParticles),
+                budget.WetSprayParticles / 2,
+                Half(budget.ScrapeSparkParticles));
         }
 
         public static int TierFromOverride(string value, int fallbackTier)
@@ -140,8 +163,10 @@ namespace Afareet.Vehicle
             if (!(low.SkidMaxSegments < mid.SkidMaxSegments &&
                   mid.SkidMaxSegments < high.SkidMaxSegments))
                 throw new InvalidOperationException("VFX skid segment budget must grow Low < Mid < High.");
-            if (high.WorstCaseParticles > 300)
-                throw new InvalidOperationException("VFX worst-case particle budget exceeds 300 per car.");
+            if (high.WorstCaseParticles > 460)
+                throw new InvalidOperationException("VFX worst-case particle budget exceeds 460 per car.");
+            if (low.WetSprayParticles != 0)
+                throw new InvalidOperationException("Low tier must not pay wet-spray overdraw.");
 
             foreach (var tier in new[] { TierLow, TierMid, TierHigh })
             {

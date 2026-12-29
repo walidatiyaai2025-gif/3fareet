@@ -40,6 +40,11 @@ namespace Afareet.Vehicle
         private static void InstallProductionOrFallback(Transform rival, int index)
         {
             var primitiveRenderers = rival.GetComponentsInChildren<MeshRenderer>(true);
+            // Procedural rivals carry an LODGroup (CarFactory v2); stop it
+            // driving renderer.enabled before hiding the procedural body,
+            // or it would resurrect it over the production visual.
+            var proceduralLodGroup = rival.GetComponent<LODGroup>();
+            if (proceduralLodGroup != null) proceduralLodGroup.enabled = false;
             foreach (var renderer in primitiveRenderers) renderer.enabled = false;
 
             var path = RivalProductionPolicy.ResourcePath(index);
@@ -67,6 +72,7 @@ namespace Afareet.Vehicle
             // rival renderer and left only underglow/trails on track.
             foreach (var renderer in primitiveRenderers)
                 if (renderer != null) renderer.enabled = true;
+            if (proceduralLodGroup != null) proceduralLodGroup.enabled = true;
             Debug.LogWarning(
                 $"AFAREET_UART004_PROCEDURAL_RIVAL_FALLBACK_ACTIVE variant={index + 1} " +
                 $"reason={reason} production=false");

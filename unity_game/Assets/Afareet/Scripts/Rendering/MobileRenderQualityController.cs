@@ -1,15 +1,33 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace Afareet.Rendering
 {
+    /// <summary>
+    /// Owns runtime quality: device auto-classification (DeviceTierPolicy),
+    /// persisted manual override + 30/60 FPS target (QualitySettingsService),
+    /// dynamic resolution and frame-time tier guardrails
+    /// (DynamicResolutionPolicy). Other systems consume
+    /// <see cref="CurrentBudget"/> / <see cref="TierChanged"/> only — see
+    /// docs/performance/QUALITY_TIER_CONTRACT.md.
+    /// Guardrail tier steps happen in Auto mode only, never above the
+    /// auto-detected ceiling, and reset when the player changes settings.
+    /// </summary>
     public sealed class MobileRenderQualityController : MonoBehaviour
     {
         private MobileRenderQualityConfig config;
         private MobileRenderProfile activeProfile;
+        private DynamicResolutionPolicy dynamicResolution;
+        private MobileRenderTier autoCeilingTier = MobileRenderTier.Mid;
+        private bool manualOverride;
+        private readonly Dictionary<int, float> authoredFarClipByCameraId = new();
 
         public static MobileRenderTier CurrentTier { get; private set; } = MobileRenderTier.Mid;
+        public static QualityTierBudget CurrentBudget { get; private set; }
+        public static float CurrentRenderScale { get; private set; } = 1f;
+        public static event Action<QualityTierBudget> TierChanged;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -20,6 +38,7 @@ namespace Afareet.Rendering
             host.AddComponent<MobileRenderQualityController>();
         }
 
+        /// <summary>Legacy QA hook: forces a tier via the old prefs key.</summary>
         public static void SetQaOverride(MobileRenderTier? tier)
         {
             if (tier.HasValue)
@@ -27,34 +46,63 @@ namespace Afareet.Rendering
             else
                 PlayerPrefs.DeleteKey(MobileRenderQualityPolicy.OverridePlayerPrefsKey);
             PlayerPrefs.Save();
+            ReloadFromSettings();
+        }
 
+        public static void ReloadFromSettings()
+        {
             var controller = FindFirstObjectByType<MobileRenderQualityController>();
             if (controller != null) controller.LoadSelectAndApply();
         }
 
-        private void OnEnable()
-        {
-            SceneManager.sceneLoaded += OnSceneLoaded;
-        }
-
-        private void OnDisable()
-        {
-            SceneManager.sceneLoaded -= OnSceneLoaded;
-        }
-
-        private void Start()
-        {
-            LoadSelectAndApply();
-        }
+        private void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
+        private void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
+        private void Start() => LoadSelectAndApply();
 
         private void OnApplicationFocus(bool focused)
         {
-            if (focused && activeProfile != null) Apply(CurrentTier, activeProfile);
+            if (focused && activeProfile != null) Apply(CurrentTier, activeProfile, resetDynamicResolution: false);
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             if (activeProfile != null) ConfigureCameras(activeProfile);
+        }
+
+        private void Update()
+        {
+            if (dynamicResolution == null || activeProfile == null) return;
+            using (AfareetPerfMarkers.QualityTick.Auto())
+            {
+                var action = dynamicResolution.Tick(
+                    Time.unscaledDeltaTime * 1000f, Time.unscaledDeltaTime);
+                switch (action)
+                {
+                    case DynamicResolutionAction.ScaleChanged:
+                        CurrentRenderScale = dynamicResolution.CurrentScale;
+                        ScalableBufferManager.ResizeBuffers(CurrentRenderScale, CurrentRenderScale);
+                        break;
+                    case DynamicResolutionAction.StepTierDown:
+                        if (!manualOverride && CurrentTier > MobileRenderTier.Low)
+                            StepTier(CurrentTier - 1);
+                        break;
+                    case DynamicResolutionAction.StepTierUp:
+                        if (!manualOverride && CurrentTier < autoCeilingTier)
+                            StepTier(CurrentTier + 1);
+                        break;
+                }
+            }
+        }
+
+        private void StepTier(MobileRenderTier tier)
+        {
+            using (AfareetPerfMarkers.QualityTierStep.Auto())
+            {
+                Debug.Log($"AFAREET_RENDER_QUALITY guardrail step {CurrentTier} -> {tier}");
+                CurrentTier = tier;
+                activeProfile = config.Profile(tier);
+                Apply(tier, activeProfile, resetDynamicResolution: true);
+            }
         }
 
         private void LoadSelectAndApply()
@@ -66,54 +114,105 @@ namespace Afareet.Rendering
             config = JsonUtility.FromJson<MobileRenderQualityConfig>(asset.text);
             MobileRenderQualityPolicy.ValidateConfig(config);
 
-            var storedOverride = PlayerPrefs.GetString(MobileRenderQualityPolicy.OverridePlayerPrefsKey, string.Empty);
-            if (MobileRenderQualityPolicy.TryParseOverride(storedOverride, out var forcedTier))
+            autoCeilingTier = DeviceTierPolicy.Classify(
+                config.selection,
+                SystemInfo.graphicsDeviceName,
+                SystemInfo.systemMemorySize,
+                SystemInfo.graphicsMemorySize,
+                SystemInfo.graphicsShaderLevel);
+
+            // Precedence: legacy QA override > settings manual tier > auto.
+            var qaOverride = PlayerPrefs.GetString(MobileRenderQualityPolicy.OverridePlayerPrefsKey, string.Empty);
+            if (MobileRenderQualityPolicy.TryParseOverride(qaOverride, out var forcedTier))
+            {
                 CurrentTier = forcedTier;
+                manualOverride = true;
+            }
+            else if (QualitySettingsService.ManualTier.HasValue)
+            {
+                CurrentTier = QualitySettingsService.ManualTier.Value;
+                manualOverride = true;
+            }
             else
-                CurrentTier = MobileRenderQualityPolicy.Select(
-                    config.selection,
-                    SystemInfo.systemMemorySize,
-                    SystemInfo.graphicsMemorySize,
-                    SystemInfo.graphicsShaderLevel);
+            {
+                CurrentTier = autoCeilingTier;
+                manualOverride = false;
+            }
 
             activeProfile = config.Profile(CurrentTier);
-            Apply(CurrentTier, activeProfile);
+            Apply(CurrentTier, activeProfile, resetDynamicResolution: true);
         }
 
-        private static void Apply(MobileRenderTier tier, MobileRenderProfile profile)
+        private int EffectiveTargetFps(MobileRenderProfile profile)
         {
-            Application.targetFrameRate = profile.targetFps;
-            QualitySettings.vSyncCount = 0;
-            QualitySettings.pixelLightCount = profile.pixelLightCount;
-            QualitySettings.shadowDistance = profile.shadowDistanceMeters;
-            QualitySettings.shadows = profile.shadowDistanceMeters <= 0f
-                ? ShadowQuality.Disable
-                : profile.softShadows ? ShadowQuality.All : ShadowQuality.HardOnly;
-            QualitySettings.shadowCascades = profile.shadowCascades;
-            QualitySettings.shadowResolution = (ShadowResolution)profile.shadowResolution;
-            QualitySettings.antiAliasing = profile.antiAliasing;
-            QualitySettings.anisotropicFiltering = (AnisotropicFiltering)profile.anisotropicMode;
-            QualitySettings.lodBias = profile.lodBias;
-            QualitySettings.maximumLODLevel = profile.maximumLodLevel;
-            QualitySettings.softParticles = profile.softParticles;
-            QualitySettings.realtimeReflectionProbes = profile.realtimeReflectionProbes;
-            Shader.globalMaximumLOD = profile.shaderMaximumLod;
-
-            ScalableBufferManager.ResizeBuffers(profile.renderScale, profile.renderScale);
-            ConfigureCameras(profile);
-
-            Debug.Log(
-                $"AFAREET_RENDER_QUALITY tier={tier} fps={profile.targetFps} scale={profile.renderScale:0.00} " +
-                $"lights={profile.pixelLightCount} shadows={profile.shadowDistanceMeters:0}m " +
-                $"aa={profile.antiAliasing} lodBias={profile.lodBias:0.00} shaderLod={profile.shaderMaximumLod}");
+            var fpsOverride = QualitySettingsService.FpsTargetOverride;
+            return fpsOverride == 30 || fpsOverride == 60 ? fpsOverride : profile.targetFps;
         }
 
-        private static void ConfigureCameras(MobileRenderProfile profile)
+        private void Apply(MobileRenderTier tier, MobileRenderProfile profile, bool resetDynamicResolution)
+        {
+            using (AfareetPerfMarkers.QualityApply.Auto())
+            {
+                var targetFps = EffectiveTargetFps(profile);
+                Application.targetFrameRate = targetFps;
+                QualitySettings.vSyncCount = 0;
+                QualitySettings.pixelLightCount = profile.pixelLightCount;
+                QualitySettings.shadowDistance = profile.shadowDistanceMeters;
+                QualitySettings.shadows = profile.shadowDistanceMeters <= 0f
+                    ? ShadowQuality.Disable
+                    : profile.softShadows ? ShadowQuality.All : ShadowQuality.HardOnly;
+                QualitySettings.shadowCascades = profile.shadowCascades;
+                QualitySettings.shadowResolution = (ShadowResolution)profile.shadowResolution;
+                QualitySettings.antiAliasing = profile.antiAliasing;
+                QualitySettings.anisotropicFiltering = (AnisotropicFiltering)profile.anisotropicMode;
+                QualitySettings.lodBias = profile.lodBias;
+                QualitySettings.maximumLODLevel = profile.maximumLodLevel;
+                QualitySettings.softParticles = profile.softParticles;
+                QualitySettings.realtimeReflectionProbes = profile.realtimeReflectionProbes;
+                Shader.globalMaximumLOD = profile.shaderMaximumLod;
+
+                // v1 configs carry no DRS floor: hold the authored scale.
+                var minScale = profile.minRenderScale > 0f ? profile.minRenderScale : profile.renderScale;
+                if (dynamicResolution == null)
+                    dynamicResolution = new DynamicResolutionPolicy(
+                        targetFps, profile.renderScale, minScale, profile.renderScale);
+                else
+                    dynamicResolution.Configure(targetFps, minScale, profile.renderScale);
+                if (resetDynamicResolution)
+                    dynamicResolution.ResetForTier(profile.renderScale);
+                CurrentRenderScale = dynamicResolution.CurrentScale;
+                ScalableBufferManager.ResizeBuffers(CurrentRenderScale, CurrentRenderScale);
+                ConfigureCameras(profile);
+
+                CurrentBudget = new QualityTierBudget(tier, profile, targetFps);
+                TierChanged?.Invoke(CurrentBudget);
+
+                Debug.Log(
+                    $"AFAREET_RENDER_QUALITY tier={tier} autoCeiling={autoCeilingTier} manual={manualOverride} " +
+                    $"fps={targetFps} scale={CurrentRenderScale:0.00}..{profile.renderScale:0.00} " +
+                    $"lights={profile.pixelLightCount}+{profile.vertexLightBudget}v shadows={profile.shadowDistanceMeters:0}m " +
+                    $"aa={profile.antiAliasing} lodBias={profile.lodBias:0.00} env={profile.envDetailDistanceMeters:0}m " +
+                    $"traffic={profile.maxTrafficVehicles} particles={profile.maxParticles} post={profile.postProcessingEnabled}");
+            }
+        }
+
+        private void ConfigureCameras(MobileRenderProfile profile)
         {
             foreach (var camera in Camera.allCameras)
             {
                 if (camera == null) continue;
-                camera.allowDynamicResolution = profile.renderScale < .999f;
+                camera.allowDynamicResolution = true;
+                // Env-detail ceiling as far clip, restored from the authored
+                // value when the tier steps back up.
+                var id = camera.GetInstanceID();
+                if (!authoredFarClipByCameraId.TryGetValue(id, out var authoredFar))
+                {
+                    authoredFar = camera.farClipPlane;
+                    authoredFarClipByCameraId[id] = authoredFar;
+                }
+                camera.farClipPlane = profile.envDetailDistanceMeters > 0f
+                    ? Math.Min(authoredFar, profile.envDetailDistanceMeters)
+                    : authoredFar;
             }
         }
     }

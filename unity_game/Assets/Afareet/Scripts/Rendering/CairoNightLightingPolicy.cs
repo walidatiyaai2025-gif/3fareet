@@ -144,6 +144,7 @@ namespace Afareet.Rendering
             MobileRenderTier.Low => new PracticalLightBudget(maxEnabled: 8, maxPixel: 2, cullDistanceMeters: 70f),
             MobileRenderTier.Mid => new PracticalLightBudget(maxEnabled: 12, maxPixel: 4, cullDistanceMeters: 95f),
             MobileRenderTier.High => new PracticalLightBudget(maxEnabled: 16, maxPixel: 6, cullDistanceMeters: 130f),
+            MobileRenderTier.Ultra => new PracticalLightBudget(maxEnabled: 20, maxPixel: 8, cullDistanceMeters: 160f),
             _ => throw new ArgumentOutOfRangeException(nameof(tier))
         };
 

@@ -33,7 +33,7 @@ namespace Afareet.Core
             "session_summary",
         };
 
-        /// <summary>Frame-time budget for a quality tier ("low"/"mid"/"high").</summary>
+        /// <summary>Frame-time budget for a quality tier ("low"/"mid"/"high"/"ultra").</summary>
         public static bool TryGetTierBudget(string tier, out float p95BudgetMs, out float p99BudgetMs)
         {
             switch ((tier ?? string.Empty).Trim().ToLowerInvariant())
@@ -50,6 +50,10 @@ namespace Afareet.Core
                 case "high":
                     p95BudgetMs = 16.7f;
                     p99BudgetMs = 20f;
+                    return true;
+                case "ultra":
+                    p95BudgetMs = 16.7f;
+                    p99BudgetMs = 18f;
                     return true;
                 default:
                     p95BudgetMs = 0f;
