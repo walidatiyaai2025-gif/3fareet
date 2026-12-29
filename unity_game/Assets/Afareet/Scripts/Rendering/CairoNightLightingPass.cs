@@ -126,17 +126,17 @@ namespace Afareet.Rendering
                     continue;
                 }
                 candidates.Add(new PracticalLightCandidate(
-                    light.GetInstanceID(),
+                    EntityId.ToULong(light.GetEntityId()),
                     Vector3.Distance(cameraPosition, light.transform.position),
                     light.intensity,
                     light.range));
             }
 
             var selected = CairoNightLightingPolicy.SelectEnabled(candidates, budget);
-            var selectedSet = new HashSet<int>(selected);
+            var selectedSet = new HashSet<ulong>(selected);
             foreach (var light in practicals)
             {
-                var id = light.GetInstanceID();
+                var id = EntityId.ToULong(light.GetEntityId());
                 if (!selectedSet.Contains(id))
                 {
                     light.enabled = false;

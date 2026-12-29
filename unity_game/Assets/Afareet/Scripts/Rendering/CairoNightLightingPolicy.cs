@@ -78,7 +78,7 @@ namespace Afareet.Rendering
 
     public readonly struct PracticalLightCandidate
     {
-        public PracticalLightCandidate(int id, float distanceMeters, float intensity, float rangeMeters)
+        public PracticalLightCandidate(ulong id, float distanceMeters, float intensity, float rangeMeters)
         {
             Id = id;
             DistanceMeters = distanceMeters;
@@ -86,7 +86,8 @@ namespace Afareet.Rendering
             RangeMeters = rangeMeters;
         }
 
-        public int Id { get; }
+        /// <summary>Full 64-bit Unity EntityId raw value (EntityId.ToULong); never truncated to int.</summary>
+        public ulong Id { get; }
         public float DistanceMeters { get; }
         public float Intensity { get; }
         public float RangeMeters { get; }
@@ -161,11 +162,11 @@ namespace Afareet.Rendering
         /// and culled beyond its distance. Ties break by lower id so the set
         /// is stable frame to frame for identical inputs.
         /// </summary>
-        public static List<int> SelectEnabled(
+        public static List<ulong> SelectEnabled(
             IReadOnlyList<PracticalLightCandidate> candidates, PracticalLightBudget budget)
         {
             if (candidates == null) throw new ArgumentNullException(nameof(candidates));
-            var scored = new List<(int id, float score)>();
+            var scored = new List<(ulong id, float score)>();
             for (var i = 0; i < candidates.Count; i++)
             {
                 var candidate = candidates[i];
@@ -183,7 +184,7 @@ namespace Afareet.Rendering
             });
 
             var count = Math.Min(scored.Count, Math.Max(0, budget.MaxEnabled));
-            var selected = new List<int>(count);
+            var selected = new List<ulong>(count);
             for (var i = 0; i < count; i++) selected.Add(scored[i].id);
             return selected;
         }

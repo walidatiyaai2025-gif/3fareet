@@ -6,7 +6,8 @@
     "Afareet.Vehicle",
     "Afareet.Race",
     "Afareet.UI",
-    "Afareet.CareerRuntime"
+    "Afareet.CareerRuntime",
+    "Afareet.Progression"
   ],
   "autoReferenced": true
 }
