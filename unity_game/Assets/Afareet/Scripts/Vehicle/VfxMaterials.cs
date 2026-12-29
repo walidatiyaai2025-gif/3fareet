@@ -24,6 +24,10 @@ namespace Afareet.Vehicle
         private static Material smokeAlpha;
         private static Material glowSprite;
         private static Material lightCone;
+        // Negative cache: a stripped/missing Resources shader must not cost
+        // a Resources.Load on every car spawn for the whole session.
+        private static bool particleShaderMissing;
+        private static bool glowShaderMissing;
 
         /// <summary>Alpha-blended soft particles: tire smoke, dust, spray.</summary>
         public static Material SoftAlpha()
@@ -67,9 +71,18 @@ namespace Afareet.Vehicle
 
         private static Material ParticleMaterial(Texture2D sprite, bool additive, string name)
         {
+            if (particleShaderMissing) return null;
             var shader = Resources.Load<Shader>("AfareetSoftParticle");
-            if (shader == null) return null;
-            var material = new Material(shader) { name = name };
+            if (shader == null)
+            {
+                particleShaderMissing = true;
+                return null;
+            }
+            var material = new Material(shader)
+            {
+                name = name,
+                hideFlags = HideFlags.DontSave,
+            };
             material.SetTexture("_MainTex", sprite);
             // UnityEngine.Rendering.BlendMode: SrcAlpha=5, One=1, OneMinusSrcAlpha=10.
             material.SetFloat("_SrcBlend", 5f);
@@ -80,9 +93,18 @@ namespace Afareet.Vehicle
 
         private static Material GlowMaterial(float mode, string name)
         {
+            if (glowShaderMissing) return null;
             var shader = Resources.Load<Shader>("AfareetGlowCone");
-            if (shader == null) return null;
-            var material = new Material(shader) { name = name };
+            if (shader == null)
+            {
+                glowShaderMissing = true;
+                return null;
+            }
+            var material = new Material(shader)
+            {
+                name = name,
+                hideFlags = HideFlags.DontSave,
+            };
             material.SetFloat("_Mode", mode);
             material.renderQueue = 3100;
             return material;
@@ -109,6 +131,7 @@ namespace Afareet.Vehicle
                 name = blotchy ? "AFAREET_SMOKE_SPRITE" : "AFAREET_SOFT_SPRITE",
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
             };
             var pixels = new Color32[size * size];
             for (var y = 0; y < size; y++)

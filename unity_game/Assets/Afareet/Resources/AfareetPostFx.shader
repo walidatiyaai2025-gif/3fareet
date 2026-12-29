@@ -18,6 +18,7 @@ Shader "Afareet/PostFx"
         _Vignette ("Vignette (intensity, smoothness)", Vector) = (0.36, 0.54, 0, 0)
         _ChromaticAberration ("Chromatic Aberration", Float) = 0
         _SpeedLines ("Speed Lines", Float) = 0
+        _RadialBlur ("Radial Blur (nitro, tier-scaled)", Range(0,1)) = 0
         _SpeedLineColor ("Speed Line Color", Color) = (0.65, 0.85, 1, 1)
         _Grain ("Film Grain", Float) = 0
         _Flash ("Edge Flash (rgb, amount)", Color) = (0, 0, 0, 0)
@@ -119,6 +120,7 @@ Shader "Afareet/PostFx"
             float4 _Vignette;
             float _ChromaticAberration;
             float _SpeedLines;
+            float _RadialBlur;
             fixed4 _SpeedLineColor;
             float _Grain;
             fixed4 _Flash;
@@ -154,23 +156,39 @@ Shader "Afareet/PostFx"
                 return frac((p3.x + p3.y) * p3.z);
             }
 
+            // Scene sample with optional CA fringe (nitro/impact only,
+            // amount resolved in C#; 0 = clean single tap).
+            float3 SampleScene(float2 uv, float2 centered, float dist)
+            {
+                if (_ChromaticAberration > 0.0001)
+                {
+                    float2 offset = centered * _ChromaticAberration * dist;
+                    return float3(tex2D(_MainTex, uv + offset).r,
+                                  tex2D(_MainTex, uv).g,
+                                  tex2D(_MainTex, uv - offset).b);
+                }
+                return tex2D(_MainTex, uv).rgb;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 float2 centered = i.uv - 0.5;
                 float2 radial = float2(centered.x * _Aspect, centered.y);
                 float dist = length(radial) * 1.4142;
 
-                float3 color;
-                if (_ChromaticAberration > 0.0001)
+                float3 color = SampleScene(i.uv, centered, dist);
+                // Radial (motion) blur at nitro (NFS §4/§10): 3 extra
+                // taps toward frame centre, periphery-weighted so the
+                // car/road centre stays sharp. Strength is tier-scaled
+                // and reduced-motion-gated in C# (Low = 0 = no taps).
+                if (_RadialBlur > 0.001)
                 {
-                    float2 offset = centered * _ChromaticAberration * dist;
-                    color.r = tex2D(_MainTex, i.uv + offset).r;
-                    color.g = tex2D(_MainTex, i.uv).g;
-                    color.b = tex2D(_MainTex, i.uv - offset).b;
-                }
-                else
-                {
-                    color = tex2D(_MainTex, i.uv).rgb;
+                    float mask = smoothstep(0.25, 1.0, dist);
+                    float2 step = -centered * _RadialBlur * 0.045 * mask;
+                    color = color * 0.4
+                        + SampleScene(i.uv + step, centered, dist) * 0.3
+                        + SampleScene(i.uv + step * 2.0, centered, dist) * 0.2
+                        + SampleScene(i.uv + step * 3.0, centered, dist) * 0.1;
                 }
 
                 color += tex2D(_BloomTex, i.uv).rgb * _BloomTint.rgb * _BloomIntensity;

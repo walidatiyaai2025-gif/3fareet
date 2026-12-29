@@ -15,15 +15,21 @@ namespace Afareet.Vehicle
     {
         private Camera targetCamera;
         private ChaseCamera chase;
-        private const float ProbeRadius = .28f;
-        private const float SurfacePadding = .18f;
-        private const float MinimumDistance = .35f;
-        private const float RecoverRatePerSecond = 3.5f;
-        private const float FocusHeightMeters = 1.2f;
-        private static readonly RaycastHit[] Hits = new RaycastHit[16];
+        public const float ProbeRadius = .28f;
+        // Padding must clear the 0.15 m near plane with margin; the old
+        // 0.18 m left only 0.03 m before the occluder entered the frustum.
+        public const float SurfacePadding = .24f;
+        public const float MinimumDistance = .35f;
+        public const float RecoverRatePerSecond = 3.5f;
+        public const float FocusHeightMeters = 1.2f;
+        // Fixed buffer, sized so dense city geometry along the probe
+        // cannot crowd the true nearest hit out of a 16-slot buffer
+        // (SphereCastNonAlloc fills arbitrary slots when saturated).
+        private static readonly RaycastHit[] Hits = new RaycastHit[32];
 
         private float smoothedDistance = -1f;
         private float nextResolveScan;
+        private float nextCameraValidate;
         private Transform smoothedTarget;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -38,6 +44,7 @@ namespace Afareet.Vehicle
         private void LateUpdate()
         {
             if (!ResolveCamera()) return;
+            if (chase.IsAttachedView) return; // hood/bumper mounts are rigid (Q3)
             var target = chase.Target;
             if (target == null) return;
 
@@ -61,6 +68,13 @@ namespace Afareet.Vehicle
             {
                 var hitTransform = Hits[i].collider == null ? null : Hits[i].collider.transform;
                 if (hitTransform == null || hitTransform.IsChildOf(target)) continue;
+                // Other vehicles are not occluders: a rival crossing
+                // behind the hero must not yank the camera into the car.
+                // Environment geometry (walls, guardrails, gantry legs)
+                // still pulls in. Brief rival clip-through is the lesser
+                // evil and matches arcade-camera convention.
+                if (Hits[i].collider.GetComponentInParent<ArcadeCarController>() != null)
+                    continue;
                 if (nearest >= 0f && Hits[i].distance >= nearest) continue;
                 nearest = Hits[i].distance;
             }
@@ -80,7 +94,21 @@ namespace Afareet.Vehicle
 
         private bool ResolveCamera()
         {
-            if (targetCamera != null && chase != null) return true;
+            if (targetCamera != null && chase != null)
+            {
+                // The cached camera can outlive its stage (menu/race
+                // cameras swap while both exist). Revalidate against
+                // Camera.main on a throttle instead of pulling in a
+                // camera nobody is looking through.
+                if (Time.unscaledTime < nextCameraValidate) return true;
+                nextCameraValidate = Time.unscaledTime + 0.25f;
+                var main = Camera.main;
+                if (main == null || main == targetCamera) return true;
+                targetCamera = null;
+                chase = null;
+                smoothedDistance = -1f;
+                smoothedTarget = null;
+            }
             if (Time.unscaledTime < nextResolveScan) return false;
             nextResolveScan = Time.unscaledTime + 0.25f;
             targetCamera = Camera.main;

@@ -76,11 +76,17 @@ namespace Afareet.Race.AI
             targetSpeedsKph[AiMath.WrapIndex(index, targetSpeedsKph.Length)];
 
         /// <summary>World XZ aim point: centreline + right * (line offset
-        /// + extra lateral, e.g. an overtake displacement).</summary>
+        /// + extra lateral, e.g. an overtake displacement). The total is
+        /// clamped to the usable half width: an overtake displacement can
+        /// never aim a rival onto the Q1 shoulder or through the
+        /// guardrail face (9.5 m on 14 m stages, 11.5 m on Ring Road).</summary>
         public AiVec2 AimPoint(int index, float extraLateralMeters)
         {
             var sample = SampleAt(index);
-            return sample.Position + sample.Right * (OffsetAt(index) + extraLateralMeters);
+            var lateral = AiMath.Clamp(
+                OffsetAt(index) + AiMath.Sanitize(extraLateralMeters, 0f),
+                -UsableHalfWidthMeters, UsableHalfWidthMeters);
+            return sample.Position + sample.Right * lateral;
         }
 
         /// <summary>Sample index nearest to an arc-length distance (wraps).</summary>
@@ -115,18 +121,69 @@ namespace Afareet.Race.AI
     {
         /// <summary>Car half width + safety margin kept from each road edge.</summary>
         public const float EdgeMarginMeters = 1.6f;
+        // Same-physics planning budgets, shared with the legacy planner
+        // (CornerSpeedPolicy) so no AI path assumes extra grip/braking.
         /// <summary>Sustained lateral acceleration budget in m/s^2.</summary>
-        public const float LateralAccelMetersPerSecond2 = 11f;
+        public const float LateralAccelMetersPerSecond2 =
+            CornerSpeedPolicy.LateralAccelMetersPerSecond2;
         /// <summary>Braking deceleration assumed by the backward pass, m/s^2.</summary>
-        public const float BrakingDecelMetersPerSecond2 = 7.5f;
-        public const float MinTargetSpeedKph = 32f;
+        public const float BrakingDecelMetersPerSecond2 =
+            CornerSpeedPolicy.BrakingDecelMetersPerSecond2;
+        public const float MinTargetSpeedKph = CornerSpeedPolicy.MinTargetSpeedKph;
         public const float DefaultMaxTargetSpeedKph = 155f;
+        /// <summary>Hard cap on any caller-supplied max target speed.
+        /// The player car tops out at 172.8 km/h (48 m/s) before nitro;
+        /// a rival line must never plan past it.</summary>
+        public const float MaxTargetSpeedCapKph = 165f;
+        // Q1 common width standard (docs/qa/Q1_TRACK_SURFACE_AUDIT.md):
+        // 14 m asphalt (18 m Ring Road), 2.5 m non-collidable shoulder,
+        // guardrail inner face at 9.5 m (11.5 m Ring Road). The racing
+        // line lives on asphalt only: usable = halfWidth - edge margin
+        // (5.4 m / 7.4 m), so apex/entry/exit offsets keep the whole car
+        // at least EdgeMarginMeters inside the asphalt edge and ~4 m
+        // from the guardrail face. The shoulder is recovery room, never
+        // a planned racing surface.
+        public const float Q1AsphaltHalfWidthMeters = 7f;
+        public const float Q1WideAsphaltHalfWidthMeters = 9f;
+        public const float Q1ShoulderWidthMeters = 2.5f;
+        public const float Q1GuardrailInnerFaceMeters =
+            Q1AsphaltHalfWidthMeters + Q1ShoulderWidthMeters;
+        /// <summary>Widest asphalt half width in the Q1 standard (18 m
+        /// Ring Road; NFS brief §2 caps straights at 18 m). Clamping the
+        /// input here means a caller passing the guardrail offset
+        /// (9.5/11.5 m) by mistake still cannot plan a line on the
+        /// shoulder.</summary>
+        public const float MaxRoadHalfWidthMeters = Q1WideAsphaltHalfWidthMeters;
+        /// <summary>Curvature ceiling (1/m): radius floor 8 m. Q1 relaxed
+        /// the hero centreline to a 15 m minimum radius; this floor only
+        /// stops a duplicated/degenerate waypoint spiking curvature and
+        /// saturating offset+speed at one sample.</summary>
+        public const float MaxCurvaturePerMeter = 0.125f;
+        /// <summary>Max lateral offset change per metre travelled. At
+        /// 25 m/s this is 5 m/s of lateral motion, already above the
+        /// brain's 1.6-4.2 m/s lateral rate limit; without it, dense
+        /// samples produced >3 m offset jumps between neighbours that
+        /// no same-physics car could follow without cutting the corner
+        /// or clipping the inside rail.</summary>
+        public const float MaxLateralSlopeMetersPerMeter = 0.20f;
 
         // Offset gains: curvature of a 90-degree corner sampled every
         // ~20 m is roughly 0.04 /m, so an apex gain of 180 saturates the
         // usable width at a hairpin while gentle sweepers use part of it.
         private const float ApexGain = 180f;
         private const float EntryExitGain = 70f;
+        // Distance-based curvature windows (metres along the centreline),
+        // NOT sample counts: Q1 waypoint spacing varies from the 4 m
+        // floor to sparse-straight gaps, and fixed +/-3..6-sample
+        // windows made the same corner produce a different line (and
+        // apex speed) at every spacing.
+        private const float ApexWindowMeters = 18f;
+        private const float EntryExitWindowNearMeters = 15f;
+        private const float EntryExitWindowFarMeters = 65f;
+        /// <summary>Corner-speed bias ceiling: stage bias (max 1.12 in
+        /// StageAiProfile) plus personality braking bravery in the brain
+        /// must stay inside the shared lateral-accel budget.</summary>
+        private const float MaxCornerSpeedBias = 1.15f;
 
         public static RacingLineData Build(
             IReadOnlyList<AiVec2> centerline,
@@ -143,12 +200,13 @@ namespace Afareet.Race.AI
                     throw new ArgumentException($"Centreline point {i} is not finite.", nameof(centerline));
 
             var count = centerline.Count;
-            var halfWidth = AiMath.Clamp(roadHalfWidthMeters, 3f, 14f);
+            var halfWidth = AiMath.Clamp(roadHalfWidthMeters, 3f, MaxRoadHalfWidthMeters);
             var usable = Math.Max(0.5f, halfWidth - EdgeMarginMeters);
             var usage = AiMath.Clamp01(lineUsage01);
-            var bias = AiMath.Clamp(cornerSpeedBias, 0.7f, 1.3f);
-            var maxSpeed = Math.Max(MinTargetSpeedKph + 1f,
-                AiMath.Sanitize(maxTargetSpeedKph, DefaultMaxTargetSpeedKph));
+            var bias = AiMath.Clamp(cornerSpeedBias, 0.7f, MaxCornerSpeedBias);
+            var maxSpeed = AiMath.Clamp(
+                AiMath.Sanitize(maxTargetSpeedKph, DefaultMaxTargetSpeedKph),
+                MinTargetSpeedKph + 1f, MaxTargetSpeedCapKph);
 
             // --- frames, arc length, curvature ---------------------------
             var samples = new CenterlineSample[count];
@@ -164,19 +222,31 @@ namespace Afareet.Race.AI
             var cumulative = 0f;
             for (var i = 0; i < count; i++)
             {
-                var previous = centerline[AiMath.WrapIndex(i - 1, count)];
                 var current = centerline[i];
-                var next = centerline[AiMath.WrapIndex(i + 1, count)];
+                // Direction anchors skip duplicated/near-duplicated
+                // waypoints (< 0.5 m away): AiVec2.Normalized maps a
+                // zero vector to north, which used to invent a heading
+                // (and erase or fabricate a corner) at duplicate
+                // samples. Sample count/order never changes, so the
+                // 1:1 index contract with TrackRuntime.Waypoints holds.
+                var previous = DistinctNeighbour(centerline, i, -1);
+                var next = DistinctNeighbour(centerline, i, 1);
                 var incoming = (current - previous).Normalized;
                 var outgoing = (next - current).Normalized;
-                var tangent = (incoming + outgoing).Normalized;
-                if (tangent.Length <= 0.0001f) tangent = outgoing;
+                var tangentSum = incoming + outgoing;
+                // Near-180-degree hairpin: the sum vanishes and
+                // Normalized would silently return north; keep the
+                // outgoing direction instead.
+                var tangent = tangentSum.Length <= 0.0001f
+                    ? outgoing : tangentSum.Normalized;
 
                 var dot = AiMath.Clamp(AiVec2.Dot(incoming, outgoing), -1f, 1f);
                 var angle = (float)Math.Acos(dot); // radians, unsigned
                 var sign = AiVec2.CrossY(incoming, outgoing) >= 0f ? 1f : -1f;
                 var meanSegment = 0.5f * (segmentLengths[AiMath.WrapIndex(i - 1, count)] + segmentLengths[i]);
-                var curvature = sign * angle / Math.Max(1f, meanSegment);
+                var curvature = AiMath.Clamp(
+                    sign * angle / Math.Max(1f, meanSegment),
+                    -MaxCurvaturePerMeter, MaxCurvaturePerMeter);
                 var severity = AiMath.Clamp01(angle / 1.92f); // ~110 degrees
 
                 samples[i] = new CenterlineSample(current, tangent, cumulative, curvature, severity);
@@ -187,13 +257,14 @@ namespace Afareet.Race.AI
             var offsets = new float[count];
             for (var i = 0; i < count; i++)
             {
-                var apex = AverageCurvature(samples, i - 1, i + 1);
-                var entry = AverageCurvature(samples, i + 3, i + 6); // corner ahead
-                var exit = AverageCurvature(samples, i - 6, i - 3);  // corner behind
+                var apex = AverageCurvatureNear(samples, segmentLengths, i, ApexWindowMeters);
+                var entry = AverageCurvatureWindow(samples, segmentLengths, i, 1);  // corner ahead
+                var exit = AverageCurvatureWindow(samples, segmentLengths, i, -1);  // corner behind
                 var raw = apex * ApexGain - (entry + exit) * EntryExitGain;
                 offsets[i] = AiMath.Clamp(raw, -usable, usable) * usage;
             }
             offsets = Smooth(offsets, passes: 2);
+            LimitLateralSlope(offsets, segmentLengths);
             for (var i = 0; i < count; i++)
                 offsets[i] = AiMath.Clamp(offsets[i], -usable, usable);
 
@@ -255,16 +326,111 @@ namespace Afareet.Race.AI
                 stage.CornerSpeedBias);
         }
 
-        private static float AverageCurvature(CenterlineSample[] samples, int from, int to)
+        /// <summary>Nearest centreline point at least 0.5 m from sample
+        /// i in the given direction (wraps; falls back to the immediate
+        /// neighbour if the whole loop is degenerate).</summary>
+        private static AiVec2 DistinctNeighbour(
+            IReadOnlyList<AiVec2> centerline, int i, int direction)
+        {
+            for (var step = 1; step < centerline.Count; step++)
+            {
+                var candidate = centerline[
+                    AiMath.WrapIndex(i + direction * step, centerline.Count)];
+                if ((candidate - centerline[i]).Length >= 0.5f) return candidate;
+            }
+            return centerline[AiMath.WrapIndex(i + direction, centerline.Count)];
+        }
+
+        /// <summary>Mean curvature within +/-windowMeters of sample i
+        /// (apex term). Always includes sample i itself.</summary>
+        private static float AverageCurvatureNear(
+            CenterlineSample[] samples, float[] segmentLengths,
+            int i, float windowMeters)
+        {
+            var sum = samples[i].SignedCurvature;
+            var n = 1;
+            for (var direction = -1; direction <= 1; direction += 2)
+            {
+                var distance = 0f;
+                var index = i;
+                for (var step = 0; step < samples.Length; step++)
+                {
+                    if (direction > 0)
+                    {
+                        distance += segmentLengths[index];
+                        index = AiMath.WrapIndex(index + 1, samples.Length);
+                    }
+                    else
+                    {
+                        index = AiMath.WrapIndex(index - 1, samples.Length);
+                        distance += segmentLengths[index];
+                    }
+                    if (distance > windowMeters) break;
+                    sum += samples[index].SignedCurvature;
+                    n++;
+                }
+            }
+            return sum / n;
+        }
+
+        /// <summary>Mean curvature in the entry/exit window
+        /// [EntryExitWindowNearMeters, EntryExitWindowFarMeters] metres
+        /// in the given direction. Sparse centreline with no sample in
+        /// the window falls back to the nearest sample that way, so the
+        /// outside-inside-outside shape survives coarse sampling.</summary>
+        private static float AverageCurvatureWindow(
+            CenterlineSample[] samples, float[] segmentLengths,
+            int i, int direction)
         {
             var sum = 0f;
             var n = 0;
-            for (var i = from; i <= to; i++)
+            var distance = 0f;
+            var index = i;
+            for (var step = 0; step < samples.Length; step++)
             {
-                sum += samples[AiMath.WrapIndex(i, samples.Length)].SignedCurvature;
+                if (direction > 0)
+                {
+                    distance += segmentLengths[index];
+                    index = AiMath.WrapIndex(index + 1, samples.Length);
+                }
+                else
+                {
+                    index = AiMath.WrapIndex(index - 1, samples.Length);
+                    distance += segmentLengths[index];
+                }
+                if (distance > EntryExitWindowFarMeters) break;
+                if (distance < EntryExitWindowNearMeters) continue;
+                sum += samples[index].SignedCurvature;
                 n++;
             }
-            return n == 0 ? 0f : sum / n;
+            if (n > 0) return sum / n;
+            return samples[AiMath.WrapIndex(i + direction, samples.Length)]
+                .SignedCurvature;
+        }
+
+        /// <summary>Forward/backward passes capping |offset change|
+        /// between neighbours at MaxLateralSlopeMetersPerMeter times
+        /// the segment length (see the constant for why).</summary>
+        private static void LimitLateralSlope(float[] offsets, float[] segmentLengths)
+        {
+            var count = offsets.Length;
+            for (var pass = 0; pass < 2; pass++)
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    var next = AiMath.WrapIndex(i + 1, count);
+                    var limit = MaxLateralSlopeMetersPerMeter * segmentLengths[i];
+                    offsets[next] = AiMath.Clamp(
+                        offsets[next], offsets[i] - limit, offsets[i] + limit);
+                }
+                for (var i = count - 1; i >= 0; i--)
+                {
+                    var next = AiMath.WrapIndex(i + 1, count);
+                    var limit = MaxLateralSlopeMetersPerMeter * segmentLengths[i];
+                    offsets[i] = AiMath.Clamp(
+                        offsets[i], offsets[next] - limit, offsets[next] + limit);
+                }
+            }
         }
 
         private static float[] Smooth(float[] values, int passes)

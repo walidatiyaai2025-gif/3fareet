@@ -17,7 +17,246 @@ namespace Afareet.Vehicle.Handling
         /// <summary>Heavy, huge straight-line shove, lazy turn-in, slides wide.</summary>
         Muscle = 3,
         /// <summary>Built to slide: low rear grip, big counter-steer window.</summary>
-        DriftTuned = 4
+        DriftTuned = 4,
+        /// <summary>Appended (never renumber above: serialized prefabs and
+        /// saves store the integer). Beyond Super: highest top speed,
+        /// shortest shifts, most downforce, least forgiving at the limit.</summary>
+        Hyper = 5
+    }
+
+    /// <summary>
+    /// Data-driven powertrain + driven-tyre tuning for one class (Q2):
+    /// RPM/gear model, shift cut, launch/burnout, reverse and accel
+    /// taper, brake-reverse transition, ABS, and the tyre grip-curve
+    /// shape consumed via HandlingMath.TireGripCurveScale /
+    /// CombinedSlipScale. One table per class in
+    /// <see cref="DefaultFor"/>; policies contain no per-class magic.
+    /// </summary>
+    public readonly struct PowertrainTuning
+    {
+        public PowertrainTuning(
+            float idleRpm, float redlineRpm, int gearCount,
+            float firstGearTopSpeedRatio, float downshiftRpmFraction,
+            float shiftDurationSeconds, float shiftTorqueScale,
+            float rpmResponsePerSecond,
+            float launchRpm, float launchInitialTorqueScale,
+            float launchRampSeconds, float launchBoostTorqueScale,
+            float launchBoostSeconds, float burnoutChargeSeconds,
+            float burnoutTorqueScale,
+            float reverseAccelerationScale,
+            float accelerationTaperAtLaunch,
+            float accelerationTaperAtTopSpeed,
+            float brakeReverseTransitionSpeedMetersPerSecond,
+            float absMinimumSpeedMetersPerSecond,
+            float absPulseFrequencyHz, float absModulationDepth,
+            float absSurfaceGripThreshold,
+            float tirePeakSlipAngleDegrees,
+            float tireResidualSlipAngleDegrees,
+            float tireResidualGripFraction,
+            float tireLateralCapacityMetersPerSecondSquared)
+        {
+            IdleRpm = idleRpm;
+            RedlineRpm = redlineRpm;
+            GearCount = gearCount;
+            FirstGearTopSpeedRatio = firstGearTopSpeedRatio;
+            DownshiftRpmFraction = downshiftRpmFraction;
+            ShiftDurationSeconds = shiftDurationSeconds;
+            ShiftTorqueScale = shiftTorqueScale;
+            RpmResponsePerSecond = rpmResponsePerSecond;
+            LaunchRpm = launchRpm;
+            LaunchInitialTorqueScale = launchInitialTorqueScale;
+            LaunchRampSeconds = launchRampSeconds;
+            LaunchBoostTorqueScale = launchBoostTorqueScale;
+            LaunchBoostSeconds = launchBoostSeconds;
+            BurnoutChargeSeconds = burnoutChargeSeconds;
+            BurnoutTorqueScale = burnoutTorqueScale;
+            ReverseAccelerationScale = reverseAccelerationScale;
+            AccelerationTaperAtLaunch = accelerationTaperAtLaunch;
+            AccelerationTaperAtTopSpeed = accelerationTaperAtTopSpeed;
+            BrakeReverseTransitionSpeedMetersPerSecond =
+                brakeReverseTransitionSpeedMetersPerSecond;
+            AbsMinimumSpeedMetersPerSecond = absMinimumSpeedMetersPerSecond;
+            AbsPulseFrequencyHz = absPulseFrequencyHz;
+            AbsModulationDepth = absModulationDepth;
+            AbsSurfaceGripThreshold = absSurfaceGripThreshold;
+            TirePeakSlipAngleDegrees = tirePeakSlipAngleDegrees;
+            TireResidualSlipAngleDegrees = tireResidualSlipAngleDegrees;
+            TireResidualGripFraction = tireResidualGripFraction;
+            TireLateralCapacityMetersPerSecondSquared =
+                tireLateralCapacityMetersPerSecondSquared;
+            Validate();
+        }
+
+        public float IdleRpm { get; }
+        public float RedlineRpm { get; }
+        public int GearCount { get; }
+        /// <summary>Gear tops form a geometric ladder from this fraction
+        /// of top speed (1st) to 1.0 (top gear).</summary>
+        public float FirstGearTopSpeedRatio { get; }
+        /// <summary>RPM fraction (of redline) the engine drops to after an
+        /// upshift; also the in-gear entry fraction above 1st.</summary>
+        public float DownshiftRpmFraction { get; }
+        public float ShiftDurationSeconds { get; }
+        /// <summary>Drive torque retained while shifting, 0..1.</summary>
+        public float ShiftTorqueScale { get; }
+        public float RpmResponsePerSecond { get; }
+        /// <summary>Rev target while holding a burnout / launch.</summary>
+        public float LaunchRpm { get; }
+        /// <summary>Torque scale at the first instant of a plain launch;
+        /// ramps to 1 over <see cref="LaunchRampSeconds"/> (traction).</summary>
+        public float LaunchInitialTorqueScale { get; }
+        public float LaunchRampSeconds { get; }
+        /// <summary>Torque scale after releasing a charged burnout.</summary>
+        public float LaunchBoostTorqueScale { get; }
+        public float LaunchBoostSeconds { get; }
+        /// <summary>Seconds of held burnout to reach full charge.</summary>
+        public float BurnoutChargeSeconds { get; }
+        /// <summary>Drive retained while burning out (mostly wheelspin).</summary>
+        public float BurnoutTorqueScale { get; }
+        /// <summary>Reverse drive as a fraction of forward acceleration.
+        /// Replaces the old hard-coded 0.45 in the step policy.</summary>
+        public float ReverseAccelerationScale { get; }
+        public float AccelerationTaperAtLaunch { get; }
+        public float AccelerationTaperAtTopSpeed { get; }
+        /// <summary>At/below this forward speed the brake pedal becomes
+        /// reverse drive (one-button brake/reverse); above it, braking.</summary>
+        public float BrakeReverseTransitionSpeedMetersPerSecond { get; }
+        public float AbsMinimumSpeedMetersPerSecond { get; }
+        public float AbsPulseFrequencyHz { get; }
+        /// <summary>Peak brake-force modulation depth under ABS, 0..1.</summary>
+        public float AbsModulationDepth { get; }
+        /// <summary>ABS only intervenes when surface grip multiplier is
+        /// below this (lock risk); dry asphalt braking is untouched.</summary>
+        public float AbsSurfaceGripThreshold { get; }
+        public float TirePeakSlipAngleDegrees { get; }
+        public float TireResidualSlipAngleDegrees { get; }
+        public float TireResidualGripFraction { get; }
+        /// <summary>Lateral-acceleration capacity for the friction
+        /// circle (combined-slip) denominator, m/s^2.</summary>
+        public float TireLateralCapacityMetersPerSecondSquared { get; }
+
+        public void Validate()
+        {
+            RequireFinite(IdleRpm, nameof(IdleRpm));
+            RequireFinite(RedlineRpm, nameof(RedlineRpm));
+            if (IdleRpm <= 0f || RedlineRpm <= IdleRpm)
+                throw new ArgumentOutOfRangeException(nameof(RedlineRpm));
+            if (GearCount < 1 || GearCount > 10)
+                throw new ArgumentOutOfRangeException(nameof(GearCount));
+            RequireRange(FirstGearTopSpeedRatio, 0.02f, 1f,
+                nameof(FirstGearTopSpeedRatio));
+            if (GearCount > 1 && FirstGearTopSpeedRatio >= 1f)
+                throw new ArgumentOutOfRangeException(nameof(FirstGearTopSpeedRatio));
+            RequireRange(DownshiftRpmFraction, 0.1f, 0.95f,
+                nameof(DownshiftRpmFraction));
+            RequireRange(ShiftDurationSeconds, 0f, 2f, nameof(ShiftDurationSeconds));
+            RequireRange(ShiftTorqueScale, 0f, 1f, nameof(ShiftTorqueScale));
+            RequirePositive(RpmResponsePerSecond, nameof(RpmResponsePerSecond));
+            RequireRange(LaunchRpm, IdleRpm, RedlineRpm, nameof(LaunchRpm));
+            RequireRange(LaunchInitialTorqueScale, 0f, 1.5f,
+                nameof(LaunchInitialTorqueScale));
+            RequireRange(LaunchRampSeconds, 0f, 5f, nameof(LaunchRampSeconds));
+            RequireRange(LaunchBoostTorqueScale, 0f, 2f,
+                nameof(LaunchBoostTorqueScale));
+            RequireRange(LaunchBoostSeconds, 0f, 5f, nameof(LaunchBoostSeconds));
+            RequirePositive(BurnoutChargeSeconds, nameof(BurnoutChargeSeconds));
+            RequireRange(BurnoutTorqueScale, 0f, 1f, nameof(BurnoutTorqueScale));
+            RequireRange(ReverseAccelerationScale, 0f, 1f,
+                nameof(ReverseAccelerationScale));
+            RequirePositive(AccelerationTaperAtLaunch,
+                nameof(AccelerationTaperAtLaunch));
+            RequireRange(AccelerationTaperAtTopSpeed, 0f,
+                AccelerationTaperAtLaunch, nameof(AccelerationTaperAtTopSpeed));
+            RequireRange(BrakeReverseTransitionSpeedMetersPerSecond, 0f, 10f,
+                nameof(BrakeReverseTransitionSpeedMetersPerSecond));
+            RequireRange(AbsMinimumSpeedMetersPerSecond, 0f, 50f,
+                nameof(AbsMinimumSpeedMetersPerSecond));
+            RequirePositive(AbsPulseFrequencyHz, nameof(AbsPulseFrequencyHz));
+            RequireRange(AbsModulationDepth, 0f, 0.9f, nameof(AbsModulationDepth));
+            RequireRange(AbsSurfaceGripThreshold, 0f, 2f,
+                nameof(AbsSurfaceGripThreshold));
+            RequirePositive(TirePeakSlipAngleDegrees,
+                nameof(TirePeakSlipAngleDegrees));
+            RequireFinite(TireResidualSlipAngleDegrees,
+                nameof(TireResidualSlipAngleDegrees));
+            if (TireResidualSlipAngleDegrees <= TirePeakSlipAngleDegrees)
+                throw new ArgumentOutOfRangeException(
+                    nameof(TireResidualSlipAngleDegrees));
+            RequireRange(TireResidualGripFraction, 0f, 1f,
+                nameof(TireResidualGripFraction));
+            RequirePositive(TireLateralCapacityMetersPerSecondSquared,
+                nameof(TireLateralCapacityMetersPerSecondSquared));
+        }
+
+        internal static void RequireFinite(float value, string name)
+        {
+            // NaN fails every range comparison, so finiteness is checked
+            // explicitly first everywhere in this file.
+            if (float.IsNaN(value) || float.IsInfinity(value))
+                throw new ArgumentOutOfRangeException(name);
+        }
+
+        private static void RequirePositive(float value, string name)
+        {
+            RequireFinite(value, name);
+            if (value <= 0f) throw new ArgumentOutOfRangeException(name);
+        }
+
+        private static void RequireRange(float value, float min, float max, string name)
+        {
+            RequireFinite(value, name);
+            if (value < min || value > max)
+                throw new ArgumentOutOfRangeException(name);
+        }
+
+        /// <summary>Per-class powertrain table. Street preserves the
+        /// legacy constants exactly (taper 1.18-&gt;0.38, reverse 0.45).</summary>
+        public static PowertrainTuning DefaultFor(CarClass carClass)
+        {
+            switch (carClass)
+            {
+                case CarClass.Sport:
+                    return new PowertrainTuning(
+                        950f, 7200f, 7, 0.16f, 0.58f, 0.22f, 0.30f, 7.5f,
+                        3800f, 0.85f, 0.42f, 1.20f, 0.8f, 1.0f, 0.15f,
+                        0.45f, 1.20f, 0.40f, 1.2f, 6f, 10f, 0.16f, 0.85f,
+                        7.5f, 26f, 0.58f, 28f);
+                case CarClass.Super:
+                    return new PowertrainTuning(
+                        1000f, 8200f, 7, 0.15f, 0.60f, 0.18f, 0.35f, 9f,
+                        4500f, 0.88f, 0.35f, 1.22f, 0.7f, 0.9f, 0.12f,
+                        0.42f, 1.22f, 0.42f, 1.2f, 6f, 11f, 0.15f, 0.85f,
+                        7f, 24f, 0.62f, 34f);
+                case CarClass.Muscle:
+                    // Low redline, long lazy shifts, burnout king.
+                    return new PowertrainTuning(
+                        750f, 5800f, 6, 0.20f, 0.52f, 0.32f, 0.20f, 5f,
+                        3000f, 0.78f, 0.60f, 1.25f, 1.0f, 1.4f, 0.10f,
+                        0.48f, 1.25f, 0.36f, 1.2f, 6f, 8f, 0.20f, 0.85f,
+                        9f, 32f, 0.50f, 22f);
+                case CarClass.DriftTuned:
+                    return new PowertrainTuning(
+                        900f, 7000f, 6, 0.17f, 0.57f, 0.24f, 0.28f, 7f,
+                        4000f, 0.84f, 0.45f, 1.18f, 0.8f, 1.0f, 0.18f,
+                        0.45f, 1.18f, 0.38f, 1.2f, 6f, 10f, 0.16f, 0.85f,
+                        10f, 38f, 0.45f, 26f);
+                case CarClass.Hyper:
+                    return new PowertrainTuning(
+                        1100f, 9000f, 8, 0.13f, 0.62f, 0.14f, 0.40f, 10.5f,
+                        5200f, 0.90f, 0.30f, 1.24f, 0.65f, 0.8f, 0.12f,
+                        0.40f, 1.24f, 0.45f, 1.2f, 6f, 12f, 0.14f, 0.85f,
+                        6.5f, 22f, 0.66f, 40f);
+                case CarClass.Street:
+                default:
+                    // Unknown values fall back to Street powertrain data;
+                    // the profile constructor rejects undefined classes.
+                    return new PowertrainTuning(
+                        900f, 6500f, 6, 0.18f, 0.55f, 0.28f, 0.25f, 6f,
+                        3200f, 0.82f, 0.50f, 1.18f, 0.8f, 1.2f, 0.15f,
+                        0.45f, 1.18f, 0.38f, 1.2f, 6f, 9f, 0.18f, 0.85f,
+                        8f, 28f, 0.55f, 24f);
+            }
+        }
     }
 
     /// <summary>
@@ -69,6 +308,8 @@ namespace Afareet.Vehicle.Handling
         public float HandbrakeDecelerationMetersPerSecondSquared { get; }
         /// <summary>Rear grip retained while the handbrake is held, 0..1.</summary>
         public float HandbrakeRearGripScale { get; }
+        /// <summary>RPM/gear/launch/brake/tyre-curve tuning (Q2).</summary>
+        public PowertrainTuning Powertrain { get; }
 
         public CarClassTuningProfile(
             CarClass carClass,
@@ -95,7 +336,8 @@ namespace Afareet.Vehicle.Handling
             float nitroConsumptionPerSecond,
             float nitroRefillPerSecond,
             float handbrakeDecelerationMetersPerSecondSquared,
-            float handbrakeRearGripScale)
+            float handbrakeRearGripScale,
+            PowertrainTuning? powertrain = null)
         {
             Class = carClass;
             MassKilograms = massKilograms;
@@ -122,11 +364,41 @@ namespace Afareet.Vehicle.Handling
             NitroRefillPerSecond = nitroRefillPerSecond;
             HandbrakeDecelerationMetersPerSecondSquared = handbrakeDecelerationMetersPerSecondSquared;
             HandbrakeRearGripScale = handbrakeRearGripScale;
+            Powertrain = powertrain ?? PowertrainTuning.DefaultFor(carClass);
             Validate();
         }
 
         public void Validate()
         {
+            if (Class < CarClass.Street || Class > CarClass.Hyper)
+                throw new ArgumentOutOfRangeException(nameof(Class));
+            // NaN/Infinity slip through every comparison below; reject
+            // them explicitly for every numeric field.
+            PowertrainTuning.RequireFinite(MassKilograms, nameof(MassKilograms));
+            PowertrainTuning.RequireFinite(WheelbaseMeters, nameof(WheelbaseMeters));
+            PowertrainTuning.RequireFinite(TrackWidthMeters, nameof(TrackWidthMeters));
+            PowertrainTuning.RequireFinite(CenterOfGravityHeightMeters, nameof(CenterOfGravityHeightMeters));
+            PowertrainTuning.RequireFinite(StaticFrontLoadShare, nameof(StaticFrontLoadShare));
+            PowertrainTuning.RequireFinite(MaxSpeedMetersPerSecond, nameof(MaxSpeedMetersPerSecond));
+            PowertrainTuning.RequireFinite(AccelerationMetersPerSecondSquared, nameof(AccelerationMetersPerSecondSquared));
+            PowertrainTuning.RequireFinite(BrakeDecelerationMetersPerSecondSquared, nameof(BrakeDecelerationMetersPerSecondSquared));
+            PowertrainTuning.RequireFinite(ReverseMaxSpeedMetersPerSecond, nameof(ReverseMaxSpeedMetersPerSecond));
+            PowertrainTuning.RequireFinite(LowSpeedYawRateDegreesPerSecond, nameof(LowSpeedYawRateDegreesPerSecond));
+            PowertrainTuning.RequireFinite(HighSpeedYawRateDegreesPerSecond, nameof(HighSpeedYawRateDegreesPerSecond));
+            PowertrainTuning.RequireFinite(SteerAttackPerSecond, nameof(SteerAttackPerSecond));
+            PowertrainTuning.RequireFinite(SteerReleasePerSecond, nameof(SteerReleasePerSecond));
+            PowertrainTuning.RequireFinite(GripPerSecond, nameof(GripPerSecond));
+            PowertrainTuning.RequireFinite(DriftGripPerSecond, nameof(DriftGripPerSecond));
+            PowertrainTuning.RequireFinite(DriftTargetSlipAngleDegrees, nameof(DriftTargetSlipAngleDegrees));
+            PowertrainTuning.RequireFinite(CounterSteerAuthority, nameof(CounterSteerAuthority));
+            PowertrainTuning.RequireFinite(DownforceGripAtTopSpeed, nameof(DownforceGripAtTopSpeed));
+            PowertrainTuning.RequireFinite(NitroForceMetersPerSecondSquared, nameof(NitroForceMetersPerSecondSquared));
+            PowertrainTuning.RequireFinite(NitroTopSpeedMultiplier, nameof(NitroTopSpeedMultiplier));
+            PowertrainTuning.RequireFinite(NitroConsumptionPerSecond, nameof(NitroConsumptionPerSecond));
+            PowertrainTuning.RequireFinite(NitroRefillPerSecond, nameof(NitroRefillPerSecond));
+            PowertrainTuning.RequireFinite(HandbrakeDecelerationMetersPerSecondSquared, nameof(HandbrakeDecelerationMetersPerSecondSquared));
+            PowertrainTuning.RequireFinite(HandbrakeRearGripScale, nameof(HandbrakeRearGripScale));
+            Powertrain.Validate();
             if (MassKilograms <= 0f) throw new ArgumentOutOfRangeException(nameof(MassKilograms));
             if (WheelbaseMeters <= 0f) throw new ArgumentOutOfRangeException(nameof(WheelbaseMeters));
             if (TrackWidthMeters <= 0f) throw new ArgumentOutOfRangeException(nameof(TrackWidthMeters));
@@ -221,6 +493,14 @@ namespace Afareet.Vehicle.Handling
                         8.5f, 1.6f, 42f, 0.85f, 0.12f,
                         24f, 1.20f, 0.20f, 0.07f,
                         19f, 0.18f);
+                case CarClass.Hyper:
+                    return new CarClassTuningProfile(
+                        carClass, 1420f, 2.80f, 1.72f, 0.40f, 0.45f,
+                        78f, 52f, 60f, 17f,
+                        98f, 34f, 9f, 11.5f,
+                        11.5f, 3.2f, 29f, 0.58f, 0.45f,
+                        38f, 1.27f, 0.32f, 0.04f,
+                        21f, 0.34f);
                 default:
                     throw new ArgumentOutOfRangeException(nameof(carClass), carClass, null);
             }
@@ -271,7 +551,8 @@ namespace Afareet.Vehicle.Handling
                 b.NitroConsumptionPerSecond,
                 b.NitroRefillPerSecond * driftScale,
                 b.HandbrakeDecelerationMetersPerSecondSquared,
-                b.HandbrakeRearGripScale);
+                b.HandbrakeRearGripScale,
+                b.Powertrain);
         }
 
         /// <summary>
@@ -315,7 +596,8 @@ namespace Afareet.Vehicle.Handling
                 NitroConsumptionPerSecond * ValidScale(nitroConsumptionScale),
                 NitroRefillPerSecond * ValidScale(nitroRechargeScale),
                 HandbrakeDecelerationMetersPerSecondSquared,
-                HandbrakeRearGripScale);
+                HandbrakeRearGripScale,
+                Powertrain);
         }
 
         private static float ValidScale(float scale) =>
@@ -325,7 +607,9 @@ namespace Afareet.Vehicle.Handling
 
         private static float StatScale(float stat)
         {
-            return 0.8f + (0.4f * HandlingMath.Clamp01(stat));
+            // A corrupt/NaN catalog stat is neutral (0.5), not minimum.
+            var safe = float.IsNaN(stat) || float.IsInfinity(stat) ? 0.5f : stat;
+            return 0.8f + (0.4f * HandlingMath.Clamp01(safe));
         }
     }
 }

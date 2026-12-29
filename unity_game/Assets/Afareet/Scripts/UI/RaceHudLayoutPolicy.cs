@@ -184,25 +184,26 @@ namespace Afareet.UI
         {
             if (float.IsNaN(usableWidth) || usableWidth < 320f)
                 usableWidth = 320f;
-            float[] preferred = { 92f, 92f, 132f, 132f, 112f, 132f, 148f };
+            // Locals only: this runs from OnGUI (several calls/frame), so
+            // the previous preferred[]/w[] arrays allocated per call.
+            const float preferredTotal = 92f + 92f + 132f + 132f + 112f + 132f + 148f;
             var gaps = TouchButtonGap * 5f; // 3 left + 2 right internal gaps
-            var preferredTotal = gaps + TouchClusterCenterGap;
-            foreach (var width in preferred) preferredTotal += width;
             var scale = Mathf.Clamp((usableWidth - gaps - TouchClusterCenterGap) /
-                                    (preferredTotal - gaps - TouchClusterCenterGap), .45f, 1f);
-            var w = new float[preferred.Length];
-            for (var i = 0; i < preferred.Length; i++) w[i] = preferred[i] * scale;
+                                    preferredTotal, .45f, 1f);
+            float leftW = 92f * scale, rightW = 92f * scale;
+            float brakeW = 132f * scale, recoverW = 132f * scale;
+            float driftW = 112f * scale, nitroW = 132f * scale, throttleW = 148f * scale;
 
             var layout = new TouchButtonLayout();
             var x = 0f;
-            layout.Left = new Rect(x, rowY, w[0], TouchRowHeight); x += w[0] + TouchButtonGap;
-            layout.Right = new Rect(x, rowY, w[1], TouchRowHeight); x += w[1] + TouchButtonGap;
-            layout.BrakeReverse = new Rect(x, rowY, w[2], TouchRowHeight); x += w[2] + TouchButtonGap;
-            layout.Recover = new Rect(x, rowY, w[3], TouchRowHeight);
-            var rightX = usableWidth - (w[4] + w[5] + w[6] + TouchButtonGap * 2f);
-            layout.Drift = new Rect(rightX, rowY, w[4], TouchRowHeight);
-            layout.Nitro = new Rect(rightX + w[4] + TouchButtonGap, rowY, w[5], TouchRowHeight);
-            layout.Throttle = new Rect(usableWidth - w[6], rowY, w[6], TouchRowHeight);
+            layout.Left = new Rect(x, rowY, leftW, TouchRowHeight); x += leftW + TouchButtonGap;
+            layout.Right = new Rect(x, rowY, rightW, TouchRowHeight); x += rightW + TouchButtonGap;
+            layout.BrakeReverse = new Rect(x, rowY, brakeW, TouchRowHeight); x += brakeW + TouchButtonGap;
+            layout.Recover = new Rect(x, rowY, recoverW, TouchRowHeight);
+            var rightX = usableWidth - (driftW + nitroW + throttleW + TouchButtonGap * 2f);
+            layout.Drift = new Rect(rightX, rowY, driftW, TouchRowHeight);
+            layout.Nitro = new Rect(rightX + driftW + TouchButtonGap, rowY, nitroW, TouchRowHeight);
+            layout.Throttle = new Rect(usableWidth - throttleW, rowY, throttleW, TouchRowHeight);
             return layout;
         }
 
@@ -246,6 +247,66 @@ namespace Afareet.UI
         /// opted in. Release/trial APKs never draw debug text.</summary>
         public static bool DebugOverlayVisible(bool isEditor, bool isDebugBuild, bool optedIn) =>
             isEditor || (isDebugBuild && optedIn);
+
+        // ---- RTL + readability (NFS §12: correct Arabic RTL, minimal HUD) ----
+
+        /// <summary>Smallest telemetry font in reference units; below this
+        /// speed/time readouts stop being glanceable at racing speed.</summary>
+        public const int MinimumHudFontSize = 18;
+        public const float MinimumContrastRatio = 4.5f;
+        public const float MinimumLargeTextContrastRatio = 3f;
+
+        public static int ReadableFontSize(int baseFontSize, float requestedScale) =>
+            Mathf.Max(MinimumHudFontSize, ScaledFontSize(baseFontSize, requestedScale));
+
+        public static bool IsRtlLanguageCode(string languageCode)
+        {
+            if (string.IsNullOrEmpty(languageCode)) return false;
+            var code = languageCode.Trim().ToLowerInvariant();
+            return code.StartsWith("ar") || code.StartsWith("ur") ||
+                   code.StartsWith("fa") || code.StartsWith("he");
+        }
+
+        /// <summary>Mirror a reference-space rect for RTL locales so the
+        /// leading panel (position) sits at the reading-start edge. Touch
+        /// clusters are NOT mirrored: pedals/steering are muscle memory.</summary>
+        public static Rect MirrorRectForRtl(Rect rect, bool isRtl) =>
+            isRtl
+                ? new Rect(ReferenceWidth - rect.xMax, rect.y, rect.width, rect.height)
+                : rect;
+
+        public static Rect PositionPanelRectFor(bool isRtl) => MirrorRectForRtl(PositionPanelRect, isRtl);
+        public static Rect TimePanelRectFor(bool isRtl) => MirrorRectForRtl(TimePanelRect, isRtl);
+        public static Rect SpeedPanelRectFor(bool isRtl) => MirrorRectForRtl(SpeedPanelRect, isRtl);
+        public static Rect SpiritPanelRectFor(bool isRtl) => MirrorRectForRtl(SpiritPanelRect, isRtl);
+
+        /// <summary>WCAG contrast ratio (1..21) for HUD text over its panel;
+        /// cyan/gold on dark glass must clear MinimumContrastRatio.</summary>
+        public static float ContrastRatio(Color foreground, Color background)
+        {
+            var a = RelativeLuminance(foreground);
+            var b = RelativeLuminance(background);
+            var lighter = Mathf.Max(a, b);
+            var darker = Mathf.Min(a, b);
+            return (lighter + .05f) / (darker + .05f);
+        }
+
+        public static bool MeetsMinimumContrast(Color foreground, Color background,
+            bool largeText = false) =>
+            ContrastRatio(foreground, background) >=
+            (largeText ? MinimumLargeTextContrastRatio : MinimumContrastRatio);
+
+        private static float RelativeLuminance(Color color) =>
+            .2126f * Linearize(color.r) + .7152f * Linearize(color.g) +
+            .0722f * Linearize(color.b);
+
+        private static float Linearize(float channel)
+        {
+            channel = Mathf.Clamp01(channel);
+            return channel <= .03928f
+                ? channel / 12.92f
+                : Mathf.Pow((channel + .055f) / 1.055f, 2.4f);
+        }
 
         /// <summary>
         /// The whole reference layout is valid only if no telemetry panel,

@@ -28,5 +28,24 @@ namespace Afareet.UI
 
         public static bool CanRestart(RaceRoundPhase phase) =>
             phase == RaceRoundPhase.Results;
+
+        /// <summary>Transient drift/score callouts (NFS §12 minimal HUD):
+        /// visible briefly, then gone — never a permanent panel. Duration
+        /// is clamped so a bad caller value cannot pin text over the road
+        /// or flash it for a single frame.</summary>
+        public static bool TransientMessageVisible(float elapsedSeconds, float durationSeconds)
+        {
+            if (float.IsNaN(elapsedSeconds) || float.IsInfinity(elapsedSeconds) ||
+                float.IsNaN(durationSeconds) || float.IsInfinity(durationSeconds))
+                return false;
+            var duration = durationSeconds < .8f ? .8f
+                : durationSeconds > 3.5f ? 3.5f : durationSeconds;
+            return elapsedSeconds >= 0f && elapsedSeconds < duration;
+        }
+
+        /// <summary>Pause/results dim the driving HUD instead of stacking
+        /// readable telemetry behind the overlay panel.</summary>
+        public static bool HudDimmedForOverlay(RaceOverlayMode mode) =>
+            mode != RaceOverlayMode.Hidden;
     }
 }

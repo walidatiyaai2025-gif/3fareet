@@ -7,8 +7,14 @@ namespace Afareet.World
     public static class RuntimeMaterials
     {
         private static readonly Dictionary<LitKey, Material> LitCache = new();
+        // Named materials are keyed by a full-parameter fingerprint
+        // (see LitCacheKey/GlassCacheKey), NOT by name alone: reusing a
+        // name with a different colour/emission/etc. must not silently
+        // return the first material, and a Lit and a Glass material
+        // sharing a name must not collide. Material.name still carries
+        // the documented slot name.
         private static readonly Dictionary<string, Material> NamedCache = new();
-        private static readonly Dictionary<Color32, Material> TrailCache = new();
+        private static readonly Dictionary<LitKey, Material> TrailCache = new();
         private static Shader litShader;
         private static Shader trailShader;
         private static Shader glassShader;
@@ -44,13 +50,16 @@ namespace Afareet.World
                 };
         }
 
-        /// <summary>Cached named AfareetLit material. Name is the cache
-        /// key and the material name (car-builder slots are documented by
-        /// name: CarPaintVertexColor, CarBrightTrim, ...), so callers must
-        /// fold colour variants into the name.</summary>
+        /// <summary>Cached named AfareetLit material. Name is the
+        /// material name (car-builder slots are documented by name:
+        /// CarPaintVertexColor, CarBrightTrim, ...); the cache key
+        /// additionally fingerprints every parameter, so colour/emission
+        /// variants under one name stay distinct even if a caller
+        /// forgets to fold the variant into the name.</summary>
         public static Material Lit(in LitParams p)
         {
-            if (NamedCache.TryGetValue(p.Name, out var cached) && cached != null) return cached;
+            string key = LitCacheKey(p);
+            if (NamedCache.TryGetValue(key, out var cached) && cached != null) return cached;
             litShader ??= Resources.Load<Shader>("AfareetLit");
             if (litShader == null) throw new MissingReferenceException("AfareetLit shader is missing from Resources.");
             var material = new Material(litShader) { name = p.Name };
@@ -63,12 +72,16 @@ namespace Afareet.World
             if (p.EmissionMap != null) material.SetTexture("_EmissionMap", p.EmissionMap);
             material.SetTextureScale("_MainTex", p.Tiling == Vector2.zero ? Vector2.one : p.Tiling);
             material.SetTextureScale("_EmissionMap", p.Tiling == Vector2.zero ? Vector2.one : p.Tiling);
-            material.SetFloat("_UseVertexColor", p.UseVertexColor ? 1f : 0f);
-            material.SetFloat("_Clearcoat", p.Clearcoat);
-            material.SetFloat("_ClearcoatSmoothness", p.ClearcoatSmoothness);
-            material.SetColor("_FresnelColor", p.FresnelColor);
-            material.SetFloat("_FresnelPower", p.FresnelPower <= 0f ? 3f : p.FresnelPower);
-            NamedCache[p.Name] = material;
+            // Hooks behind HasProperty: live on Afareet/RuntimeLit
+            // today, harmless if a shader variant drops them.
+            SetFloatIf(material, "_UseVertexColor", p.UseVertexColor ? 1f : 0f);
+            SetFloatIf(material, "_Clearcoat", p.Clearcoat);
+            SetFloatIf(material, "_ClearcoatSmoothness", p.ClearcoatSmoothness);
+            if (material.HasProperty("_FresnelColor"))
+                material.SetColor("_FresnelColor", p.FresnelColor);
+            SetFloatIf(material, "_FresnelPower",
+                p.FresnelPower <= 0f ? 3f : p.FresnelPower);
+            NamedCache[key] = material;
             return material;
         }
 
@@ -77,7 +90,9 @@ namespace Afareet.World
         public static Material Glass(string name, Color tint, Color reflection,
             float fresnelPower = 2.6f, float smoothness = .96f, bool useVertexColor = false)
         {
-            if (NamedCache.TryGetValue(name, out var cached) && cached != null) return cached;
+            string key = GlassCacheKey(name, tint, reflection,
+                fresnelPower, smoothness, useVertexColor);
+            if (NamedCache.TryGetValue(key, out var cached) && cached != null) return cached;
             glassShader ??= Resources.Load<Shader>("AfareetGlass");
             if (glassShader == null) throw new MissingReferenceException("AfareetGlass shader is missing from Resources.");
             var material = new Material(glassShader) { name = name };
@@ -86,13 +101,13 @@ namespace Afareet.World
             material.SetFloat("_FresnelPower", fresnelPower);
             material.SetFloat("_Glossiness", smoothness);
             material.SetFloat("_UseVertexColor", useVertexColor ? 1f : 0f);
-            NamedCache[name] = material;
+            NamedCache[key] = material;
             return material;
         }
 
         public static Material Lit(Color color, float metallic = .2f, float smoothness = .55f, float emission = 0f)
         {
-            var key = new LitKey((Color32)color, metallic, smoothness, emission);
+            var key = new LitKey(color, metallic, smoothness, emission);
             if (LitCache.TryGetValue(key, out var cached) && cached != null) return cached;
 
             litShader ??= Resources.Load<Shader>("AfareetLit");
@@ -112,7 +127,7 @@ namespace Afareet.World
 
         public static Material Trail(Color color)
         {
-            var key = (Color32)color;
+            var key = new LitKey(color, 0f, 0f, 0f);
             if (TrailCache.TryGetValue(key, out var cached) && cached != null) return cached;
 
             trailShader ??= Resources.Load<Shader>("AfareetTrail");
@@ -127,23 +142,64 @@ namespace Afareet.World
             return material;
         }
 
+        private static void SetFloatIf(Material m, string property, float value)
+        {
+            if (m.HasProperty(property)) m.SetFloat(property, value);
+        }
+
+        // Quantised fingerprints (1/10000): HDR emission colours (> 1)
+        // and alpha survive, unlike a Color32 key which clamps both.
+        private static int Q(float v) => Mathf.RoundToInt(v * 10000f);
+        private static string Q(Color c) =>
+            Q(c.r) + "," + Q(c.g) + "," + Q(c.b) + "," + Q(c.a);
+        private static string TexId(Texture t) =>
+            t == null ? "-" : t.GetInstanceID().ToString();
+
+        private static string LitCacheKey(in LitParams p) => string.Concat(
+            "lit|", p.Name, "|c", Q(p.Color),
+            "|e", p.EmissionIsColor ? Q(p.EmissionColor) : Q(p.Emission),
+            "|", Q(p.Metallic), ",", Q(p.Smoothness), ",",
+            Q(p.Clearcoat), ",", Q(p.ClearcoatSmoothness), ",",
+            Q(p.FresnelColor), ",", Q(p.FresnelPower),
+            "|t", Q(p.Tiling.x), "x", Q(p.Tiling.y),
+            p.UseVertexColor ? "|vc" : "",
+            "|a", TexId(p.AlbedoMap), "|m", TexId(p.EmissionMap));
+
+        private static string GlassCacheKey(string name, Color tint,
+            Color reflection, float fresnelPower, float smoothness,
+            bool useVertexColor) => string.Concat(
+            "glass|", name, "|c", Q(tint), "|r", Q(reflection),
+            "|", Q(fresnelPower), ",", Q(smoothness),
+            useVertexColor ? "|vc" : "");
+
+        /// <summary>Test hook: drop all cached materials (does not
+        /// destroy them). Production code must not call this mid-race.</summary>
+        public static void ClearCachesForTests()
+        {
+            LitCache.Clear();
+            NamedCache.Clear();
+            TrailCache.Clear();
+        }
+
         private readonly struct LitKey : IEquatable<LitKey>
         {
-            private readonly Color32 color;
+            // Quantised float colour, not Color32: HDR (> 1) and
+            // sub-1/255 variants must not collide in the cache.
+            private readonly int r, g, b, a;
             private readonly int metallic;
             private readonly int smoothness;
             private readonly int emission;
 
-            public LitKey(Color32 color, float metallic, float smoothness, float emission)
+            public LitKey(Color color, float metallic, float smoothness, float emission)
             {
-                this.color = color;
+                r = Q(color.r); g = Q(color.g); b = Q(color.b); a = Q(color.a);
                 this.metallic = Mathf.RoundToInt(metallic * 1000f);
                 this.smoothness = Mathf.RoundToInt(smoothness * 1000f);
                 this.emission = Mathf.RoundToInt(emission * 1000f);
             }
 
             public bool Equals(LitKey other) =>
-                color.Equals(other.color) &&
+                r == other.r && g == other.g && b == other.b && a == other.a &&
                 metallic == other.metallic &&
                 smoothness == other.smoothness &&
                 emission == other.emission;
@@ -154,7 +210,10 @@ namespace Afareet.World
             {
                 unchecked
                 {
-                    var hash = color.GetHashCode();
+                    var hash = r;
+                    hash = (hash * 397) ^ g;
+                    hash = (hash * 397) ^ b;
+                    hash = (hash * 397) ^ a;
                     hash = (hash * 397) ^ metallic;
                     hash = (hash * 397) ^ smoothness;
                     hash = (hash * 397) ^ emission;

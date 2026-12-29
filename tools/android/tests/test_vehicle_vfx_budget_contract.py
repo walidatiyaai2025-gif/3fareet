@@ -12,7 +12,7 @@ PASS = ROOT / "unity_game/Assets/Afareet/Scripts/Vehicle/PooledVehicleVfxPass.cs
 def budgets():
     text = POLICY.read_text(encoding="utf-8")
     rows = re.findall(
-        r"new VehicleVfxBudget\((\d+), ([\d.]+)f, (\d+), ([\d.]+)f, (\d+), (\d+), (\d+)\)",
+        r"new VehicleVfxBudget\((\d+), ([\d.]+)f, (\d+), ([\d.]+)f, (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\)",
         text,
     )
     # Order in source: Low, High, Mid (switch arms).
@@ -21,8 +21,9 @@ def budgets():
 
 
 def worst(row):
-    smoke, _rate, _skid, _life, nitro, sparks, dust = row
-    return int(smoke) + int(nitro) + int(sparks) + int(dust)
+    # 13-arg Q4 budget: smoke, rate, skid, life, then particle caps
+    # (nitro/sparks/dust/flame/spray/scrape/impact/heat/streaks).
+    return int(row[0]) + sum(int(v) for v in row[4:])
 
 
 class VehicleVfxBudgetContract(unittest.TestCase):
@@ -30,7 +31,7 @@ class VehicleVfxBudgetContract(unittest.TestCase):
         b = budgets()
         self.assertLess(worst(b["low"]), worst(b["mid"]))
         self.assertLess(worst(b["mid"]), worst(b["high"]))
-        self.assertLessEqual(worst(b["high"]), 300)
+        self.assertLessEqual(worst(b["high"]), 460) # Q4 per-car cap
 
     def test_skid_pool_bounded_and_monotonic(self):
         b = budgets()

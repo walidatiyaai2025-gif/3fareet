@@ -24,7 +24,10 @@ namespace Afareet.Rendering.AdvancedGraphics
             settings = s;
             grade = stageGrade;
             configured = true;
-            enabled = s.Bloom || s.ColorGrading;
+            // Single post owner (AfareetPostFxPass): Configure must never
+            // re-enable this superseded chain, or bloom/ACES/grade stack
+            // double. Values are kept only for the shared LUT/reference.
+            enabled = false;
         }
 
         private void OnRenderImage(RenderTexture source, RenderTexture destination)
@@ -109,7 +112,10 @@ namespace Afareet.Rendering.AdvancedGraphics
                 // Gentle S-curve + teal-shadow / warm-highlight split tone.
                 fr = SCurve(fr); fg = SCurve(fg); fb = SCurve(fb);
                 float lum = fr * 0.299f + fg * 0.587f + fb * 0.114f;
+                // Teal/gold split tone (§10): gold highlights (r up),
+                // teal shadows (g+b up, b most).
                 fr += (lum - 0.5f) * 0.04f;
+                fg += (0.5f - lum) * 0.025f;
                 fb += (0.5f - lum) * 0.05f;
                 pixels[g * size * size + b * size + r] =
                     new Color(Mathf.Clamp01(fr), Mathf.Clamp01(fg), Mathf.Clamp01(fb));

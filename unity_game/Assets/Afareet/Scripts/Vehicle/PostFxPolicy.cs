@@ -24,7 +24,8 @@ namespace Afareet.Vehicle
     ///         composite. HDR on. No CA / grain.
     ///   High: bright-pass at 1/2 res, blur pyramid 1/2 -> 1/4 (4 blur
     ///         passes) + composite with CA + grain. HDR on.
-    /// Reduced motion removes speed lines, CA, grain, shake and FOV punch;
+    /// Reduced motion removes speed lines, radial/motion blur, CA, grain,
+    /// shake and FOV punch;
     /// grade/vignette/bloom stay (they are not motion).
     /// </summary>
     public enum AfareetWeather
@@ -86,7 +87,8 @@ namespace Afareet.Vehicle
         public PostFxBudget(
             bool bloomEnabled, int bloomDivisor, int blurIterations,
             bool hdr, bool chromaticAberration, bool grain,
-            bool speedLines, int rainMaxParticles, int headlightConeCars)
+            bool speedLines, int rainMaxParticles, int headlightConeCars,
+            float radialBlurScale = 0f)
         {
             BloomEnabled = bloomEnabled;
             BloomDivisor = bloomDivisor;
@@ -97,6 +99,7 @@ namespace Afareet.Vehicle
             SpeedLines = speedLines;
             RainMaxParticles = rainMaxParticles;
             HeadlightConeCars = headlightConeCars;
+            RadialBlurScale = radialBlurScale;
         }
 
         public bool BloomEnabled { get; }
@@ -110,6 +113,10 @@ namespace Afareet.Vehicle
         public int RainMaxParticles { get; }
         /// <summary>Max cars (hero first, then nearest rivals) with light cones.</summary>
         public int HeadlightConeCars { get; }
+        /// <summary>Motion/radial-blur tier scale (NFS §10 motion blur by
+        /// tier, §4 radial blur at nitro): Low 0 (off), Mid 0.45, High 1.
+        /// Composite-pass taps only — no extra render target or pass.</summary>
+        public float RadialBlurScale { get; }
 
         /// <summary>Full-screen passes per frame, composite included.</summary>
         public int FullScreenPasses =>
@@ -141,11 +148,13 @@ namespace Afareet.Vehicle
                 VehicleVfxBudgetPolicy.TierHigh => new PostFxBudget(
                     bloomEnabled: true, bloomDivisor: 2, blurIterations: 2,
                     hdr: true, chromaticAberration: true, grain: true,
-                    speedLines: true, rainMaxParticles: 900, headlightConeCars: 6),
+                    speedLines: true, rainMaxParticles: 900, headlightConeCars: 6,
+                    radialBlurScale: 1f),
                 _ => new PostFxBudget(
                     bloomEnabled: true, bloomDivisor: 4, blurIterations: 1,
                     hdr: true, chromaticAberration: false, grain: false,
-                    speedLines: true, rainMaxParticles: 450, headlightConeCars: 3),
+                    speedLines: true, rainMaxParticles: 450, headlightConeCars: 3,
+                    radialBlurScale: 0.45f),
             };
 
             if (!reducedMotion) return budget;
@@ -153,7 +162,7 @@ namespace Afareet.Vehicle
                 budget.BloomEnabled, budget.BloomDivisor, budget.BlurIterations,
                 budget.Hdr, chromaticAberration: false, grain: false,
                 speedLines: false, budget.RainMaxParticles / 2,
-                budget.HeadlightConeCars);
+                budget.HeadlightConeCars, radialBlurScale: 0f);
         }
 
         /// <summary>
@@ -288,6 +297,55 @@ namespace Afareet.Vehicle
             return Clamp01(Math.Max(eased, floor) + Clamp01(burst01) * 0.6f);
         }
 
+        /// <summary>
+        /// Chromatic aberration amount (UV scale) — NFS §10: CA ONLY on
+        /// nitro/impact, never as a constant High-tier fringe. Zero when
+        /// neither nitro nor a fresh impact pulse is present, on tiers
+        /// without CA, and under reduced motion. Capped so a nitro +
+        /// impact overlap cannot tear the frame edges apart.
+        /// </summary>
+        public static float ChromaticAberrationAmount(
+            bool tierAllows, bool reducedMotion,
+            float nitroBlend01, float impactPulse01)
+        {
+            if (!tierAllows || reducedMotion) return 0f;
+            var amount = Clamp01(nitroBlend01) * 0.0042f +
+                         Clamp01(impactPulse01) * 0.0048f;
+            return Math.Min(amount, 0.006f);
+        }
+
+        /// <summary>
+        /// Radial (motion) blur strength 0..1 — NFS §4 speed lines/radial
+        /// blur at nitro, §10 motion blur by tier. Nitro-blend driven
+        /// only (no blur in normal driving), scaled by the tier budget
+        /// (Low 0 / Mid 0.45 / High 1), zero under reduced motion or
+        /// when the player disabled speed lines.
+        /// </summary>
+        public static float RadialBlurAmount(
+            float tierScale, bool reducedMotion, bool speedLinesEnabled,
+            float nitroBlend01)
+        {
+            if (reducedMotion || !speedLinesEnabled) return 0f;
+            return Clamp01(tierScale) * Clamp01(nitroBlend01);
+        }
+
+        /// <summary>Hard cap for composite bloom so grade x weather x
+        /// advanced-merge x nitro stacking stays controlled (§10) instead
+        /// of blowing neon/wet stages to white (raw product reaches ~2.6).</summary>
+        public const float MaxBloomIntensity = 1.35f;
+
+        public static float ControlledBloomIntensity(float rawIntensity)
+        {
+            if (float.IsNaN(rawIntensity) || rawIntensity <= 0f) return 0f;
+            return Math.Min(rawIntensity, MaxBloomIntensity);
+        }
+
+        /// <summary>Light vignette (§10): stage value plus a small nitro
+        /// squeeze, capped so corners never crush to black.</summary>
+        public static float VignetteIntensity(float stageIntensity, float nitroBlend01) =>
+            Math.Min(0.45f, Math.Max(0f, stageIntensity) +
+                             Clamp01(nitroBlend01) * 0.06f);
+
         /// <summary>Extra FOV degrees from the nitro punch (decays in pass).</summary>
         public static float NitroFovPunch(float nitroBlend01, bool reducedMotion) =>
             reducedMotion ? 0f : 3.5f * Clamp01(nitroBlend01);
@@ -410,6 +468,40 @@ namespace Afareet.Vehicle
                 throw new InvalidOperationException("Giza desert stage must default dry.");
             if (SpeedLineIntensity(200f, true, true, 1f) != 0f)
                 throw new InvalidOperationException("Reduced motion must zero speed lines.");
+            // Q4 §10/§4: CA only nitro/impact; radial blur nitro + tier
+            // scaled; both zero under reduced motion; bloom controlled.
+            if (ChromaticAberrationAmount(true, false, 0f, 0f) != 0f ||
+                ChromaticAberrationAmount(true, true, 1f, 1f) != 0f ||
+                ChromaticAberrationAmount(false, false, 1f, 1f) != 0f ||
+                !(ChromaticAberrationAmount(true, false, 1f, 0f) > 0f) ||
+                !(ChromaticAberrationAmount(true, false, 0f, 1f) > 0f) ||
+                ChromaticAberrationAmount(true, false, 1f, 1f) > 0.006f)
+                throw new InvalidOperationException(
+                    "CA must be nitro/impact-only, tier-gated and capped.");
+            if (low.RadialBlurScale != 0f ||
+                !(mid.RadialBlurScale > 0f && mid.RadialBlurScale < high.RadialBlurScale) ||
+                RadialBlurAmount(high.RadialBlurScale, false, true, 0f) != 0f ||
+                RadialBlurAmount(high.RadialBlurScale, true, true, 1f) != 0f ||
+                RadialBlurAmount(high.RadialBlurScale, false, false, 1f) != 0f)
+                throw new InvalidOperationException(
+                    "Radial blur must be tier-scaled, nitro-only, RM-gated.");
+            foreach (var tier in new[] { 0, 1, 2 })
+                if (BudgetForTier(tier, true).RadialBlurScale != 0f)
+                    throw new InvalidOperationException(
+                        "Reduced motion must remove radial blur.");
+            if (ControlledBloomIntensity(2.6f) != MaxBloomIntensity ||
+                ControlledBloomIntensity(float.NaN) != 0f ||
+                VignetteIntensity(0.40f, 1f) > 0.45f)
+                throw new InvalidOperationException(
+                    "Bloom/vignette must stay controlled and light.");
+            // Teal/gold Cairo grade: teal (g+b>r) shadows, gold (r>g>b)
+            // highlights.
+            var cairo = GradeForStage(CairoNightId);
+            if (!(cairo.ShadowB > cairo.ShadowG && cairo.ShadowG > cairo.ShadowR &&
+                  cairo.HighlightR > cairo.HighlightG &&
+                  cairo.HighlightG > cairo.HighlightB))
+                throw new InvalidOperationException(
+                    "Cairo grade must stay teal-shadow / gold-highlight.");
         }
 
         private static float Clamp01(float value)

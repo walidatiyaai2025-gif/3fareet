@@ -111,6 +111,18 @@ namespace Afareet.Rendering
             return MobileRenderTier.Mid;
         }
 
+        /// <summary>
+        /// FPS policy (NFS §14): Low is the stable-30 floor tier,
+        /// Mid/High/Ultra target 60. A persisted FPS override is a CAP
+        /// (battery/thermal choice), never a raise: picking 60 cannot
+        /// defeat the Low tier, picking 30 caps any tier at 30.
+        /// </summary>
+        public static int EffectiveFps(int profileTargetFps, int fpsOverride)
+        {
+            if (fpsOverride == 30) return 30;
+            return profileTargetFps == 30 ? 30 : 60;
+        }
+
         public static bool TryParseOverride(string value, out MobileRenderTier tier)
         {
             if (string.Equals(value, "low", StringComparison.OrdinalIgnoreCase))
@@ -158,6 +170,11 @@ namespace Afareet.Rendering
                 ValidateBudgetProfile("high", config.high);
                 ValidateBudgetProfile("ultra", config.ultra);
                 ValidateBudgetMonotonic(config);
+                // §14 exact: Low stable 30, Mid/High/Ultra 60.
+                if (config.low.targetFps != 30 || config.mid.targetFps != 60 ||
+                    config.high.targetFps != 60 || config.ultra.targetFps != 60)
+                    throw new InvalidOperationException(
+                        "Tier FPS must be Low=30, Mid/High/Ultra=60.");
             }
 
             if (!(config.low.targetFps <= config.mid.targetFps && config.mid.targetFps <= config.high.targetFps))
@@ -215,6 +232,37 @@ namespace Afareet.Rendering
                         "Tier budgets must be monotonic Low <= Medium <= High <= Ultra.");
                 if (a.postProcessingEnabled && !b.postProcessingEnabled)
                     throw new InvalidOperationException("Post-processing must not turn off at a higher tier.");
+                // Every axis a tier claims to switch must be monotonic:
+                // shadows, reflections, post, particles, textures, traffic.
+                if (a.shadowCascades > b.shadowCascades || a.shadowResolution > b.shadowResolution ||
+                    a.antiAliasing > b.antiAliasing || a.anisotropicMode > b.anisotropicMode ||
+                    a.shaderMaximumLod > b.shaderMaximumLod || a.minRenderScale > b.minRenderScale ||
+                    a.postResolutionScale > b.postResolutionScale ||
+                    a.propCullDistanceMeters > b.propCullDistanceMeters ||
+                    a.trafficCullDistanceMeters > b.trafficCullDistanceMeters ||
+                    a.maximumLodLevel < b.maximumLodLevel)
+                    throw new InvalidOperationException(
+                        "Shadow/reflection/post/particle/texture/traffic axes must be monotonic per tier.");
+                if ((a.softShadows && !b.softShadows) || (a.softParticles && !b.softParticles) ||
+                    (a.realtimeReflectionProbes && !b.realtimeReflectionProbes))
+                    throw new InvalidOperationException(
+                        "Soft shadows/particles/reflection probes must not turn off at a higher tier.");
+                // Honest tiers: adjacent tiers must actually differ on
+                // several axes, not be a relabelled copy.
+                var differing = 0;
+                if (a.shadowDistanceMeters != b.shadowDistanceMeters) differing++;
+                if (a.pixelLightCount != b.pixelLightCount) differing++;
+                if (a.postProcessingEnabled != b.postProcessingEnabled ||
+                    a.postResolutionScale != b.postResolutionScale) differing++;
+                if (a.realtimeReflectionProbes != b.realtimeReflectionProbes) differing++;
+                if (a.particleBudgetScale != b.particleBudgetScale) differing++;
+                if (a.trafficDensityScale != b.trafficDensityScale) differing++;
+                if (a.anisotropicMode != b.anisotropicMode ||
+                    a.shaderMaximumLod != b.shaderMaximumLod) differing++;
+                if (a.renderScale != b.renderScale || a.minRenderScale != b.minRenderScale) differing++;
+                if (differing < 4)
+                    throw new InvalidOperationException(
+                        "Adjacent quality tiers must differ on at least 4 axes (honest tiers).");
             }
         }
 

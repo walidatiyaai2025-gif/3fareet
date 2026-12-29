@@ -44,6 +44,12 @@ Unity/device/APK-verified yet (see `docs/work/CODEX-REAL-DEVICE-HANDOFF.md`).
 | POST-P1 profile/garage | Muse Worker L | `Scripts/Progression/PlayerProfile*.cs`, progression tests, profile contract test | IN REVIEW |
 | Closure integration wiring | Muse Integrator | `Scripts/CareerRuntime/PlayerProfileStore.cs`, `Scripts/Core/AfareetBootstrap.cs`, `Scripts/Progression/CareerProgression.cs`, `CareerSaveCodec.cs`, asmdefs (Core/UI), `docs/work/CODEX-REAL-DEVICE-HANDOFF.md`, `docs/PROJECT_STATUS.md`, this file | IN REVIEW |
 | Q1-TRACK-001 | Muse Q1 Coordinator + programmers | Q1-only: `Scripts/World/` track/dressing/stage surface files, `Scripts/Race/TrackBoundary*.cs`, Q1 EditMode/Python contract tests, `docs/qa/Q1_TRACK_SURFACE_AUDIT.md`, `docs/PROJECT_STATUS.md`, this file | IN REVIEW |
+| Q2-HANDLING-001 | Muse Q2 programmers (9) | `Scripts/Vehicle/Handling/`, vehicle input/surface/collision/assists policies, `Scripts/Race/AI/` racing-line files, Q2 EditMode/Python tests | IN REVIEW |
+| Q3-CAMERA-001 | Muse Q3 programmers (2) | `Scripts/Vehicle/ChaseCamera*.cs`, `Camera*Pass.cs`, camera config/asset, Q3 tests | IN REVIEW |
+| Q4-GRAPHICS-001 | Muse Q4 programmers (4) | `Scripts/Rendering/`, PBR/materials, post/VFX passes + shader, Q4 tests | IN REVIEW |
+| Q5-AUDIO-001 | Muse Q5 programmers (3) | `Scripts/Vehicle/*Audio*.cs`, `Sound*.cs`, `Haptics*.cs`, `Scripts/Core/*Music*`/`RaceAudioDirector.cs`, Q5 tests | IN REVIEW |
+| Q6-PERF-001 | Muse Q6 programmers (2) | `Scripts/Rendering/*Quality*`/`DeviceTier*`/`DynamicResolution*`, instancing, QA diagnostics, HUD policy, Q6 tests | IN REVIEW |
+| Q2-Q6 integration | Muse Coordinator | `Scripts/Vehicle/ArcadeCarController.cs`, `Scripts/Core/AfareetBootstrap.cs`, `QaRuntimeDiagnostics.cs`, config assets, `docs/qa/Q2_Q6_QUALITY_AUDIT.md`, `docs/PROJECT_STATUS.md`, this file | IN REVIEW |
 
 Paths are under `unity_game/Assets/Afareet/` unless shown otherwise.
 Shared-file coordination: `CarFactory.cs` (C + Integrator equipped/tag/light

@@ -8,8 +8,11 @@ namespace Afareet.Vehicle
     /// No UnityEngine dependency so EditMode tests cover it directly.
     /// Timings alternate wait/vibrate starting with a wait, matching
     /// VibrationEffect.createWaveform(long[], int[], -1). Amplitudes are
-    /// 0..255; 0 means "default amplitude" on Android, so scaled patterns
-    /// that fall below the perception floor are dropped instead.
+    /// 0..255 with 0 = motor off during wait segments (-1 would mean
+    /// default amplitude and is never emitted); scaled patterns that
+    /// fall below the perception floor are dropped instead. Every
+    /// entry point sanitises non-finite input to silence: a NaN
+    /// physics value must never become a full-strength buzz.
     /// </summary>
     public enum HapticEventKind
     {
@@ -94,6 +97,10 @@ namespace Afareet.Vehicle
         /// <summary>Short whoosh tick; stronger when the pass is closer/faster.</summary>
         public static HapticPattern NearMiss(float clearanceMeters, float relativeSpeedMps)
         {
+            if (float.IsNaN(clearanceMeters) || float.IsNaN(relativeSpeedMps))
+                return default;
+            clearanceMeters = Finite(clearanceMeters);
+            relativeSpeedMps = Finite(relativeSpeedMps);
             var closeness = Clamp01(1f - (clearanceMeters - 1.6f) / 3.2f);
             var speed = Clamp01(relativeSpeedMps / 22f);
             var amp = (int)Math.Round(70 + 130 * (0.55f * closeness + 0.45f * speed));
@@ -108,6 +115,10 @@ namespace Afareet.Vehicle
         /// <summary>Tyre scrub while drifting; call repeatedly, driver coalesces.</summary>
         public static HapticPattern DriftScrub(float lateralSlipMps, float speedKph)
         {
+            if (float.IsNaN(lateralSlipMps) || float.IsNaN(speedKph))
+                return default;
+            lateralSlipMps = Finite(lateralSlipMps);
+            speedKph = Finite(speedKph);
             var strength = Clamp01(Math.Abs(lateralSlipMps) / 9f) * Clamp01(speedKph / 90f);
             var amp = (int)Math.Round(45 + 95 * strength);
             return new HapticPattern(new long[] { 0, 30 }, new[] { 0, amp }, 25);
@@ -120,6 +131,7 @@ namespace Afareet.Vehicle
         /// </summary>
         public static HapticPattern SurfaceRumble(ArcadeSurfaceKind surface, float speedKph)
         {
+            speedKph = Finite(speedKph);
             var speed = Clamp01(speedKph / 110f);
             switch (surface)
             {
@@ -141,6 +153,8 @@ namespace Afareet.Vehicle
         /// <summary>Speed bump / road undulation from vertical acceleration.</summary>
         public static HapticPattern Bump(float verticalAccelMps2, float speedKph)
         {
+            verticalAccelMps2 = Finite(verticalAccelMps2);
+            speedKph = Finite(speedKph);
             var strength = Clamp01((Math.Abs(verticalAccelMps2) - 6f) / 26f);
             if (strength <= 0f || speedKph < 15f) return default;
             var amp = (int)Math.Round(80 + 160 * strength);
@@ -151,6 +165,7 @@ namespace Afareet.Vehicle
         /// <summary>Kerb strike: sharp lateral jolt, distinct from a bump.</summary>
         public static HapticPattern KerbStrike(float lateralImpulseMps)
         {
+            lateralImpulseMps = Finite(lateralImpulseMps);
             var strength = Clamp01((Math.Abs(lateralImpulseMps) - 1.2f) / 5f);
             if (strength <= 0f) return default;
             var amp = (int)Math.Round(110 + 145 * strength);
@@ -161,6 +176,7 @@ namespace Afareet.Vehicle
         /// <summary>Sustained wall scrape; low buzz scaled by tangential speed.</summary>
         public static HapticPattern WallScrape(float tangentialSpeedMps)
         {
+            tangentialSpeedMps = Finite(tangentialSpeedMps);
             var strength = Clamp01(tangentialSpeedMps / 26f);
             if (tangentialSpeedMps < 3f) return default;
             var amp = (int)Math.Round(50 + 90 * strength);
@@ -173,6 +189,7 @@ namespace Afareet.Vehicle
         /// </summary>
         public static HapticPattern Crash(float impactSpeedMps)
         {
+            impactSpeedMps = Finite(impactSpeedMps);
             if (impactSpeedMps < 2.2f) return default;
             var strength = Clamp01((impactSpeedMps - 2.2f) / 17f);
             var amp = (int)Math.Round(120 + 135 * strength);
@@ -187,6 +204,8 @@ namespace Afareet.Vehicle
         /// <summary>Landing after airborne time, scaled by fall speed.</summary>
         public static HapticPattern Landing(float fallSpeedMps, float airTimeSeconds)
         {
+            fallSpeedMps = Finite(fallSpeedMps);
+            airTimeSeconds = Finite(airTimeSeconds);
             if (airTimeSeconds < 0.16f && fallSpeedMps < 3.5f) return default;
             var strength = Clamp01((fallSpeedMps - 2f) / 11f) * 0.7f
                            + Clamp01(airTimeSeconds / 1.1f) * 0.3f;
@@ -267,6 +286,47 @@ namespace Afareet.Vehicle
         }
 
         public static float Clamp01(float value) =>
-            value < 0f ? 0f : value > 1f ? 1f : value;
+            float.IsNaN(value) || value < 0f ? 0f : value > 1f ? 1f : value;
+
+        public static float Finite(float value) =>
+            float.IsNaN(value) || float.IsInfinity(value) ? 0f : value;
+
+        // ---- Intensity tiers (section 11: subtle, tiered, toggleable) ----
+
+        /// <summary>
+        /// Named intensity tiers over the persisted slider, so a
+        /// settings screen can offer Off/Low/Medium/High presets that
+        /// map onto the same 0..1 intensity the driver already uses.
+        /// The toggle (HapticsSettings.Enabled) still wins over every
+        /// tier, and reduced motion still softens within a tier.
+        /// </summary>
+        public enum HapticTier
+        {
+            Off = 0,
+            Low = 1,
+            Medium = 2,
+            High = 3,
+        }
+
+        public static HapticTier TierForIntensity(float intensity01)
+        {
+            var intensity = Clamp01(intensity01);
+            if (intensity <= 0.01f) return HapticTier.Off;
+            if (intensity < 0.45f) return HapticTier.Low;
+            if (intensity < 0.8f) return HapticTier.Medium;
+            return HapticTier.High;
+        }
+
+        /// <summary>Slider value a tier preset writes when selected.</summary>
+        public static float IntensityForTier(HapticTier tier)
+        {
+            switch (tier)
+            {
+                case HapticTier.Low: return 0.35f;
+                case HapticTier.Medium: return 0.65f;
+                case HapticTier.High: return 1f;
+                default: return 0f;
+            }
+        }
     }
 }

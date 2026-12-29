@@ -21,10 +21,24 @@ namespace Afareet.Vehicle.Handling
         public float LastAirSeconds;
         /// <summary>Time since touchdown, for landing-recovery blending.</summary>
         public float SecondsSinceLanding;
+        /// <summary>Kind of the most recent real landing (None after a hop).</summary>
+        public LandingKind LastLandingKind;
+        /// <summary>Peak suspension compression of the last landing, 0..1.</summary>
+        public float LandingCompressionPeak;
+        /// <summary>Settle duration for the last landing kind, seconds.</summary>
+        public float SettleSecondsCurrent;
 
         public static AirborneState Grounded()
         {
-            return new AirborneState { IsAirborne = false, AirSeconds = 0f, SecondsSinceLanding = 99f };
+            return new AirborneState
+            {
+                IsAirborne = false,
+                AirSeconds = 0f,
+                SecondsSinceLanding = 99f,
+                LastLandingKind = LandingKind.None,
+                LandingCompressionPeak = 0f,
+                SettleSecondsCurrent = AirbornePolicy.LandingSettleSeconds
+            };
         }
     }
 
@@ -40,7 +54,9 @@ namespace Afareet.Vehicle.Handling
             float landingSpeedRetention,
             float landingShake,
             float controlLockSeconds,
-            bool justTookOff = false)
+            bool justTookOff = false,
+            float landingCompression = 0f,
+            float suspensionCompression = 0f)
         {
             State = state;
             PitchRateDegreesPerSecond = pitchRateDegreesPerSecond;
@@ -52,6 +68,8 @@ namespace Afareet.Vehicle.Handling
             LandingShake = landingShake;
             ControlLockSeconds = controlLockSeconds;
             JustTookOff = justTookOff;
+            LandingCompression = landingCompression;
+            SuspensionCompression = suspensionCompression;
         }
 
         public AirborneState State { get; }
@@ -70,13 +88,24 @@ namespace Afareet.Vehicle.Handling
         public float ControlLockSeconds { get; }
         public bool JustLanded => Landing != LandingKind.None;
         public bool JustTookOff { get; }
+        /// <summary>Peak landing compression 0..1 on touchdown step, else 0.
+        /// Presentation hook: body pitch/roll dip, suspension visual, thump.
+        /// INTEGRATION: adapter does not consume pitch/roll/compression yet.</summary>
+        public float LandingCompression { get; }
+        /// <summary>Current suspension compression 0..1, decaying over the
+        /// settle window after touchdown (0 airborne / fully settled).</summary>
+        public float SuspensionCompression { get; }
     }
 
     /// <summary>
-    /// Airborne handling: leaving a crest or ramp should feel floaty but
-    /// controllable, and the landing should reward aligning the car with
-    /// its velocity. Short hops over kerbs (below the grace time) never
-    /// trigger landing penalties, so bumpy streets don't punish the player.
+    /// Airborne handling (NFS brief §3): leaving a crest or ramp should
+    /// feel floaty but controllable, and the landing should reward
+    /// aligning the car with its velocity. Touchdown reports suspension
+    /// compression (peak + decaying current value) and grip returns over
+    /// a kind-dependent settle window from a floor, never from zero on a
+    /// clean landing. Short hops over kerbs (below the grace time) never
+    /// trigger landing penalties or grip loss, so bumpy streets don't
+    /// punish the player.
     /// </summary>
     public static class AirbornePolicy
     {
@@ -93,6 +122,59 @@ namespace Afareet.Vehicle.Handling
         public const float MaxAirYawRateDegreesPerSecond = 26f;
         /// <summary>Seconds for grip to fully return after a smooth landing.</summary>
         public const float LandingSettleSeconds = 0.35f;
+        public const float HardLandingSettleSeconds = 0.55f;
+        public const float CrashLandingSettleSeconds = 0.85f;
+        /// <summary>Grip floor on the touchdown step, by landing kind.</summary>
+        public const float SmoothLandingGripFloor = 0.65f;
+        public const float HardLandingGripFloor = 0.45f;
+        public const float CrashLandingGripFloor = 0.35f;
+        /// <summary>Air-control authority ramp after takeoff (floor..full).</summary>
+        public const float AirControlAuthorityFloor = 0.35f;
+        public const float AirControlRampSeconds = 0.25f;
+
+        public static float SettleSecondsFor(LandingKind landing)
+        {
+            switch (landing)
+            {
+                case LandingKind.Hard: return HardLandingSettleSeconds;
+                case LandingKind.Crash: return CrashLandingSettleSeconds;
+                case LandingKind.Smooth: return LandingSettleSeconds;
+                default: return LandingSettleSeconds;
+            }
+        }
+
+        public static float GripFloorFor(LandingKind landing)
+        {
+            switch (landing)
+            {
+                case LandingKind.Hard: return HardLandingGripFloor;
+                case LandingKind.Crash: return CrashLandingGripFloor;
+                case LandingKind.Smooth: return SmoothLandingGripFloor;
+                default: return 1f;
+            }
+        }
+
+        /// <summary>Peak suspension compression 0..1 for a touchdown.</summary>
+        public static float LandingCompressionFor(
+            LandingKind landing,
+            float verticalSpeedMetersPerSecond,
+            float misalignmentDegrees)
+        {
+            if (landing == LandingKind.None)
+                return 0f;
+            var fall = Math.Max(-FiniteOrZero(verticalSpeedMetersPerSecond), 0f);
+            var misalignment = Math.Abs(
+                HandlingMath.WrapAngleDegrees(FiniteOrZero(misalignmentDegrees)));
+            var compression = (0.75f * HandlingMath.InverseLerp(2f, CrashLandingVerticalSpeed, fall))
+                              + (0.35f * HandlingMath.InverseLerp(
+                                     10f, CrashLandingMisalignmentDegrees, misalignment));
+            return HandlingMath.Clamp01(compression);
+        }
+
+        private static float FiniteOrZero(float value)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value) ? 0f : value;
+        }
 
         public static AirborneStepResult Step(
             AirborneState state,
@@ -104,16 +186,19 @@ namespace Afareet.Vehicle.Handling
             bool brakeHeld,
             float deltaTime)
         {
-            if (deltaTime <= 0f)
+            if (deltaTime <= 0f || float.IsNaN(deltaTime))
                 return new AirborneStepResult(
                     state, 0f, 0f, 0f, state.IsAirborne ? 0f : 1f,
                     LandingKind.None, 1f, 0f, 0f);
+            verticalSpeedMetersPerSecond = FiniteOrZero(verticalSpeedMetersPerSecond);
+            misalignmentDegrees = FiniteOrZero(misalignmentDegrees);
 
             var justTookOff = false;
             var landing = LandingKind.None;
             var retention = 1f;
             var shake = 0f;
             var controlLock = 0f;
+            var landingCompression = 0f;
 
             if (!grounded && !state.IsAirborne)
             {
@@ -144,6 +229,21 @@ namespace Afareet.Vehicle.Handling
                     controlLock = landing == LandingKind.Crash ? 0.45f
                         : landing == LandingKind.Hard ? 0.12f
                         : 0f;
+                    landingCompression = LandingCompressionFor(
+                        landing, verticalSpeedMetersPerSecond, misalignmentDegrees);
+                    state.LastLandingKind = landing;
+                    state.LandingCompressionPeak = landingCompression;
+                    state.SettleSecondsCurrent = SettleSecondsFor(landing);
+                }
+                else
+                {
+                    // Kerb hop: fully settled immediately. Previously this
+                    // reset the settle clock and killed grip/yaw for
+                    // LandingSettleSeconds after every bump.
+                    state.LastLandingKind = LandingKind.None;
+                    state.LandingCompressionPeak = 0f;
+                    state.SettleSecondsCurrent = LandingSettleSeconds;
+                    state.SecondsSinceLanding = LandingSettleSeconds;
                 }
             }
             else
@@ -155,33 +255,54 @@ namespace Afareet.Vehicle.Handling
             if (state.IsAirborne)
             {
                 // Arcade air control: throttle = nose up (wheel torque),
-                // brake = nose down, steering = gentle yaw + counter-roll.
-                var throttle = HandlingMath.Clamp(throttleInput, -1f, 1f);
-                pitchRate = (throttle * MaxAirPitchRateDegreesPerSecond)
-                            - (brakeHeld ? MaxAirPitchRateDegreesPerSecond * 0.9f : 0f);
-                var steer = HandlingMath.Clamp(steerInput, -1f, 1f);
+                // brake = nose down (brake dominates if both are held),
+                // steering = gentle yaw + counter-roll. Authority ramps
+                // in after takeoff so a crest launch does not snap.
+                var authority = HandlingMath.Lerp(
+                    AirControlAuthorityFloor, 1f,
+                    HandlingMath.InverseLerp(0f, AirControlRampSeconds, state.AirSeconds));
+                var throttle = HandlingMath.Clamp(FiniteOrZero(throttleInput), -1f, 1f);
+                pitchRate = brakeHeld
+                    ? -MaxAirPitchRateDegreesPerSecond * 0.9f
+                    : throttle * MaxAirPitchRateDegreesPerSecond;
+                var steer = HandlingMath.Clamp(FiniteOrZero(steerInput), -1f, 1f);
                 yawRate = steer * MaxAirYawRateDegreesPerSecond;
                 rollRate = -steer * MaxAirRollRateDegreesPerSecond * 0.5f;
+                pitchRate *= authority;
+                yawRate *= authority;
+                rollRate *= authority;
             }
 
+            // Grip returns from the kind's floor over its settle window;
+            // a clean landing never zeroes grip/yaw on touchdown.
+            var settleSeconds = state.SettleSecondsCurrent > 0f
+                ? state.SettleSecondsCurrent
+                : LandingSettleSeconds;
+            var settleProgress = HandlingMath.Clamp01(
+                state.SecondsSinceLanding / settleSeconds);
             var gripScale = state.IsAirborne
                 ? 0f
-                : HandlingMath.Clamp01(state.SecondsSinceLanding / LandingSettleSeconds);
-            // A crash landing keeps grip reduced a little longer.
-            if (landing == LandingKind.Crash)
-                gripScale = Math.Min(gripScale, 0.35f);
+                : HandlingMath.Lerp(
+                    GripFloorFor(state.LastLandingKind), 1f, settleProgress);
+            var suspensionCompression = state.IsAirborne
+                ? 0f
+                : state.LandingCompressionPeak
+                  * (float)Math.Exp(
+                      -state.SecondsSinceLanding / Math.Max(settleSeconds * 0.45f, 0.01f));
 
             return new AirborneStepResult(
                 state, pitchRate, rollRate, yawRate, gripScale,
-                landing, retention, shake, controlLock, justTookOff);
+                landing, retention, shake, controlLock, justTookOff,
+                landingCompression, suspensionCompression);
         }
 
         public static LandingKind ClassifyLanding(
             float verticalSpeedMetersPerSecond,
             float misalignmentDegrees)
         {
-            var fallSpeed = Math.Max(-verticalSpeedMetersPerSecond, 0f);
-            var misalignment = Math.Abs(HandlingMath.WrapAngleDegrees(misalignmentDegrees));
+            var fallSpeed = Math.Max(-FiniteOrZero(verticalSpeedMetersPerSecond), 0f);
+            var misalignment = Math.Abs(
+                HandlingMath.WrapAngleDegrees(FiniteOrZero(misalignmentDegrees)));
             if (fallSpeed >= CrashLandingVerticalSpeed
                 || misalignment >= CrashLandingMisalignmentDegrees)
                 return LandingKind.Crash;
@@ -193,7 +314,8 @@ namespace Afareet.Vehicle.Handling
 
         public static float SpeedRetentionFor(LandingKind landing, float misalignmentDegrees)
         {
-            var misalignment = Math.Abs(HandlingMath.WrapAngleDegrees(misalignmentDegrees));
+            var misalignment = Math.Abs(
+                HandlingMath.WrapAngleDegrees(FiniteOrZero(misalignmentDegrees)));
             switch (landing)
             {
                 case LandingKind.Smooth:
@@ -212,7 +334,8 @@ namespace Afareet.Vehicle.Handling
         {
             if (landing != LandingKind.Smooth && landing != LandingKind.Hard)
                 return 0f;
-            return HandlingMath.Clamp((airSeconds - GraceAirSeconds) * 0.05f, 0f, 0.12f);
+            return HandlingMath.Clamp(
+                (FiniteOrZero(airSeconds) - GraceAirSeconds) * 0.05f, 0f, 0.12f);
         }
     }
 }

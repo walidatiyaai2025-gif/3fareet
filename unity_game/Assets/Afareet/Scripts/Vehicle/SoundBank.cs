@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -26,6 +27,11 @@ namespace Afareet.Vehicle
             new Dictionary<string, AudioClip>();
         private static readonly Dictionary<string, AudioSource> Loops =
             new Dictionary<string, AudioSource>();
+        // Loops the caller still wants audible. Pause/unpause only
+        // ever resumes these: a stopped loop must never resurrect
+        // when the app regains focus or the pause menu closes.
+        private static readonly HashSet<string> LoopIntent =
+            new HashSet<string>();
         private static AudioSource[] pool;
         private static int poolIndex;
         private static GameObject host;
@@ -65,21 +71,37 @@ namespace Afareet.Vehicle
         public static float TrimFor(string id)
         {
             if (id == null) return 1f;
-            if (id.StartsWith("engine/")) return 0.55f;
-            if (id.StartsWith("music/")) return 0.8f;
-            if (id.StartsWith("ambience/")) return 1.15f;
-            if (id.StartsWith("ui/")) return 0.85f;
+            if (id.StartsWith("engine/", StringComparison.Ordinal)) return 0.55f;
+            if (id.StartsWith("music/", StringComparison.Ordinal)) return 0.8f;
+            if (id.StartsWith("ambience/", StringComparison.Ordinal)) return 1.15f;
+            if (id.StartsWith("ui/", StringComparison.Ordinal)) return 0.85f;
             return 1f;
         }
 
         public static float GainFor(string id)
         {
-            if (id != null && id.StartsWith("music/"))
+            if (id != null && id.StartsWith("music/", StringComparison.Ordinal))
                 return AudioSettings.MasterVolume * AudioSettings.MusicVolume;
-            if (id != null && id.StartsWith("ambience/"))
+            if (id != null && id.StartsWith("ambience/", StringComparison.Ordinal))
                 return AudioSettings.AmbienceGain;
             return AudioSettings.SfxGain;
         }
+
+        /// <summary>Pitch clamp shared by pool and loops; NaN/Inf
+        /// (bad telemetry maths upstream) fall back to unity instead
+        /// of poisoning a pooled source for every later one-shot.</summary>
+        public static float ClampPitch(float pitch) =>
+            float.IsNaN(pitch) || float.IsInfinity(pitch)
+                ? 1f
+                : Mathf.Clamp(pitch, 0.5f, 2f);
+
+        /// <summary>Gain clamp: NaN/Inf become silence, and the final
+        /// layered gain never exceeds 1 so trim boosts (ambience
+        /// 1.15x) cannot push a one-shot into clipping.</summary>
+        public static float ClampGain(float gain) =>
+            float.IsNaN(gain) || float.IsInfinity(gain)
+                ? 0f
+                : Mathf.Clamp01(gain);
 
         /// <summary>Fire-and-forget one-shot. Returns false if clip missing.</summary>
         public static bool Play(string id, float volumeScale = 1f, float pitch = 1f)
@@ -88,8 +110,9 @@ namespace Afareet.Vehicle
             if (clip == null) return false;
             var src = NextPoolSource();
             if (src == null) return false;
-            src.pitch = Mathf.Clamp(pitch, 0.5f, 2f);
-            src.PlayOneShot(clip, Mathf.Clamp01(volumeScale) * GainFor(id) * TrimFor(id));
+            src.pitch = ClampPitch(pitch);
+            src.PlayOneShot(clip,
+                ClampGain(ClampGain(volumeScale) * GainFor(id) * TrimFor(id)));
             return true;
         }
 
@@ -101,32 +124,41 @@ namespace Afareet.Vehicle
             AudioSource src;
             if (!Loops.TryGetValue(id, out src) || src == null)
             {
-                src = NewSource("SoundBankLoop:" + id);
+                src = NewSource();
                 if (src == null) return false;
                 src.clip = clip;
                 src.loop = true;
                 Loops[id] = src;
             }
-            src.volume = Mathf.Clamp01(volumeScale) * GainFor(id) * TrimFor(id);
-            if (!src.isPlaying) src.Play();
+            LoopIntent.Add(id);
+            src.volume = ClampGain(
+                ClampGain(volumeScale) * GainFor(id) * TrimFor(id));
+            // Respect an asserted pause: record intent and let
+            // SetLoopsPaused(false) start it, never sound behind
+            // the pause menu / backgrounded app.
+            if (!loopsPaused && !src.isPlaying) src.Play();
             return true;
         }
 
         public static void SetLoopVolume(string id, float volumeScale)
         {
             AudioSource src;
-            if (Loops.TryGetValue(id, out src) && src != null)
-                src.volume = Mathf.Clamp01(volumeScale) * GainFor(id) * TrimFor(id);
+            if (id != null && Loops.TryGetValue(id, out src) && src != null)
+                src.volume = ClampGain(
+                    ClampGain(volumeScale) * GainFor(id) * TrimFor(id));
         }
 
         public static void StopLoop(string id)
         {
+            if (id == null) return;
+            LoopIntent.Remove(id);
             AudioSource src;
             if (Loops.TryGetValue(id, out src) && src != null) src.Stop();
         }
 
         public static void StopAllLoops()
         {
+            LoopIntent.Clear();
             foreach (var src in Loops.Values)
                 if (src != null) src.Stop();
         }
@@ -134,8 +166,8 @@ namespace Afareet.Vehicle
         public static void SetLoopPitch(string id, float pitch)
         {
             AudioSource src;
-            if (Loops.TryGetValue(id, out src) && src != null)
-                src.pitch = Mathf.Clamp(pitch, 0.5f, 2f);
+            if (id != null && Loops.TryGetValue(id, out src) && src != null)
+                src.pitch = ClampPitch(pitch);
         }
 
         private static bool loopsPaused;
@@ -152,15 +184,19 @@ namespace Afareet.Vehicle
         {
             if (paused == loopsPaused) return;
             loopsPaused = paused;
-            foreach (var src in Loops.Values)
+            foreach (var pair in Loops)
             {
+                var src = pair.Value;
                 if (src == null) continue;
                 if (paused)
                 {
                     if (src.isPlaying) src.Pause();
                 }
-                else if (src.clip != null && src.volume > 0f)
+                else if (src.clip != null && LoopIntent.Contains(pair.Key))
                 {
+                    // Intent, not volume, decides: a loop ducked to
+                    // zero while paused must still be running (silent)
+                    // so raising its volume later is audible at once.
                     src.UnPause();
                     if (!src.isPlaying) src.Play();
                 }
@@ -171,33 +207,36 @@ namespace Afareet.Vehicle
 
         private static AudioSource NextPoolSource()
         {
-            if (pool == null)
-            {
-                pool = new AudioSource[12];
-                for (int i = 0; i < pool.Length; i++)
-                    pool[i] = NewSource("SoundBankPool:" + i);
-            }
+            if (pool == null) pool = new AudioSource[12];
             // Prefer an idle source; otherwise steal round-robin.
+            // Destroyed slots (host torn down) are rebuilt in place:
+            // a fake-null slot must not silence the pool forever.
             for (int i = 0; i < pool.Length; i++)
             {
-                var s = pool[(poolIndex + i) % pool.Length];
+                int slot = (poolIndex + i) % pool.Length;
+                var s = pool[slot];
+                if (s == null) s = pool[slot] = NewSource();
                 if (s != null && !s.isPlaying)
                 {
-                    poolIndex = (poolIndex + i + 1) % pool.Length;
+                    poolIndex = (slot + 1) % pool.Length;
                     return s;
                 }
             }
             var steal = pool[poolIndex];
             poolIndex = (poolIndex + 1) % pool.Length;
+            // Voice budget: cutting the stolen voice stops the new
+            // pitch retuning an in-flight one-shot on this source
+            // and caps simultaneous pool voices at the pool size.
+            if (steal != null) steal.Stop();
             return steal;
         }
 
-        private static AudioSource NewSource(string name)
+        private static AudioSource NewSource()
         {
             if (host == null)
             {
                 host = new GameObject("AfareetSoundBank");
-                Object.DontDestroyOnLoad(host);
+                UnityEngine.Object.DontDestroyOnLoad(host);
                 host.AddComponent<SoundBankHost>();
             }
             var src = host.AddComponent<AudioSource>();
@@ -266,6 +305,16 @@ namespace Afareet.Vehicle
             public const string SurfaceWet = "driving/surface_wet";
             public const string CrowdCheer = "ambience/crowd_cheer";
             public const string CarHorn = "ambience/car_horn";
+            public const string RaceCairoNight = "music/race_cairo_night";
+            public const string RaceCorniche = "music/race_corniche";
+            public const string RaceDowntown = "music/race_downtown";
+            public const string RaceGiza = "music/race_giza";
+            public const string RaceRingRoad = "music/race_ring_road";
+            public const string AmbienceCityNight = "ambience/city_night";
+            public const string AmbienceNile = "ambience/nile";
+            public const string AmbienceDowntown = "ambience/downtown";
+            public const string AmbienceDesertWind = "ambience/desert_wind";
+            public const string AmbienceHighway = "ambience/highway";
 
             /// <summary>Every generated clip id (67); coverage tests
             /// assert each is wired or listed unused with a reason in
@@ -310,11 +359,11 @@ namespace Afareet.Vehicle
             {
                 switch (stageId)
                 {
-                    case "nile_corniche": return "music/race_corniche";
-                    case "downtown": return "music/race_downtown";
-                    case "giza": return "music/race_giza";
-                    case "ring_road": return "music/race_ring_road";
-                    default: return "music/race_cairo_night";
+                    case "nile_corniche": return RaceCorniche;
+                    case "downtown": return RaceDowntown;
+                    case "giza": return RaceGiza;
+                    case "ring_road": return RaceRingRoad;
+                    default: return RaceCairoNight;
                 }
             }
 
@@ -322,11 +371,11 @@ namespace Afareet.Vehicle
             {
                 switch (stageId)
                 {
-                    case "nile_corniche": return "ambience/nile";
-                    case "downtown": return "ambience/downtown";
-                    case "giza": return "ambience/desert_wind";
-                    case "ring_road": return "ambience/highway";
-                    default: return "ambience/city_night";
+                    case "nile_corniche": return AmbienceNile;
+                    case "downtown": return AmbienceDowntown;
+                    case "giza": return AmbienceDesertWind;
+                    case "ring_road": return AmbienceHighway;
+                    default: return AmbienceCityNight;
                 }
             }
 

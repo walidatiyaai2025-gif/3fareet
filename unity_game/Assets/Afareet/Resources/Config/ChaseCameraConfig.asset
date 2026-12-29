@@ -18,10 +18,10 @@ MonoBehaviour:
   lookAheadMeters: 6
   lookHeightMeters: 1
   normalFieldOfView: 62
-  highSpeedFieldOfView: 70
-  nitroFieldOfView: 74
+  highSpeedFieldOfView: 76
+  nitroFieldOfView: 78
   driftFieldOfViewBoost: 1.5
-  speedReferenceKph: 150
+  speedReferenceKph: 173
   highSpeedExtraDistance: 0.8
   highSpeedExtraHeight: 0.3
   fieldOfViewDamping: 5

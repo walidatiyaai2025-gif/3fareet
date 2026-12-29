@@ -108,7 +108,7 @@ namespace Afareet.Tests
                 Assert.That(-config.offset.z, Is.InRange(5.5f, 7f));
                 Assert.That(config.offset.y, Is.InRange(2.6f, 3.2f));
                 Assert.That(config.normalFieldOfView, Is.InRange(58f, 64f));
-                Assert.That(config.highSpeedFieldOfView, Is.InRange(68f, 74f));
+                Assert.That(config.highSpeedFieldOfView, Is.InRange(74f, 78f)); // Q3: 62->78 ladder
                 Assert.That(config.lookHeightMeters, Is.EqualTo(1f).Within(0.001f));
             }
             finally

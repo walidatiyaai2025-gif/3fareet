@@ -21,9 +21,12 @@ namespace Afareet.Core
         public const string MarkersFileName = "afareet-qa-markers.jsonl";
         public const int MinimumReportSamples = 300;
         public const int WarmupFramesToSkip = 120;
-        public const int MaxRetainedFrameSamples = 7200;
+        public const int MaxRetainedFrameSamples = 36000; // 10 min @ 60 FPS (§14 matrix)
         public const float HitchFrameMs = 50f;
         public const float SevereHitchFrameMs = 100f;
+        /// <summary>NFS §14/§15: thermal/memory verdicts need a full
+        /// 10-minute session; a 300-sample baseline can never claim it.</summary>
+        public const int TenMinuteSessionSeconds = 600;
 
         public static readonly string[] RequiredMarkerEvents =
         {
@@ -68,9 +71,12 @@ namespace Afareet.Core
             if (percentile <= 0f) percentile = 0f;
             if (percentile >= 100f) percentile = 100f;
 
-            var sorted = new float[samples.Count];
-            for (var i = 0; i < samples.Count; i++) sorted[i] = samples[i];
-            Array.Sort(sorted);
+            // Invalid samples (NaN/Inf/negative) are excluded, matching
+            // Summarize: previously they sorted into the percentile ranks
+            // while being excluded from Samples/avg, skewing p95/p99.
+            var sorted = SortedValid(samples, out var valid);
+            if (valid == 0) return 0f;
+            if (valid < sorted.Length) Array.Resize(ref sorted, valid);
 
             // Nearest-rank: deterministic and matches the python mirror.
             var rank = (int)Math.Ceiling(percentile / 100.0 * sorted.Length);
@@ -101,9 +107,12 @@ namespace Afareet.Core
             if (stats.Samples == 0) return stats;
             stats.AvgFrameMs = (float)(total / stats.Samples);
             stats.AvgFps = stats.AvgFrameMs > 0f ? 1000f / stats.AvgFrameMs : 0f;
-            stats.P50FrameMs = Percentile(frameMsSamples, 50f);
-            stats.P95FrameMs = Percentile(frameMsSamples, 95f);
-            stats.P99FrameMs = Percentile(frameMsSamples, 99f);
+            // One sorted copy for all three percentiles (was three
+            // allocations + three sorts per heartbeat/report).
+            var sorted = SortedValid(frameMsSamples, out var valid);
+            stats.P50FrameMs = NearestRank(sorted, valid, 50f);
+            stats.P95FrameMs = NearestRank(sorted, valid, 95f);
+            stats.P99FrameMs = NearestRank(sorted, valid, 99f);
             stats.WorstFrameMs = worst;
             stats.HitchCount = hitches;
             stats.SevereHitchCount = severe;
@@ -123,6 +132,57 @@ namespace Afareet.Core
                 ? "within_budget"
                 : "over_budget";
         }
+
+        private static bool IsValidSample(float value) =>
+            !float.IsNaN(value) && !float.IsInfinity(value) && value >= 0f;
+
+        private static float[] SortedValid(IReadOnlyList<float> samples, out int valid)
+        {
+            var sorted = new float[samples.Count];
+            valid = 0;
+            for (var i = 0; i < samples.Count; i++)
+                if (IsValidSample(samples[i])) sorted[valid++] = samples[i];
+            Array.Sort(sorted, 0, valid);
+            return sorted;
+        }
+
+        private static float NearestRank(float[] sorted, int count, float percentile)
+        {
+            if (count == 0) return 0f;
+            percentile = Math.Max(0f, Math.Min(100f, percentile));
+            var rank = (int)Math.Ceiling(percentile / 100.0 * count);
+            return sorted[Math.Min(count - 1, Math.Max(0, rank - 1))];
+        }
+
+        /// <summary>Steady-state PSS ceiling per tier (MiB), mirroring
+        /// analyze_device_smoke.py TIER_BUDGETS steadyPssMiB.</summary>
+        public static bool TryGetTierMemoryCeilingMiB(string tier, out float ceilingMiB)
+        {
+            switch ((tier ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "low": ceilingMiB = 650f; return true;
+                case "mid":
+                case "medium": ceilingMiB = 900f; return true;
+                case "high": ceilingMiB = 1100f; return true;
+                case "ultra": ceilingMiB = 1300f; return true;
+                default: ceilingMiB = 0f; return false;
+            }
+        }
+
+        public static string MemoryVerdict(string tier, float steadyPssMiB)
+        {
+            if (!TryGetTierMemoryCeilingMiB(tier, out var ceiling)) return "unknown_tier";
+            if (float.IsNaN(steadyPssMiB) || float.IsInfinity(steadyPssMiB) || steadyPssMiB <= 0f)
+                return "insufficient_samples";
+            return steadyPssMiB <= ceiling ? "within_budget" : "over_budget";
+        }
+
+        /// <summary>True only when the capture actually spans the §14
+        /// 10-minute matrix window with enough retained samples.</summary>
+        public static bool IsTenMinuteMatrixComplete(double elapsedSeconds, int retainedSamples) =>
+            !double.IsNaN(elapsedSeconds) && !double.IsInfinity(elapsedSeconds) &&
+            elapsedSeconds >= TenMinuteSessionSeconds &&
+            retainedSamples >= MinimumReportSamples;
 
         public static bool IsExactGitSha(string value)
         {

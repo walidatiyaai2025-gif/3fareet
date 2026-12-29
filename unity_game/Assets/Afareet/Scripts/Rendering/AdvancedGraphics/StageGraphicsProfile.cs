@@ -63,8 +63,66 @@ namespace Afareet.Rendering.AdvancedGraphics
         public float FilmGrain { get; }
     }
 
+    /// <summary>
+    /// Q4-GRAPHICS-001 per-stage sky/fog contract: fog colour + density
+    /// the stage actually renders with, the sky-dome horizon band it
+    /// must fade into (EnvironmentDetailPolicy SkyBands[0] mirror), and
+    /// whether the stage owns its atmosphere (own LateUpdate applier)
+    /// or CairoNightLightingPass owns it. One pinned table so fog vs
+    /// horizon drift is a test failure, not a device-video surprise.
+    /// Nile is the deliberate exception: violet fog under an orange
+    /// dusk horizon band (sun side only; fogging orange everywhere
+    /// washed the riverfront), pinned as-is so any change is explicit.
+    /// </summary>
+    public readonly struct StageLightingProfile
+    {
+        public StageLightingProfile(string stageId,
+            float fogR, float fogG, float fogB, float fogDensity,
+            float horizonR, float horizonG, float horizonB,
+            bool stageOwnsAtmosphere)
+        {
+            StageId = stageId;
+            FogR = fogR; FogG = fogG; FogB = fogB; FogDensity = fogDensity;
+            HorizonR = horizonR; HorizonG = horizonG; HorizonB = horizonB;
+            StageOwnsAtmosphere = stageOwnsAtmosphere;
+        }
+        public string StageId { get; }
+        public float FogR { get; }
+        public float FogG { get; }
+        public float FogB { get; }
+        public float FogDensity { get; }
+        public float HorizonR { get; }
+        public float HorizonG { get; }
+        public float HorizonB { get; }
+        /// <summary>True: stage applier owns ambient/fog/moon colour and
+        /// CairoNightLightingPass must not rewrite it (see
+        /// CairoNightLightingPolicy.OwnsHierarchyFor).</summary>
+        public bool StageOwnsAtmosphere { get; }
+    }
+
     public static class StageGraphicsProfiles
     {
+        public static StageLightingProfile LightingForStage(string stageId) => stageId switch
+        {
+            // DowntownNightAtmosphere fog / Downtown SkyBands[0].
+            "downtown" => new StageLightingProfile(stageId,
+                0.16f, 0.15f, 0.30f, 0.0032f, 0.20f, 0.14f, 0.34f, true),
+            // NileCorniche atmosphere fog / violet-dusk horizon (above).
+            "nile_corniche" => new StageLightingProfile(stageId,
+                0.30f, 0.22f, 0.38f, 0.0026f, 0.85f, 0.42f, 0.30f, true),
+            // Giza golden-dusk fog / horizon.
+            "giza" => new StageLightingProfile(stageId,
+                0.86f, 0.55f, 0.32f, 0.0012f, 1.00f, 0.55f, 0.26f, true),
+            // Ring Road night: no stage applier, Cairo pass owns it;
+            // fog = hero horizon, ring horizon band is near-identical.
+            "ring_road" => new StageLightingProfile(stageId,
+                0.16f, 0.10f, 0.30f, 0.0028f, 0.15f, 0.11f, 0.30f, false),
+            // cairo_night hero + unknown: fog IS the horizon band
+            // (CairoNightLightingPolicy.Horizon*).
+            _ => new StageLightingProfile("cairo_night",
+                0.16f, 0.10f, 0.30f, 0.0028f, 0.16f, 0.10f, 0.30f, false)
+        };
+
         // NileCornicheStage.WaterY. Duplicated as a literal because the
         // Rendering assembly must not reference World (World references
         // Rendering for the prop collector); tests pin the value.

@@ -38,9 +38,11 @@ namespace Afareet.Vehicle.Handling
         {
             var axle = front ? FrontAxleShare : RearAxleShare;
             var side = left ? LeftShare : RightShare;
-            // Corner = 0.25 + (axle-0.5)/2 + (side-0.5)/2 keeps all four
-            // corners summing to 1 with both axle and side marginals exact.
-            return 0.25f + ((axle - 0.5f) * 0.5f) + ((side - 0.5f) * 0.5f);
+            // Multiplicative split: corners sum to (F+R)*(L+R) = 1 with
+            // both marginals exact, and a corner can never go negative
+            // under combined braking+cornering (the additive split reached
+            // -0.13 at the axle/side clamps, i.e. a tyre pulling down).
+            return axle * side;
         }
     }
 
@@ -78,6 +80,11 @@ namespace Afareet.Vehicle.Handling
         {
             if (profile == null) throw new ArgumentNullException(nameof(profile));
 
+            // A dropped/NaN acceleration sample must read as "no transfer",
+            // not pin an axle at MinAxleShare for a frame.
+            longitudinalAcceleration = HandlingMath.FiniteOr(longitudinalAcceleration, 0f);
+            lateralAcceleration = HandlingMath.FiniteOr(lateralAcceleration, 0f);
+
             var longitudinalTransfer =
                 ArcadeTransferScale * longitudinalAcceleration
                 * profile.CenterOfGravityHeightMeters /
@@ -101,10 +108,12 @@ namespace Afareet.Vehicle.Handling
             // Presentation: pitch follows longitudinal transfer, roll follows
             // lateral transfer, both saturating so kerb strikes don't flip
             // the visual body.
-            var pitch = HandlingMath.Clamp(
-                -longitudinalAcceleration * 0.14f, -MaxPitchDegrees, MaxPitchDegrees);
-            var roll = HandlingMath.Clamp(
-                lateralAcceleration * 0.30f, -MaxRollDegrees, MaxRollDegrees);
+            // Soft saturation: small inputs keep the tuned slope, large
+            // ones ease into the cap with no visible kink at the limit.
+            var pitch = HandlingMath.SoftClamp(
+                -longitudinalAcceleration * 0.14f, MaxPitchDegrees);
+            var roll = HandlingMath.SoftClamp(
+                lateralAcceleration * 0.30f, MaxRollDegrees);
 
             return new AxleLoads(
                 frontShare,
@@ -124,9 +133,10 @@ namespace Afareet.Vehicle.Handling
         /// </summary>
         public static float AxleGripScale(float axleShare, float staticShare)
         {
-            if (staticShare <= 0f)
+            if (!HandlingMath.IsFinite(staticShare) || staticShare <= 0f)
                 throw new ArgumentOutOfRangeException(nameof(staticShare));
-            var ratio = Math.Max(axleShare, 0.01f) / staticShare;
+            var ratio = Math.Max(HandlingMath.FiniteOr(axleShare, staticShare), 0.01f)
+                        / staticShare;
             // sqrt curve: +40% load -> about +18% grip.
             return HandlingMath.Clamp((float)Math.Sqrt(ratio), 0.55f, 1.45f);
         }

@@ -14,6 +14,11 @@ namespace Afareet.Vehicle
     /// Sound-wiring wave: layers/wind take generated SoundBank clips
     /// when present (synth fallback, same crossfades); gear-shift and
     /// throttle-lift backfire one-shots fire for the player.
+    /// Q5-AUDIO-001: the layer mix is coloured per car class
+    /// (SoundEventPolicy.EngineVoiceForClass) -- the player from its
+    /// handling profile, rivals from the CarFactory silhouette cycle
+    /// -- and up/down shifts share one cooldown-gated event so gear
+    /// boundary hover cannot spam the shift clip.
     /// Voice budget: player 7 loops (6 engine + wind), each rival 5
     /// (idle and wind are listener-local and omitted for rivals).
     /// </summary>
@@ -37,6 +42,9 @@ namespace Afareet.Vehicle
         private bool voicesCulled;
         private int lastGear = 1;
         private float shiftDipRemaining;
+        private float shiftPitchScale = 1f;
+        private float nextShiftTime;
+        private int rivalNumber;
         private float nextPriorityScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -58,6 +66,7 @@ namespace Afareet.Vehicle
             }
 
             isPlayer = gameObject.name.Contains("PLAYER HERO");
+            rivalNumber = ParseRivalNumber(gameObject.name);
             bankEngine = SoundBank.Has(SoundBank.Id.EngineLow);
             if (isPlayer)
                 idleSource = CreateLoopSource("Engine Idle Layer",
@@ -102,12 +111,17 @@ namespace Afareet.Vehicle
             {
                 SetSourcesPaused(true);
                 if (isPlayer) AudioSettings.SetEngineDuck(0f);
+                SyncEdgeState();
                 return;
             }
             SetSourcesPaused(false);
 
             UpdateVoiceBudget();
-            if (voicesCulled) return;
+            if (voicesCulled)
+            {
+                SyncEdgeState();
+                return;
+            }
 
             var nitroActive = car.NitroActive && car.NitroEnergy > .01f;
             var mix = AudioMixPolicy.Engine(
@@ -117,15 +131,27 @@ namespace Afareet.Vehicle
                 (bankEngine ? SoundBank.TrimFor(SoundBank.Id.EngineLow) : 1f);
             var dt = Time.unscaledDeltaTime;
 
-            if (mix.Gear > lastGear && car.CurrentThrottleInput > .3f)
+            var voice = CurrentVoice();
+            var shift = SoundEventPolicy.Shift(
+                lastGear, mix.Gear, car.CurrentThrottleInput,
+                car.SpeedKph, Time.unscaledTime - (nextShiftTime -
+                    SoundEventPolicy.ShiftCooldownSeconds));
+            if (shift.IsShift)
             {
+                nextShiftTime = Time.unscaledTime +
+                    SoundEventPolicy.ShiftCooldownSeconds;
                 shiftDipRemaining = .12f;
+                shiftPitchScale = shift.PitchScale;
                 if (isPlayer && oneShotSource != null)
                 {
                     var shiftClip = SoundBank.Load(SoundBank.Id.GearShift);
                     if (shiftClip != null)
+                    {
+                        oneShotSource.pitch = voice.ShiftPitch;
                         oneShotSource.PlayOneShot(
-                            shiftClip, .5f * AudioSettings.SfxGain);
+                            shiftClip, voice.ShiftGain * shift.GainScale *
+                                AudioSettings.SfxGain);
+                    }
                 }
             }
             if (isPlayer && oneShotSource != null &&
@@ -137,22 +163,50 @@ namespace Afareet.Vehicle
                 nextBackfireTime = Time.unscaledTime + 1.2f;
                 var backfireClip = SoundBank.Load(SoundBank.Id.Backfire);
                 if (backfireClip != null)
+                {
+                    oneShotSource.pitch = voice.ShiftPitch;
                     oneShotSource.PlayOneShot(
-                        backfireClip, .55f * AudioSettings.SfxGain);
+                        backfireClip, .55f * voice.BackfireGainScale *
+                            AudioSettings.SfxGain);
+                }
             }
             previousThrottle = car.CurrentThrottleInput;
             lastGear = mix.Gear;
             shiftDipRemaining = Mathf.Max(0f, shiftDipRemaining - dt);
-            var shiftPitchScale = shiftDipRemaining > 0f ? .92f : 1f;
+            var layerPitchScale = voice.PitchScale *
+                (shiftDipRemaining > 0f ? shiftPitchScale : 1f);
+
+            // Per-class layer gains, re-normalised so a louder class
+            // redistributes the mix inside the shared engine budget
+            // instead of exceeding MaxEngineGainSum.
+            var idleGain = mix.IdleGain * voice.IdleGainScale;
+            var lowGain = mix.LowGain * voice.LowGainScale;
+            var midGain = mix.MidGain * voice.MidGainScale;
+            var highGain = mix.HighGain * voice.HighGainScale;
+            var loadGain = mix.LoadGain * voice.LoadGainScale;
+            var nitroGain = mix.NitroGain * voice.NitroGainScale;
+            var scaledSum = idleGain + lowGain + midGain + highGain +
+                loadGain + nitroGain;
+            if (scaledSum > AudioMixPolicy.MaxEngineGainSum)
+            {
+                var budgetScale =
+                    AudioMixPolicy.MaxEngineGainSum / scaledSum;
+                idleGain *= budgetScale;
+                lowGain *= budgetScale;
+                midGain *= budgetScale;
+                highGain *= budgetScale;
+                loadGain *= budgetScale;
+                nitroGain *= budgetScale;
+            }
 
             // Pitch tracks fast (throttle response), gains glide slower
             // (mixer feel). Both exponential, frame-rate independent.
-            ApplyLayer(idleSource, mix.IdlePitch, mix.IdleGain, shiftPitchScale, settingsGain, dt);
-            ApplyLayer(lowSource, mix.LowPitch, mix.LowGain, shiftPitchScale, settingsGain, dt);
-            ApplyLayer(midSource, mix.MidPitch, mix.MidGain, shiftPitchScale, settingsGain, dt);
-            ApplyLayer(highSource, mix.HighPitch, mix.HighGain, shiftPitchScale, settingsGain, dt);
-            ApplyLayer(loadSource, mix.LoadPitch, mix.LoadGain, shiftPitchScale, settingsGain, dt);
-            ApplyLayer(nitroSource, mix.NitroPitch, mix.NitroGain, 1f, settingsGain, dt);
+            ApplyLayer(idleSource, mix.IdlePitch, idleGain, layerPitchScale, settingsGain, dt);
+            ApplyLayer(lowSource, mix.LowPitch, lowGain, layerPitchScale, settingsGain, dt);
+            ApplyLayer(midSource, mix.MidPitch, midGain, layerPitchScale, settingsGain, dt);
+            ApplyLayer(highSource, mix.HighPitch, highGain, layerPitchScale, settingsGain, dt);
+            ApplyLayer(loadSource, mix.LoadPitch, loadGain, layerPitchScale, settingsGain, dt);
+            ApplyLayer(nitroSource, mix.NitroPitch, nitroGain, voice.PitchScale, settingsGain, dt);
 
             if (windSource != null)
             {
@@ -195,6 +249,54 @@ namespace Afareet.Vehicle
             if (isPlayer) AudioSettings.SetEngineDuck(0f);
         }
 
+        /// <summary>
+        /// Class voice for this car right now: the player's handling
+        /// profile when present (equip changes recolour the engine),
+        /// the rival silhouette cycle otherwise. Resolved per frame
+        /// (struct copy, no allocation) so a late-registered adapter
+        /// is picked up without a rescan.
+        /// </summary>
+        private SoundEventPolicy.EngineClassVoice CurrentVoice()
+        {
+            var adapter = car.HandlingAdapter;
+            if (adapter != null && adapter.Profile != null)
+                return SoundEventPolicy.EngineVoiceForClass(
+                    adapter.Profile.Class);
+            return SoundEventPolicy.EngineVoiceForClass(isPlayer
+                ? Handling.CarClass.Street
+                : SoundEventPolicy.RivalEngineClass(rivalNumber));
+        }
+
+        /// <summary>Trailing spawn number from a "RIVAL n" root name.</summary>
+        private static int ParseRivalNumber(string objectName)
+        {
+            if (string.IsNullOrEmpty(objectName)) return 0;
+            var value = 0;
+            var place = 1;
+            for (var i = objectName.Length - 1; i >= 0; i--)
+            {
+                var c = objectName[i];
+                if (c < '0' || c > '9') break;
+                value += (c - '0') * place;
+                place *= 10;
+            }
+            return value;
+        }
+
+        /// <summary>
+        /// While paused/culled the audible state is frozen, so keep
+        /// the edge detectors in sync with the car: otherwise the
+        /// first frame back would fire a stale shift/backfire for a
+        /// gear/throttle change that happened silently.
+        /// </summary>
+        private void SyncEdgeState()
+        {
+            lastGear = AudioMixPolicy.GearForSpeed(
+                Mathf.Abs(car.SpeedKph));
+            previousThrottle = car.CurrentThrottleInput;
+            shiftDipRemaining = 0f;
+        }
+
         private void UpdateVoiceBudget()
         {
             if (isPlayer || Time.unscaledTime < nextPriorityScan) return;
@@ -220,9 +322,15 @@ namespace Afareet.Vehicle
             if (paused == sourcesPaused || lowSource == null) return;
             sourcesPaused = paused;
             if (paused)
+            {
                 ForEachSource(source => source.Pause());
+                if (oneShotSource != null) oneShotSource.Pause();
+            }
             else if (!voicesCulled)
+            {
                 ForEachSource(source => source.UnPause());
+                if (oneShotSource != null) oneShotSource.UnPause();
+            }
         }
 
         private void ForEachSource(System.Action<AudioSource> action)

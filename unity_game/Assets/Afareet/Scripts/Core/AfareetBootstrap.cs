@@ -207,6 +207,7 @@ namespace Afareet.Core
             // stage (not just the persisted selection, which can differ
             // after a fallback build).
             AfareetPostFxPass.SetStageId(definition.Id);
+            CairoNightLightingPass.SetStageId(definition.Id);
             // Advanced graphics: drop the previous stage's instanced
             // props before builders register this stage's.
             AdvancedGraphicsBootstrap.Instance?.ClearStageProps();
@@ -457,7 +458,7 @@ namespace Afareet.Core
             // pass re-applies the same hierarchy as trilight ambient.
             RenderSettings.ambientLight = new Color(0.28f, 0.30f, 0.46f);
             RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(0.10f, 0.13f, 0.27f);
+            RenderSettings.fogColor = new Color(0.16f, 0.10f, 0.30f); // = sky horizon band (Q4)
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogDensity = 0.0028f;
 
@@ -492,7 +493,7 @@ namespace Afareet.Core
             camera.nearClipPlane = 0.15f;
             camera.farClipPlane = 850f;
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.06f, 0.09f, 0.22f);
+            camera.backgroundColor = new Color(0.12f, 0.075f, 0.225f); // 0.75x horizon hue (Q4)
             cameraObject.AddComponent<AudioListener>();
             cameraObject.AddComponent<ChaseCamera>().Configure(target, config);
         }

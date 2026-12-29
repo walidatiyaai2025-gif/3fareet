@@ -53,7 +53,12 @@ namespace Afareet.Race.AI
             OwnSpeedKph = Math.Max(0f, AiMath.Sanitize(ownSpeedKph, 0f));
             OwnLateralMeters = AiMath.Sanitize(ownLateralMeters, 0f);
             LineLateralMeters = AiMath.Sanitize(lineLateralMeters, 0f);
-            UsableHalfWidthMeters = AiMath.Clamp(usableHalfWidthMeters, 0.5f, 14f);
+            // Cap at the widest Q1 usable width (18 m Ring Road asphalt
+            // half 9 m minus the 1.6 m edge margin): a perception built
+            // from the guardrail offset (9.5/11.5 m) must not plan
+            // manoeuvres on the shoulder.
+            UsableHalfWidthMeters = AiMath.Clamp(
+                usableHalfWidthMeters, 0.5f, AiDecisionPolicy.MaxUsableHalfWidthMeters);
             RivalAheadGapMeters = SanitizeGap(rivalAheadGapMeters);
             RivalAheadLateralMeters = AiMath.Sanitize(rivalAheadLateralMeters, 0f);
             RivalAheadSpeedKph = Math.Max(0f, AiMath.Sanitize(rivalAheadSpeedKph, 0f));
@@ -122,6 +127,27 @@ namespace Afareet.Race.AI
         public const float PassClearanceMeters = 2.6f;
         /// <summary>Minimum side clearance to attempt a pass on that side.</summary>
         public const float MinPassClearance01 = 0.45f;
+        /// <summary>Widest usable half width on any Q1 stage: Ring Road
+        /// 9 m asphalt half minus RacingLineBuilder.EdgeMarginMeters.
+        /// 14 m stages give 5.4 m; the 2.5 m shoulder and the guardrail
+        /// face (9.5/11.5 m) are never manoeuvre targets.</summary>
+        public const float MaxUsableHalfWidthMeters =
+            RacingLineBuilder.Q1WideAsphaltHalfWidthMeters -
+            RacingLineBuilder.EdgeMarginMeters;
+        /// <summary>Largest lateral displacement a single defensive
+        /// block may demand from the rival's current lateral. Covering
+        /// the attacker is one car-width move, not a full-road swerve
+        /// (the brain additionally caps block duration/cooldown).</summary>
+        public const float MaxBlockDisplacementMeters = 3f;
+        /// <summary>Attacker closer than this is already alongside:
+        /// blocking then is contact, not defence.</summary>
+        public const float MinBlockGapMeters = 3f;
+        /// <summary>Nitro during an overtake needs this much clear gap
+        /// to the car being passed (no nitro into a rear bumper).</summary>
+        public const float MinOvertakeNitroGapMeters = 6f;
+        /// <summary>Nitro (cruise/block/overtake) only below this corner
+        /// severity; the brain adds energy/gap/traffic gates on top.</summary>
+        public const float MaxNitroCornerSeverity01 = 0.2f;
 
         public static AiDecision Decide(
             AiPerception perception,
@@ -129,7 +155,9 @@ namespace Afareet.Race.AI
             AiDifficultyProfile difficulty)
         {
             var usable = perception.UsableHalfWidthMeters;
-            float ClampLateral(float lateral) => AiMath.Clamp(lateral, -usable, usable);
+            // No capturing local functions in Decide/ChoosePassSide:
+            // they allocate a closure per call, and Decide runs per
+            // rival per FixedUpdate (zero-alloc race loop, brief §14).
 
             // ---- 1. Traffic avoidance (safety first) --------------------
             // Reaction distance grows with closing speed and caution, so a
@@ -147,16 +175,18 @@ namespace Afareet.Race.AI
                     1f - perception.TrafficAheadGapMeters / Math.Max(1f, trafficReactMeters));
                 if (side == 0f)
                 {
-                    // Boxed in: stay in lane, brake to traffic speed.
+                    // Boxed in: hold our own lateral (never steer
+                    // toward the traffic car's lateral), brake to
+                    // traffic speed.
                     return new AiDecision(AiManoeuvre.AvoidTraffic,
-                        ClampLateral(perception.TrafficAheadLateralMeters),
+                        ClampLateral(usable, perception.OwnLateralMeters),
                         throttleScale01: AiMath.Lerp(0.55f, 0.1f, urgency),
                         brake01: urgency > 0.55f ? (urgency - 0.55f) * 1.6f : 0f,
                         nitroAllowed: false, commitment01: 0.4f);
                 }
 
                 return new AiDecision(AiManoeuvre.AvoidTraffic,
-                    ClampLateral(perception.TrafficAheadLateralMeters + side * PassClearanceMeters),
+                    ClampLateral(usable, perception.TrafficAheadLateralMeters + side * PassClearanceMeters),
                     throttleScale01: AiMath.Lerp(1f, 0.72f, urgency),
                     brake01: urgency > 0.8f ? 0.25f : 0f,
                     nitroAllowed: false,
@@ -179,9 +209,10 @@ namespace Afareet.Race.AI
                     {
                         return new AiDecision(
                             side < 0f ? AiManoeuvre.OvertakeLeft : AiManoeuvre.OvertakeRight,
-                            ClampLateral(perception.RivalAheadLateralMeters + side * PassClearanceMeters),
+                            ClampLateral(usable, perception.RivalAheadLateralMeters + side * PassClearanceMeters),
                             throttleScale01: 1f, brake01: 0f,
-                            nitroAllowed: perception.CornerSeverity01 < 0.2f,
+                            nitroAllowed: perception.CornerSeverity01 < MaxNitroCornerSeverity01 &&
+                                          perception.RivalAheadGapMeters > MinOvertakeNitroGapMeters,
                             commitment01: AiMath.Lerp(0.55f, 1f, personality.Aggression01));
                     }
                 }
@@ -193,7 +224,7 @@ namespace Afareet.Race.AI
                 var tooClose = perception.RivalAheadGapMeters < followGap;
                 var peekSide = personality.PreferredSide;
                 return new AiDecision(AiManoeuvre.Follow,
-                    ClampLateral(perception.RivalAheadLateralMeters + peekSide * 1.4f),
+                    ClampLateral(usable, perception.RivalAheadLateralMeters + peekSide * 1.4f),
                     throttleScale01: tooClose ? 0.62f : 0.92f,
                     brake01: perception.RivalAheadGapMeters < followGap * 0.55f ? 0.35f : 0f,
                     nitroAllowed: false, commitment01: 0.35f);
@@ -206,26 +237,32 @@ namespace Afareet.Race.AI
             // brain adds duration/cooldown so this cannot become weaving.
             var blockEngageMeters = AiMath.Lerp(6f, 15f, personality.Blocking01);
             if (personality.Blocking01 >= 0.5f &&
+                perception.RivalBehindGapMeters >= MinBlockGapMeters &&
                 perception.RivalBehindGapMeters < blockEngageMeters &&
                 perception.CornerSeverity01 < 0.45f &&
                 perception.TrafficAheadGapMeters > 25f)
             {
-                var cover = ClampLateral(perception.RivalBehindLateralMeters);
+                // One covering move, capped displacement from where we
+                // are now -- never a swerve across the whole 14 m road.
+                var cover = ClampLateral(usable, AiMath.Clamp(
+                    perception.RivalBehindLateralMeters,
+                    perception.OwnLateralMeters - MaxBlockDisplacementMeters,
+                    perception.OwnLateralMeters + MaxBlockDisplacementMeters));
                 // Already covering that line: nothing to do, just cruise.
                 if (Math.Abs(cover - perception.OwnLateralMeters) > 0.8f)
                 {
                     return new AiDecision(AiManoeuvre.Block, cover,
                         throttleScale01: 1f, brake01: 0f,
-                        nitroAllowed: perception.CornerSeverity01 < 0.2f,
+                        nitroAllowed: perception.CornerSeverity01 < MaxNitroCornerSeverity01,
                         commitment01: AiMath.Lerp(0.4f, 0.8f, personality.Blocking01));
                 }
             }
 
             // ---- 4. Cruise the racing line -------------------------------
             return new AiDecision(AiManoeuvre.Cruise,
-                ClampLateral(perception.LineLateralMeters),
+                ClampLateral(usable, perception.LineLateralMeters),
                 throttleScale01: 1f, brake01: 0f,
-                nitroAllowed: perception.CornerSeverity01 < 0.2f,
+                nitroAllowed: perception.CornerSeverity01 < MaxNitroCornerSeverity01,
                 commitment01: 0.3f);
         }
 
@@ -239,20 +276,24 @@ namespace Afareet.Race.AI
             AiPerception perception, float obstacleLateral,
             AiPersonalityProfile personality)
         {
-            bool SideWorks(float side)
-            {
-                var clearance = side < 0f
-                    ? perception.LeftClearance01
-                    : perception.RightClearance01;
-                if (clearance < MinPassClearance01) return false;
-                var target = obstacleLateral + side * PassClearanceMeters;
-                return Math.Abs(target) <= perception.UsableHalfWidthMeters + 0.01f;
-            }
-
             var preferred = personality.PreferredSide;
-            if (SideWorks(preferred)) return preferred;
-            if (SideWorks(-preferred)) return -preferred;
+            if (SideWorks(perception, obstacleLateral, preferred)) return preferred;
+            if (SideWorks(perception, obstacleLateral, -preferred)) return -preferred;
             return 0f;
         }
+
+        private static bool SideWorks(
+            AiPerception perception, float obstacleLateral, float side)
+        {
+            var clearance = side < 0f
+                ? perception.LeftClearance01
+                : perception.RightClearance01;
+            if (clearance < MinPassClearance01) return false;
+            var target = obstacleLateral + side * PassClearanceMeters;
+            return Math.Abs(target) <= perception.UsableHalfWidthMeters + 0.01f;
+        }
+
+        private static float ClampLateral(float usable, float lateral) =>
+            AiMath.Clamp(lateral, -usable, usable);
     }
 }

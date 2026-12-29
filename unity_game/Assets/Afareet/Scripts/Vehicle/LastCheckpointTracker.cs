@@ -16,13 +16,26 @@ namespace Afareet.Vehicle
         private float nextSample;
         private float nextDiscoverScan;
         private bool hasValidatedRaceCheckpointFeed;
+        private float wrongWaySeconds;
+        private bool isWrongWay;
+        private Rigidbody cachedBody;
 
         public bool HasCheckpoint => lastCheckpoint != null;
         public int LastCheckpointIndex => lastCheckpointIndex;
         public int StartupFallbackBaselineIndex => startupFallbackBaselineIndex;
         public bool HasValidatedRaceCheckpointFeed => hasValidatedRaceCheckpointFeed;
         public Vector3 Position => lastCheckpoint == null ? transform.position : lastCheckpoint.position;
-        public Quaternion Rotation => lastCheckpoint == null ? transform.rotation : lastCheckpoint.rotation;
+        // Upright recovery facing even if the checkpoint transform is
+        // banked/tilted; see VehicleRecoveryPolicy.SafeRecoveryRotation.
+        public Quaternion Rotation => lastCheckpoint == null
+            ? VehicleRecoveryPolicy.SafeRecoveryRotation(transform.rotation)
+            : VehicleRecoveryPolicy.SafeRecoveryRotation(lastCheckpoint.rotation);
+
+        /// <summary>Wrong-way indicator hook (vehicle-local). The HUD
+        /// already shows wrong-way via RaceDirector; this event lets
+        /// HUD/audio bind to the hero directly if desired.</summary>
+        public bool IsWrongWay => isWrongWay;
+        public event Action<bool> WrongWayChanged;
         public Vector3 RecoveryPosition => lastCheckpoint == null
             ? transform.position + Vector3.up * VehicleRecoveryPolicy.RecoveryUpOffsetMeters
             : VehicleRecoveryPolicy.SafeRecoveryPosition(lastCheckpoint.position, lastCheckpoint.rotation);
@@ -58,10 +71,14 @@ namespace Afareet.Vehicle
             startupFallbackBaselineIndex = firstExpectedCheckpointIndex;
             hasValidatedRaceCheckpointFeed = false;
             nextSample = 0f;
+            wrongWaySeconds = 0f;
+            SetWrongWay(false);
         }
 
         private void Update()
         {
+            UpdateWrongWay();
+
             // Once the ordered Race checkpoint system has supplied a checkpoint, it is the
             // authoritative recovery source. Nearest-waypoint sampling remains only a startup
             // fallback before the first accepted checkpoint (and after a race restart reset).
@@ -96,6 +113,7 @@ namespace Afareet.Vehicle
                     continue;
 
                 var waypoint = waypoints[index];
+                if (waypoint == null) continue;
                 if (Vector3.Dot(transform.forward, waypoint.forward) < MinimumForwardAlignment)
                     continue;
 
@@ -113,18 +131,64 @@ namespace Afareet.Vehicle
             }
         }
 
+        private void UpdateWrongWay()
+        {
+            // Route direction from the last checkpoint's facing; without
+            // one there is no trustworthy route direction yet.
+            if (cachedBody == null) cachedBody = GetComponent<Rigidbody>();
+            var body = cachedBody;
+            if (lastCheckpoint == null || body == null)
+            {
+                wrongWaySeconds = 0f;
+                SetWrongWay(false);
+                return;
+            }
+            var velocity = body.linearVelocity;
+            var route = lastCheckpoint.forward;
+            var wrongWay = VehicleRecoveryPolicy.IsWrongWay(
+                velocity.x, velocity.z, route.x, route.z);
+            wrongWaySeconds = VehicleRecoveryPolicy.AdvanceWrongWayTimer(
+                wrongWaySeconds, wrongWay, Time.deltaTime);
+            SetWrongWay(VehicleRecoveryPolicy.ShouldShowWrongWay(wrongWaySeconds));
+        }
+
+        private void SetWrongWay(bool value)
+        {
+            if (isWrongWay == value) return;
+            isWrongWay = value;
+            WrongWayChanged?.Invoke(value);
+        }
+
         private void DiscoverWaypoints()
         {
+            // Index-aligned with checkpoint indices: a missing
+            // "Waypoint 00" must not shift every later index by one
+            // (the old scan skipped it and misaligned the baseline).
+            waypoints.Clear();
+            var lastFound = -1;
+            var consecutiveMisses = 0;
             for (var i = 0; i < 256; i++)
             {
                 var waypoint = GameObject.Find($"Waypoint {i:00}");
-                if (waypoint == null)
+                waypoints.Add(waypoint != null ? waypoint.transform : null);
+                if (waypoint != null)
                 {
-                    if (i > 0) break;
-                    continue;
+                    lastFound = i;
+                    consecutiveMisses = 0;
                 }
-                waypoints.Add(waypoint.transform);
+                else if (++consecutiveMisses >= 16)
+                {
+                    // Contiguous authored route: 16 misses in a row is
+                    // the end (or no route yet); don't Find() 256 names.
+                    break;
+                }
             }
+            if (lastFound < 0)
+            {
+                waypoints.Clear();
+                return;
+            }
+            waypoints.RemoveRange(lastFound + 1, waypoints.Count - lastFound - 1);
         }
 
         private sealed class Installer : MonoBehaviour

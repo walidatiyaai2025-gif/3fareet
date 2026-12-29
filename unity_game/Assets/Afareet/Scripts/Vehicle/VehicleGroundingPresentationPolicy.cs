@@ -26,18 +26,18 @@ namespace Afareet.Vehicle
             float maxSpeedMetersPerSecond,
             float highSpeedSteerScale)
         {
-            if (maxSteerDegrees < 0f)
+            if (!IsFinite(maxSteerDegrees) || maxSteerDegrees < 0f)
                 throw new ArgumentOutOfRangeException(nameof(maxSteerDegrees));
-            if (maxSpeedMetersPerSecond <= 0f)
+            if (!IsFinite(maxSpeedMetersPerSecond) || maxSpeedMetersPerSecond <= 0f)
                 throw new ArgumentOutOfRangeException(nameof(maxSpeedMetersPerSecond));
-            if (highSpeedSteerScale < 0f || highSpeedSteerScale > 1f)
+            if (!IsFinite(highSpeedSteerScale) || highSpeedSteerScale < 0f || highSpeedSteerScale > 1f)
                 throw new ArgumentOutOfRangeException(nameof(highSpeedSteerScale));
 
             // Full visual lock at parking speeds, easing toward the high-speed
             // scale so fast direction changes do not look like a forklift.
-            var speedRatio = Mathf.Clamp01(Mathf.Abs(forwardSpeedMetersPerSecond) / maxSpeedMetersPerSecond);
+            var speedRatio = Mathf.Clamp01(Mathf.Abs(FiniteOrZero(forwardSpeedMetersPerSecond)) / maxSpeedMetersPerSecond);
             var scale = Mathf.Lerp(1f, highSpeedSteerScale, speedRatio);
-            return Mathf.Clamp(steerInput, -1f, 1f) * maxSteerDegrees * scale;
+            return Mathf.Clamp(FiniteOrZero(steerInput), -1f, 1f) * maxSteerDegrees * scale;
         }
 
         public static float WheelSpinDeltaDegrees(
@@ -45,14 +45,14 @@ namespace Afareet.Vehicle
             float wheelRadiusMeters,
             float deltaTimeSeconds)
         {
-            if (wheelRadiusMeters <= 0f)
+            if (!IsFinite(wheelRadiusMeters) || wheelRadiusMeters <= 0f)
                 throw new ArgumentOutOfRangeException(nameof(wheelRadiusMeters));
-            if (deltaTimeSeconds < 0f)
+            if (!IsFinite(deltaTimeSeconds) || deltaTimeSeconds < 0f)
                 throw new ArgumentOutOfRangeException(nameof(deltaTimeSeconds));
 
             // Rolling without slipping: angle = arc / radius. Positive forward
             // speed rotates the top of the wheel forward (+X rotation).
-            return forwardSpeedMetersPerSecond / wheelRadiusMeters * Mathf.Rad2Deg * deltaTimeSeconds;
+            return FiniteOrZero(forwardSpeedMetersPerSecond) / wheelRadiusMeters * Mathf.Rad2Deg * deltaTimeSeconds;
         }
 
         public static float BodyRollDegrees(
@@ -61,15 +61,16 @@ namespace Afareet.Vehicle
             float maxRollDegrees,
             bool grounded)
         {
-            if (rollDegreesPerLateralAcceleration < 0f)
+            if (!IsFinite(rollDegreesPerLateralAcceleration) || rollDegreesPerLateralAcceleration < 0f)
                 throw new ArgumentOutOfRangeException(nameof(rollDegreesPerLateralAcceleration));
-            if (maxRollDegrees < 0f)
+            if (!IsFinite(maxRollDegrees) || maxRollDegrees < 0f)
                 throw new ArgumentOutOfRangeException(nameof(maxRollDegrees));
             if (!grounded)
                 return 0f;
 
             return Mathf.Clamp(
-                lateralAccelerationMetersPerSecondSquared * rollDegreesPerLateralAcceleration,
+                FiniteOrZero(lateralAccelerationMetersPerSecondSquared)
+                    * rollDegreesPerLateralAcceleration,
                 -maxRollDegrees,
                 maxRollDegrees);
         }
@@ -80,16 +81,17 @@ namespace Afareet.Vehicle
             float maxPitchDegrees,
             bool grounded)
         {
-            if (pitchDegreesPerLongitudinalAcceleration < 0f)
+            if (!IsFinite(pitchDegreesPerLongitudinalAcceleration) || pitchDegreesPerLongitudinalAcceleration < 0f)
                 throw new ArgumentOutOfRangeException(nameof(pitchDegreesPerLongitudinalAcceleration));
-            if (maxPitchDegrees < 0f)
+            if (!IsFinite(maxPitchDegrees) || maxPitchDegrees < 0f)
                 throw new ArgumentOutOfRangeException(nameof(maxPitchDegrees));
             if (!grounded)
                 return 0f;
 
             // Acceleration squats (nose up = negative pitch); braking dives.
             return Mathf.Clamp(
-                -longitudinalAccelerationMetersPerSecondSquared * pitchDegreesPerLongitudinalAcceleration,
+                -FiniteOrZero(longitudinalAccelerationMetersPerSecondSquared)
+                    * pitchDegreesPerLongitudinalAcceleration,
                 -maxPitchDegrees,
                 maxPitchDegrees);
         }
@@ -101,15 +103,15 @@ namespace Afareet.Vehicle
             float maxHeaveMeters,
             bool grounded)
         {
-            if (heaveMetersPerAcceleration < 0f)
+            if (!IsFinite(heaveMetersPerAcceleration) || heaveMetersPerAcceleration < 0f)
                 throw new ArgumentOutOfRangeException(nameof(heaveMetersPerAcceleration));
-            if (maxHeaveMeters < 0f)
+            if (!IsFinite(maxHeaveMeters) || maxHeaveMeters < 0f)
                 throw new ArgumentOutOfRangeException(nameof(maxHeaveMeters));
             if (!grounded)
                 return 0f;
 
-            var load = Mathf.Abs(lateralAccelerationMetersPerSecondSquared) +
-                       Mathf.Abs(longitudinalAccelerationMetersPerSecondSquared);
+            var load = Mathf.Abs(FiniteOrZero(lateralAccelerationMetersPerSecondSquared)) +
+                       Mathf.Abs(FiniteOrZero(longitudinalAccelerationMetersPerSecondSquared));
             return -Mathf.Min(load * heaveMetersPerAcceleration, maxHeaveMeters);
         }
 
@@ -123,15 +125,56 @@ namespace Afareet.Vehicle
             float smoothingPerSecond,
             float deltaTimeSeconds)
         {
-            if (smoothingPerSecond < 0f)
+            if (!IsFinite(smoothingPerSecond) || smoothingPerSecond < 0f)
                 throw new ArgumentOutOfRangeException(nameof(smoothingPerSecond));
-            if (deltaTimeSeconds < 0f)
+            if (!IsFinite(deltaTimeSeconds) || deltaTimeSeconds < 0f)
                 throw new ArgumentOutOfRangeException(nameof(deltaTimeSeconds));
             if (deltaTimeSeconds == 0f || smoothingPerSecond == 0f)
-                return current;
+                return FiniteOrZero(current);
 
             var blend = 1f - Mathf.Exp(-smoothingPerSecond * deltaTimeSeconds);
-            return current + (target - current) * blend;
+            return FiniteOrZero(current) + (FiniteOrZero(target) - FiniteOrZero(current)) * blend;
+        }
+
+        /// <summary>
+        /// Compression/rebound-asymmetric smoothing for sprung-body cues:
+        /// loading up (moving away from level, e.g. roll building or nose
+        /// diving) uses <paramref name="compressionPerSecond"/>; recovering
+        /// toward level uses <paramref name="reboundPerSecond"/>, normally
+        /// slower, so the body settles visibly instead of snapping flat the
+        /// moment the driver lifts or straightens. Frame-rate independent.
+        /// </summary>
+        public static float SmoothAsymmetric(
+            float current,
+            float target,
+            float compressionPerSecond,
+            float reboundPerSecond,
+            float deltaTimeSeconds)
+        {
+            if (!IsFinite(compressionPerSecond) || compressionPerSecond < 0f)
+                throw new ArgumentOutOfRangeException(nameof(compressionPerSecond));
+            if (!IsFinite(reboundPerSecond) || reboundPerSecond < 0f)
+                throw new ArgumentOutOfRangeException(nameof(reboundPerSecond));
+            if (!IsFinite(deltaTimeSeconds) || deltaTimeSeconds < 0f)
+                throw new ArgumentOutOfRangeException(nameof(deltaTimeSeconds));
+
+            var from = FiniteOrZero(current);
+            var to = FiniteOrZero(target);
+            var loading = Mathf.Abs(to) > Mathf.Abs(from) &&
+                          (from == 0f || Mathf.Sign(to) == Mathf.Sign(from));
+            return Smooth(from, to,
+                loading ? compressionPerSecond : reboundPerSecond,
+                deltaTimeSeconds);
+        }
+
+        private static bool IsFinite(float value)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        private static float FiniteOrZero(float value)
+        {
+            return IsFinite(value) ? value : 0f;
         }
     }
 }

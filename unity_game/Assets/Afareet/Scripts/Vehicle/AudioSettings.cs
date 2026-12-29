@@ -69,10 +69,14 @@ namespace Afareet.Vehicle
         public static void RequestUiSound(string soundId, bool replaceClick = false)
         {
             if (string.IsNullOrEmpty(soundId)) return;
-            if (replaceClick) suppressedUiClicks++;
-            if (pendingUiSounds.Count < 8)
+            // Only suppress a click that is actually queued: a leaked
+            // suppression would silently eat the next legitimate click.
+            if (replaceClick && pendingUiSounds.Contains(SoundBank.Id.UiClick))
+                suppressedUiClicks++;
+            var queued = pendingUiSounds.Count < 8;
+            if (queued)
                 pendingUiSounds.Enqueue(soundId);
-            if (soundId != SoundBank.Id.UiHover)
+            if (queued && soundId != SoundBank.Id.UiHover)
                 Haptics.UiTap();
         }
 
@@ -134,12 +138,15 @@ namespace Afareet.Vehicle
 
         public static void SetMusicIntensityTarget(float intensity01)
         {
-            musicIntensityTarget01 = AudioMixPolicy.ClampVolume(intensity01, 0.12f);
+            // Non-finite input keeps the current target instead of
+            // snapping the music back to menu-calm mid-race.
+            musicIntensityTarget01 = AudioMixPolicy.ClampVolume(
+                intensity01, musicIntensityTarget01);
         }
 
         public static void SetEngineDuck(float duck01)
         {
-            engineDuck01 = AudioMixPolicy.ClampVolume(duck01, 0f);
+            engineDuck01 = AudioMixPolicy.ClampVolume(duck01, engineDuck01);
         }
 
         public static bool GamePaused => gamePaused;
@@ -209,7 +216,12 @@ namespace Afareet.Vehicle
             if (amount >= CurrentDuckTarget() || Time.unscaledTime >= duckHoldUntil)
             {
                 duckTarget01 = amount;
-                duckHoldUntil = Time.unscaledTime + Mathf.Max(0f, holdSeconds);
+                // Clamp the hold: a non-finite or absurd hold must
+                // never duck the music for the rest of the session.
+                var hold = float.IsNaN(holdSeconds) || float.IsInfinity(holdSeconds)
+                    ? 0f
+                    : Mathf.Clamp(holdSeconds, 0f, 2f);
+                duckHoldUntil = Time.unscaledTime + hold;
             }
         }
 

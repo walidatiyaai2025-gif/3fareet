@@ -33,6 +33,14 @@ namespace Afareet.Rendering
             MaximumLodLevel = profile.maximumLodLevel;
             MinRenderScale = profile.minRenderScale;
             MaxRenderScale = profile.renderScale;
+            TextureMipmapLimit = QualityCeilings.TextureMipmapLimit(tier);
+            AnisotropicMode = profile.anisotropicMode;
+            RealtimeReflectionProbes = profile.realtimeReflectionProbes;
+            SoftParticles = profile.softParticles;
+            ShadowCascades = profile.shadowCascades;
+            ShadowResolution = profile.shadowResolution;
+            AntiAliasing = profile.antiAliasing;
+            MemoryCeilingMb = QualityCeilings.MemoryCeilingMb(tier);
         }
 
         public MobileRenderTier Tier { get; }
@@ -61,6 +69,54 @@ namespace Afareet.Rendering
         public int MaximumLodLevel { get; }
         public float MinRenderScale { get; }
         public float MaxRenderScale { get; }
+        /// <summary>0=full texture res, 1=half (Low). Applied by controller.</summary>
+        public int TextureMipmapLimit { get; }
+        public int AnisotropicMode { get; }
+        /// <summary>False = baked probes only (Low/Mid); true = realtime
+        /// reflection probes (High/Ultra). Planar/SSR passes must gate on it.</summary>
+        public bool RealtimeReflectionProbes { get; }
+        public bool SoftParticles { get; }
+        public int ShadowCascades { get; }
+        public int ShadowResolution { get; }
+        public int AntiAliasing { get; }
+        /// <summary>Reserved-memory budget ceiling for this tier, MB.</summary>
+        public int MemoryCeilingMb { get; }
+    }
+
+    public enum ThermalState { Unknown, Nominal, Fair, Serious, Critical }
+    public enum ThermalResponse { None, BlockTierUp, StepDownOrCapFps, ForceLow30 }
+
+    /// <summary>
+    /// Q6 ceilings that are code-owned (not in the tier JSON): texture
+    /// resolution step, reserved-memory budget ceiling and thermal
+    /// response per tier. Memory values are BUDGET ceilings to measure
+    /// against on device (Profiler reserved memory), not measured claims;
+    /// exceeding one sustainedly steps Auto down / caps manual at 30 FPS.
+    /// </summary>
+    public static class QualityCeilings
+    {
+        public static int MemoryCeilingMb(MobileRenderTier tier) => tier switch
+        {
+            MobileRenderTier.Low => 1024,
+            MobileRenderTier.Mid => 1536,
+            MobileRenderTier.High => 2048,
+            MobileRenderTier.Ultra => 2560,
+            _ => throw new ArgumentOutOfRangeException(nameof(tier))
+        };
+
+        /// <summary>QualitySettings.globalTextureMipmapLimit: 0=full res,
+        /// 1=half. Low genuinely drops texture resolution; Mid+ keep full
+        /// textures and differentiate via anisotropicMode in the profile.</summary>
+        public static int TextureMipmapLimit(MobileRenderTier tier) =>
+            tier == MobileRenderTier.Low ? 1 : 0;
+
+        public static ThermalResponse ResponseFor(ThermalState state) => state switch
+        {
+            ThermalState.Fair => ThermalResponse.BlockTierUp,
+            ThermalState.Serious => ThermalResponse.StepDownOrCapFps,
+            ThermalState.Critical => ThermalResponse.ForceLow30,
+            _ => ThermalResponse.None
+        };
     }
 
     /// <summary>Settings-UI labels (AR/EN). UI renders these; it owns no logic.</summary>

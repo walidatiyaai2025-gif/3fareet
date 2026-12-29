@@ -26,6 +26,8 @@ namespace Afareet.Vehicle.Handling
     [DisallowMultipleComponent]
     public sealed class ArcadeHandlingAdapter : MonoBehaviour
     {
+        private const float ImpactShakeDecayPerSecond = 1.8f;
+        private const float YawApplyEpsilonDegreesPerSecond = 0.001f;
         [SerializeField] private CarClass carClass = CarClass.Street;
         [SerializeField] private bool physicsAuthority;
         [SerializeField] private bool wetConditions;
@@ -38,6 +40,14 @@ namespace Afareet.Vehicle.Handling
         private bool handbrakeInput;
         private bool nitroInput;
         private float impactShakeImpulse;
+        // Caller-measured nitro-meter signals (Q2 integration): clean
+        // streak timer ticks here, drafting is measured by race logic
+        // (opponent proximity) and forwarded each step.
+        private float secondsSinceContact;
+        private float draftingStrength01;
+        private bool slipstreamMeasured;
+        private float slipstreamGapMeters;
+        private float slipstreamLateralOffsetMeters;
 
         public bool PhysicsAuthority
         {
@@ -75,6 +85,41 @@ namespace Afareet.Vehicle.Handling
         public float NitroCooldownRemaining =>
             state.Nitro.Phase == NitroPhase.Cooldown
                 ? Math.Max(state.Nitro.CooldownRemainingSeconds, 0f) : 0f;
+        // Powertrain hooks for engine audio / HUD / VFX (values only).
+        public int Gear => HasResult ? LastResult.Powertrain.Gear : 1;
+        public float EngineRpm => HasResult ? LastResult.Powertrain.EngineRpm : 0f;
+        public float EngineRpmFraction =>
+            HasResult ? LastResult.Powertrain.RpmFraction : 0f;
+        public bool IsShifting => HasResult && LastResult.Powertrain.IsShifting;
+        public float ShiftKick01 =>
+            HasResult ? LastResult.Powertrain.ShiftKick01 : 0f;
+        public LaunchPhase LaunchPhase =>
+            HasResult ? LastResult.Powertrain.LaunchPhase : LaunchPhase.None;
+        public bool IsBurningOut =>
+            HasResult && LastResult.Powertrain.IsBurningOut;
+        public float BurnoutCharge01 =>
+            HasResult ? LastResult.Powertrain.BurnoutCharge01 : 0f;
+        public float Wheelspin01 =>
+            HasResult ? LastResult.Powertrain.Wheelspin01 : 0f;
+        public bool ReverseEngaged =>
+            HasResult && LastResult.Powertrain.ReverseEngaged;
+        public bool AbsActive => HasResult && LastResult.Powertrain.AbsActive;
+        public float EstimatedBrakingDistanceMeters =>
+            HasResult ? LastResult.Powertrain.EstimatedBrakingDistanceMeters : 0f;
+        public float CombinedSlipScale =>
+            HasResult ? LastResult.Powertrain.CombinedSlipScale : 1f;
+        public float GripCurveScale =>
+            HasResult ? LastResult.Powertrain.GripCurveScale : 1f;
+        // Nitro presentation forwarding (audio rise / light streaks).
+        public float NitroAudioIntensity =>
+            HasResult ? LastResult.NitroAudioIntensity : 0f;
+        public float NitroAudioPitchScale =>
+            HasResult ? LastResult.NitroAudioPitchScale : 1f;
+        public float LightStreakIntensity =>
+            HasResult ? LastResult.LightStreakIntensity : 0f;
+        public float SlipstreamStrength01 =>
+            HasResult ? LastResult.SlipstreamStrength01 : draftingStrength01;
+        public float SecondsSinceContact => secondsSinceContact;
 
         public event Action DriftEntered;
         public event Action<bool> DriftExited; // arg: exit boost earned
@@ -83,6 +128,10 @@ namespace Afareet.Vehicle.Handling
         public event Action<LandingKind> Landed;
         public event Action TookOff;
         public event Action<ImpactResult> ImpactClassified;
+        /// <summary>Gear changed: (new gear, shifted up). Audio/HUD kick.</summary>
+        public event Action<int, bool> GearShifted;
+        public event Action BurnoutStarted;
+        public event Action LaunchStarted;
 
         private void Awake()
         {
@@ -98,6 +147,8 @@ namespace Afareet.Vehicle.Handling
         {
             carClass = value;
             profile = CarClassTuningProfile.ForClass(value);
+            // Gear count/redline may differ: re-snap powertrain next step.
+            state.Powertrain = PowertrainState.Fresh();
         }
 
         /// <summary>Assign a fully built profile (catalog-stat scaled).</summary>
@@ -105,6 +156,7 @@ namespace Afareet.Vehicle.Handling
         {
             profile = tuningProfile ?? throw new ArgumentNullException(nameof(tuningProfile));
             carClass = tuningProfile.Class;
+            state.Powertrain = PowertrainState.Fresh();
         }
 
         /// <summary>
@@ -121,11 +173,66 @@ namespace Afareet.Vehicle.Handling
             nitroInput = held;
         }
 
+        /// <summary>Drafting strength 0..1 measured by race logic
+        /// (NitroBoostPolicy.DraftingStrength). Forwarded into the
+        /// nitro meter and slipstream acceleration each step.</summary>
+        public void SetDraftingStrength01(float strength01)
+        {
+            draftingStrength01 = float.IsNaN(strength01)
+                                  || float.IsInfinity(strength01)
+                ? 0f
+                : Math.Max(0f, Math.Min(1f, strength01));
+            slipstreamMeasured = false;
+        }
+
+        /// <summary>Raw slipstream geometry to the car ahead; strength
+        /// is resolved against live speed/profile each physics step.
+        /// Pass a negative gap to clear.</summary>
+        public void SetSlipstreamGeometry(float gapMeters, float lateralOffsetMeters)
+        {
+            slipstreamMeasured = gapMeters >= 0f
+                                 && !float.IsNaN(gapMeters)
+                                 && !float.IsInfinity(gapMeters);
+            slipstreamGapMeters = slipstreamMeasured ? gapMeters : 0f;
+            slipstreamLateralOffsetMeters =
+                float.IsNaN(lateralOffsetMeters)
+                || float.IsInfinity(lateralOffsetMeters)
+                    ? float.MaxValue
+                    : lateralOffsetMeters;
+            if (!slipstreamMeasured)
+                draftingStrength01 = 0f;
+        }
+
+        /// <summary>Contact (wall/car) resets the clean-racing streak
+        /// that feeds the nitro meter.</summary>
+        public void NotifyContact()
+        {
+            secondsSinceContact = 0f;
+        }
+
+        /// <summary>Seed the clean-racing streak (e.g. race start).</summary>
+        public void SetSecondsSinceContact(float seconds)
+        {
+            secondsSinceContact = float.IsNaN(seconds)
+                                  || float.IsInfinity(seconds)
+                ? 0f
+                : Math.Max(seconds, 0f);
+        }
+
         /// <summary>Clear drift/nitro/air state at race start or recovery.</summary>
         public void ResetHandlingState()
         {
+            // Full reset incl. powertrain (Fresh re-snaps gear/RPM),
+            // forwarded inputs and meter signals: a stale held
+            // handbrake/nitro or drafting value must not leak into
+            // the next race/recovery.
             state = HandlingState.Fresh();
+            handbrakeInput = false;
+            nitroInput = false;
             impactShakeImpulse = 0f;
+            secondsSinceContact = 0f;
+            draftingStrength01 = 0f;
+            slipstreamMeasured = false;
             HasResult = false;
         }
 
@@ -146,6 +253,9 @@ namespace Afareet.Vehicle.Handling
             handbrakeInput = false;
             nitroInput = false;
             impactShakeImpulse = 0f;
+            secondsSinceContact = 0f;
+            draftingStrength01 = 0f;
+            slipstreamMeasured = false;
             HasResult = false;
         }
 
@@ -156,10 +266,11 @@ namespace Afareet.Vehicle.Handling
 
             var localVelocity = transform.InverseTransformDirection(body.linearVelocity);
             var grounded = controller != null ? controller.IsGrounded : true;
-            var surfaceKind = controller != null
-                ? controller.CurrentSurface
-                : ArcadeSurfaceKind.Asphalt;
-            var surface = SurfaceGripPolicy.FromArcadeSurface(surfaceKind, wetConditions);
+            var surface = controller != null
+                ? controller.CurrentHandlingSurface
+                : HandlingSurface.Asphalt;
+            if (wetConditions && surface == HandlingSurface.Asphalt)
+                surface = HandlingSurface.Wet;
 
             // Steering: controller input is raw (-1..1, possibly binary
             // touch), so run it through the profile slew. Throttle is
@@ -183,14 +294,26 @@ namespace Afareet.Vehicle.Handling
                 grounded,
                 surface);
 
+            secondsSinceContact += Time.fixedDeltaTime;
+            if (slipstreamMeasured)
+            {
+                draftingStrength01 = NitroBoostPolicy.DraftingStrength(
+                    slipstreamGapMeters,
+                    slipstreamLateralOffsetMeters,
+                    localVelocity.z,
+                    profile.MaxSpeedMetersPerSecond);
+            }
+            var previousLaunchPhase = state.Powertrain.LaunchPhase;
             var result = HandlingStepPolicy.Step(
-                state, profile, vehicle, input, Time.fixedDeltaTime);
+                state, profile, vehicle, input,
+                new HandlingExternalSignals(secondsSinceContact, draftingStrength01),
+                Time.fixedDeltaTime);
             state = result.State;
             LastResult = result;
             HasResult = true;
 
             impactShakeImpulse = Mathf.Max(
-                0f, impactShakeImpulse - (Time.fixedDeltaTime * 1.8f));
+                0f, impactShakeImpulse - (Time.fixedDeltaTime * ImpactShakeDecayPerSecond));
 
             if (result.Drift.JustEntered) DriftEntered?.Invoke();
             if (result.Drift.JustExited) DriftExited?.Invoke(result.Drift.ExitBoostEligible);
@@ -198,6 +321,15 @@ namespace Afareet.Vehicle.Handling
             if (result.Nitro.JustEnded) NitroEnded?.Invoke();
             if (result.Air.JustTookOff) TookOff?.Invoke();
             if (result.Air.JustLanded) Landed?.Invoke(result.Air.Landing);
+            if (result.Powertrain.JustShifted)
+                GearShifted?.Invoke(
+                    result.Powertrain.Gear, result.Powertrain.JustShiftedUp);
+            if (result.Powertrain.LaunchPhase == LaunchPhase.Burnout
+                && previousLaunchPhase != LaunchPhase.Burnout)
+                BurnoutStarted?.Invoke();
+            if (result.Powertrain.LaunchPhase == LaunchPhase.Launching
+                && previousLaunchPhase != LaunchPhase.Launching)
+                LaunchStarted?.Invoke();
 
             if (physicsAuthority)
                 ApplyAuthority(result, localVelocity);
@@ -212,7 +344,7 @@ namespace Afareet.Vehicle.Handling
 
             // Yaw: kinematic rotation like the existing controller, so
             // steering feel is identical in character, richer in model.
-            if (Mathf.Abs(result.YawRateDegreesPerSecond) > 0.001f)
+            if (Mathf.Abs(result.YawRateDegreesPerSecond) > YawApplyEpsilonDegreesPerSecond)
             {
                 body.MoveRotation(body.rotation * Quaternion.Euler(
                     0f,
@@ -263,6 +395,7 @@ namespace Afareet.Vehicle.Handling
                 return;
 
             impactShakeImpulse = Mathf.Max(impactShakeImpulse, result.ShakeAmplitude);
+            NotifyContact();
             if (result.ControlLockSeconds > 0f)
             {
                 state.ControlLockRemainingSeconds = Math.Max(

@@ -22,8 +22,14 @@ namespace Afareet.Rendering
                 ? tier : null;
 
         /// <summary>30/60 when the player picked one, else 0 = tier default.</summary>
-        public static int FpsTargetOverride =>
-            PlayerPrefs.GetInt(MobileRenderQualityPolicy.FpsTargetPlayerPrefsKey, 0);
+        public static int FpsTargetOverride
+        {
+            get
+            {
+                var fps = PlayerPrefs.GetInt(MobileRenderQualityPolicy.FpsTargetPlayerPrefsKey, 0);
+                return fps == 30 || fps == 60 ? fps : 0;
+            }
+        }
 
         public static bool QaOverlayEnabled =>
             PlayerPrefs.GetInt(MobileRenderQualityPolicy.QaOverlayPlayerPrefsKey, 0) == 1;
@@ -37,6 +43,8 @@ namespace Afareet.Rendering
 
         public static void SetManualTier(MobileRenderTier tier)
         {
+            if (tier < MobileRenderTier.Low || tier > MobileRenderTier.Ultra)
+                throw new ArgumentOutOfRangeException(nameof(tier));
             PlayerPrefs.SetString(
                 MobileRenderQualityPolicy.ModePlayerPrefsKey, tier.ToString().ToLowerInvariant());
             PlayerPrefs.Save();

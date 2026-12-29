@@ -33,8 +33,16 @@ namespace Afareet.Rendering
         public const float ScaleUpCooldownSeconds = 2.0f;
         public const float TierStepDownAfterSeconds = 4.0f;
         public const float TierStepUpAfterSeconds = 12.0f;
+        // NFS §14: no frame >50 ms in race AFTER warm-up. Frames inside
+        // the warm-up window (scene build, shader compile) never count
+        // as hitches and never step a tier.
+        public const float WarmupSeconds = 2.5f;
+        public const float HitchFrameMs = 50f;
+        public const int HitchTierStepConsecutive = 3;
+        public const int HitchScaleDropSteps = 2;
         private const float EmaAlpha = 0.08f;
 
+        private float elapsedSeconds;
         private float cooldownSeconds;
         private float pinnedAtFloorOverBudgetSeconds;
         private float pinnedAtCeilingWithHeadroomSeconds;
@@ -51,6 +59,11 @@ namespace Afareet.Rendering
         public float CurrentScale { get; private set; }
         public float SmoothedFrameMs { get; private set; }
         public float FrameBudgetMs => 1000f / TargetFps;
+        public bool IsWarmedUp => elapsedSeconds >= WarmupSeconds;
+        /// <summary>>50 ms frames after warm-up, since last tier reset.</summary>
+        public int HitchFrameCount { get; private set; }
+        public int ConsecutiveHitchFrames { get; private set; }
+        public float WorstFrameMs { get; private set; }
 
         public void Configure(int targetFps, float minScale, float maxScale)
         {
@@ -70,6 +83,10 @@ namespace Afareet.Rendering
         {
             CurrentScale = ClampScale(initialScale);
             SmoothedFrameMs = 0f;
+            elapsedSeconds = 0f;
+            HitchFrameCount = 0;
+            ConsecutiveHitchFrames = 0;
+            WorstFrameMs = 0f;
             ResetTimers();
         }
 
@@ -77,6 +94,29 @@ namespace Afareet.Rendering
         {
             if (frameMs <= 0f || float.IsNaN(frameMs) || deltaSeconds <= 0f)
                 return DynamicResolutionAction.None;
+            elapsedSeconds += deltaSeconds;
+            if (frameMs > WorstFrameMs) WorstFrameMs = frameMs;
+            // >50 ms guard: one hitch drops scale fast (bypassing the
+            // EMA, which would hide it); a sustained run steps the tier.
+            if (IsWarmedUp && frameMs > HitchFrameMs)
+            {
+                HitchFrameCount++;
+                ConsecutiveHitchFrames++;
+                if (ConsecutiveHitchFrames >= HitchTierStepConsecutive)
+                {
+                    ConsecutiveHitchFrames = 0;
+                    ResetTimers();
+                    return DynamicResolutionAction.StepTierDown;
+                }
+                if (CurrentScale > MinScale + 0.001f)
+                {
+                    CurrentScale = ClampScale(CurrentScale - ScaleStep * HitchScaleDropSteps);
+                    cooldownSeconds = ScaleDownCooldownSeconds;
+                    return DynamicResolutionAction.ScaleChanged;
+                }
+                return DynamicResolutionAction.None;
+            }
+            ConsecutiveHitchFrames = 0;
             // Clamp hitches (loading, GC) so one spike cannot crater scale.
             var sample = Math.Min(frameMs, FrameBudgetMs * 3f);
             SmoothedFrameMs = SmoothedFrameMs <= 0f
@@ -89,9 +129,9 @@ namespace Afareet.Rendering
             var atFloor = CurrentScale <= MinScale + 0.001f;
             var atCeiling = CurrentScale >= MaxScale - 0.001f;
 
-            pinnedAtFloorOverBudgetSeconds = overBudget && atFloor
+            pinnedAtFloorOverBudgetSeconds = IsWarmedUp && overBudget && atFloor
                 ? pinnedAtFloorOverBudgetSeconds + deltaSeconds : 0f;
-            pinnedAtCeilingWithHeadroomSeconds = headroom && atCeiling
+            pinnedAtCeilingWithHeadroomSeconds = IsWarmedUp && headroom && atCeiling
                 ? pinnedAtCeilingWithHeadroomSeconds + deltaSeconds : 0f;
 
             if (pinnedAtFloorOverBudgetSeconds >= TierStepDownAfterSeconds)

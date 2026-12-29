@@ -99,8 +99,85 @@ namespace Afareet.Rendering
         public float RangeMeters { get; }
     }
 
+    /// <summary>Corridor-tuned cascade splits + moon shadow bias for a
+    /// tier. Cascades mirrors the tier config (controller owns applying
+    /// distance/cascades/resolution); splits are fractions of shadow
+    /// distance, strictly increasing inside (0,1) when cascades &gt; 0.</summary>
+    public readonly struct ShadowCorridor
+    {
+        public ShadowCorridor(int cascades, float split2,
+            float split4X, float split4Y, float split4Z,
+            float nearPlaneOffset, float bias, float normalBias, bool softShadows)
+        {
+            Cascades = cascades; Split2 = split2;
+            Split4X = split4X; Split4Y = split4Y; Split4Z = split4Z;
+            NearPlaneOffset = nearPlaneOffset;
+            Bias = bias; NormalBias = normalBias; SoftShadows = softShadows;
+        }
+        public int Cascades { get; }
+        /// <summary>QualitySettings.shadowCascade2Split (Mid).</summary>
+        public float Split2 { get; }
+        /// <summary>QualitySettings.shadowCascade4Split (High/Ultra).</summary>
+        public float Split4X { get; }
+        public float Split4Y { get; }
+        public float Split4Z { get; }
+        public float NearPlaneOffset { get; }
+        public float Bias { get; }
+        public float NormalBias { get; }
+        public bool SoftShadows { get; }
+    }
+
+    /// <summary>Procedural custom-reflection cubemap budget per tier.</summary>
+    public readonly struct ProbeBudget
+    {
+        public ProbeBudget(int cubemapSize) { CubemapSize = cubemapSize; }
+        public int CubemapSize { get; }
+    }
+
     public static class CairoNightLightingPolicy
     {
+        // Q4-GRAPHICS-001 hero palette contract (NFS instructions §10:
+        // cinematic dusk/night Cairo — deep navy, warm gold practicals,
+        // cyan/magenta neon; original values, no copied assets). The
+        // World sky/neon builders mirror these literals (World does not
+        // reference Rendering for palette): sky-dome horizon band
+        // EnvironmentDetailPolicy CairoNight SkyBands[0], neon materials
+        // EnvironmentPalette NeonPink/NeonCyan/NeonGold. Fog and camera
+        // clear derive from the horizon band so distant geometry fades
+        // into the sky it silhouettes against instead of a brighter,
+        // bluer seam colour (pre-Q4 fog 0.10/0.13/0.27 vs horizon
+        // 0.16/0.10/0.30).
+        public const float HorizonR = 0.16f, HorizonG = 0.10f, HorizonB = 0.30f;
+        public const float ZenithR = 0.02f, ZenithG = 0.03f, ZenithB = 0.10f;
+        public const float GoldPracticalR = 1.0f, GoldPracticalG = 0.55f, GoldPracticalB = 0.10f;
+        public const float NeonCyanR = 0.05f, NeonCyanG = 0.80f, NeonCyanB = 1.0f;
+        public const float NeonMagentaR = 1.0f, NeonMagentaG = 0.16f, NeonMagentaB = 0.55f;
+
+        /// <summary>Palette reads navy/gold/cyan/magenta, never grey or
+        /// default-Unity blue: navy is blue-dominant and dark, gold is
+        /// warm-ordered, cyan/magenta are saturated complements.</summary>
+        public static bool PaletteIsCinematic() =>
+            HorizonB > HorizonR && HorizonR > HorizonG &&
+            Luminance(HorizonR, HorizonG, HorizonB) < 0.20f &&
+            ZenithB > ZenithR && Luminance(ZenithR, ZenithG, ZenithB) <
+                Luminance(HorizonR, HorizonG, HorizonB) &&
+            GoldPracticalR > GoldPracticalG && GoldPracticalG > GoldPracticalB &&
+            NeonCyanB >= NeonCyanG && NeonCyanG > NeonCyanR * 4f &&
+            NeonMagentaR > NeonMagentaB && NeonMagentaB > NeonMagentaG * 2f;
+
+        /// <summary>Stages with their own LateUpdate atmosphere applier
+        /// (Downtown/Nile/Giza) own ambient/fog/moon colour; this pass
+        /// must not fight them at 2 Hz. Hero cairo_night, ring_road
+        /// (night, no applier) and unknown/null ids stay owned here.
+        /// Practical budgeting, shadow corridor and contact shadows are
+        /// universal and apply on every stage regardless.</summary>
+        public static bool OwnsHierarchyFor(string stageId)
+        {
+            if (string.IsNullOrWhiteSpace(stageId)) return true;
+            var id = stageId.Trim().ToLowerInvariant();
+            return id != "downtown" && id != "nile_corniche" && id != "giza";
+        }
+
         // Readability retune after the first device video (extremely dark
         // scene, facades readable only as neon wireframe). Root cause was
         // arithmetic, not a missing pass: Gamma colour space (no linear
@@ -117,9 +194,11 @@ namespace Afareet.Rendering
             ambientEquatorR: 0.28f, ambientEquatorG: 0.30f, ambientEquatorB: 0.46f,
             ambientGroundR: 0.16f, ambientGroundG: 0.12f, ambientGroundB: 0.13f,
             moonR: 0.55f, moonG: 0.68f, moonB: 1.0f, moonIntensity: 1.6f,
-            fogR: 0.10f, fogG: 0.13f, fogB: 0.27f, fogDensity: 0.0028f,
+            // Fog IS the horizon band; camera clear is 0.75x horizon
+            // (same hue, darker) for pixels beyond the sky dome.
+            fogR: 0.16f, fogG: 0.10f, fogB: 0.30f, fogDensity: 0.0028f,
             reflectionIntensity: 0.6f,
-            skyR: 0.06f, skyG: 0.09f, skyB: 0.22f);
+            skyR: 0.12f, skyG: 0.075f, skyB: 0.225f);
 
         // Streetlight practicals: warm sodium pools wide enough to overlap
         // along the road. CairoAuthoredStreetKit mirrors these literals
@@ -145,6 +224,62 @@ namespace Afareet.Rendering
             MobileRenderTier.Mid => new PracticalLightBudget(maxEnabled: 12, maxPixel: 4, cullDistanceMeters: 95f),
             MobileRenderTier.High => new PracticalLightBudget(maxEnabled: 16, maxPixel: 6, cullDistanceMeters: 130f),
             MobileRenderTier.Ultra => new PracticalLightBudget(maxEnabled: 20, maxPixel: 8, cullDistanceMeters: 160f),
+            _ => throw new ArgumentOutOfRangeException(nameof(tier))
+        };
+
+        /// <summary>Vertex lights actually evaluated per object by the
+        /// custom shaders (Shade4PointLights). Enabled practicals beyond
+        /// MaxPixel+4 still matter spatially (each object picks its own
+        /// nearest four along the corridor) but must never be sold as
+        /// "all lamps light everything".</summary>
+        public const int VertexLightsEvaluatedPerObject = 4;
+
+        // Q4 shadow corridor: MobileRenderQualityController owns shadow
+        // distance/cascades/resolution from the tier config (35m/0,
+        // 55m/2, 75m/4, 100m/4); this policy owns only what the config
+        // cannot express — cascade splits tuned to a racing corridor
+        // (hero car + near road get the dense first cascade instead of
+        // Unity's default splits), near-plane offset, and moon bias
+        // scaled to map coarseness. Low is honest: no cascades, hard
+        // shadows, blob contact shadow carries grounding.
+        public static ShadowCorridor ShadowCorridorFor(MobileRenderTier tier) => tier switch
+        {
+            MobileRenderTier.Low => new ShadowCorridor(0, 0f, 0f, 0f, 0f, 2.0f, 0.03f, 0.40f, false),
+            MobileRenderTier.Mid => new ShadowCorridor(2, 0.22f, 0f, 0f, 0f, 1.5f, 0.02f, 0.30f, true),
+            MobileRenderTier.High => new ShadowCorridor(4, 0f, 0.12f, 0.30f, 0.60f, 1.0f, 0.02f, 0.25f, true),
+            MobileRenderTier.Ultra => new ShadowCorridor(4, 0f, 0.10f, 0.26f, 0.55f, 0.8f, 0.015f, 0.20f, true),
+            _ => throw new ArgumentOutOfRangeException(nameof(tier))
+        };
+
+        // Q4 probes, tier-honest: the scene has NO ReflectionProbe or
+        // LightProbeGroup (fully runtime-built), so the config's
+        // realtimeReflectionProbes=true on High/Ultra reflected nothing.
+        // The pass instead installs one procedural gradient cubemap
+        // (navy zenith / gold-violet horizon / dark ground) as the
+        // custom default reflection — real env specular on hero paint
+        // at one tiny texture, every tier. Baked/mixed GI and track
+        // light probes remain impossible until stages are authored
+        // scenes; trilight ambient is the honest substitute, not a
+        // probe claim.
+        public static ProbeBudget ProbeFor(MobileRenderTier tier) => tier switch
+        {
+            MobileRenderTier.Low => new ProbeBudget(32),
+            MobileRenderTier.Mid => new ProbeBudget(32),
+            MobileRenderTier.High => new ProbeBudget(64),
+            MobileRenderTier.Ultra => new ProbeBudget(64),
+            _ => throw new ArgumentOutOfRangeException(nameof(tier))
+        };
+
+        /// <summary>Blob contact alpha scale by tier: Low has no cascade
+        /// shadow so the blob is the grounding (full strength); higher
+        /// tiers already get the moon shadow map, so the blob only
+        /// deepens tyre contact instead of double-darkening.</summary>
+        public static float ContactShadowAlphaScaleFor(MobileRenderTier tier) => tier switch
+        {
+            MobileRenderTier.Low => 1.0f,
+            MobileRenderTier.Mid => 0.85f,
+            MobileRenderTier.High => 0.70f,
+            MobileRenderTier.Ultra => 0.70f,
             _ => throw new ArgumentOutOfRangeException(nameof(tier))
         };
 
@@ -185,8 +320,24 @@ namespace Afareet.Rendering
         public static List<ulong> SelectEnabled(
             IReadOnlyList<PracticalLightCandidate> candidates, PracticalLightBudget budget)
         {
+            var selected = new List<ulong>();
+            SelectEnabledInto(candidates, budget, selected, null);
+            return selected;
+        }
+
+        /// <summary>Allocation-free form for the 2 Hz runtime pass:
+        /// caller reuses <paramref name="results"/> and
+        /// <paramref name="scoredScratch"/> across refreshes (§14 zero
+        /// per-frame allocations in the race loop).</summary>
+        public static void SelectEnabledInto(
+            IReadOnlyList<PracticalLightCandidate> candidates, PracticalLightBudget budget,
+            List<ulong> results, List<(ulong id, float score)> scoredScratch)
+        {
             if (candidates == null) throw new ArgumentNullException(nameof(candidates));
-            var scored = new List<(ulong id, float score)>();
+            if (results == null) throw new ArgumentNullException(nameof(results));
+            var scored = scoredScratch ?? new List<(ulong id, float score)>();
+            scored.Clear();
+            results.Clear();
             for (var i = 0; i < candidates.Count; i++)
             {
                 var candidate = candidates[i];
@@ -204,9 +355,7 @@ namespace Afareet.Rendering
             });
 
             var count = Math.Min(scored.Count, Math.Max(0, budget.MaxEnabled));
-            var selected = new List<ulong>(count);
-            for (var i = 0; i < count; i++) selected.Add(scored[i].id);
-            return selected;
+            for (var i = 0; i < count; i++) results.Add(scored[i].id);
         }
 
         // U3D-LGT-003 contact grounding: a pooled blob shadow that is darkest

@@ -9,6 +9,10 @@ namespace Afareet.Rendering.AdvancedGraphics
     /// dependency so EditMode tests pin every value. Low keeps the game
     /// readable and fast (features off or fake), High/Ultra get the full
     /// stack. Values are first-pass mobile budgets; device FPS is the gate.
+    /// Q4: MaxVolumetricCones never exceeds the practical-light budget
+    /// (CairoNightLightingPolicy.BudgetFor MaxEnabled 8/12/16/20) — cones
+    /// only spawn on enabled lights, so the old High 24 / Ultra 40 caps
+    /// promised volumetrics the light budget could never feed.
     /// </summary>
     public readonly struct AdvancedGraphicsSettings
     {
@@ -105,13 +109,13 @@ namespace Afareet.Rendering.AdvancedGraphics
                 true, 1023, 180f, 512, 8, -0.5f,
                 true, 0.5f, 0.5f,
                 true, 0.72f, 0.4f, 0.85f, 4,
-                true, 24, 0.75f,
+                true, 16, 0.75f,
                 true, 1.06f, 1.16f, 1.09f, 0.025f),
             MobileRenderTier.Ultra => new AdvancedGraphicsSettings(
                 true, 1023, 240f, 1024, 8, -0.75f,
                 true, 0.65f, 0.6f,
                 true, 0.68f, 0.45f, 1.0f, 5,
-                true, 40, 1.0f,
+                true, 20, 1.0f,
                 true, 1.07f, 1.18f, 1.10f, 0.03f),
             _ => throw new ArgumentOutOfRangeException(nameof(tier))
         };

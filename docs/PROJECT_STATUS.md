@@ -102,8 +102,22 @@ Q1 Python contracts 87/87; full discovery failures are pre-existing on
 base). **Truth boundary:** no Unity 6000.5.8f1 compile, no EditMode run,
 no APK built, no device video yet — Q1 is **not passed**, artifact status
 is neither `Built` nor `Device Verified`, Last Verified pointer unchanged,
-and **Q2-Q6 must not start** until the owner passes Q1 on real-device
-video per the audit checklist.
+Q2-Q6 code later started in parallel under explicit owner override
+(see below); Q1 acceptance still requires the owner device video.
+
+## Gates Q2-Q6 code (parallel, owner override) — 2026-12-29
+
+Owner explicitly overrode gate sequencing **for code only**: Q2-Q6 code
+was implemented in parallel before the Q1 device video, on
+`feature/Q2-Q6-quality-parallel` stacked on the Q1 branch (20
+programmers, disjoint ownership; Q2 handling/AI, Q3 camera, Q4
+graphics, Q5 audio/haptics, Q6 performance). Evidence:
+`docs/qa/Q2_Q6_QUALITY_AUDIT.md` + 133 new Python contract tests.
+**Truth boundary:** gate acceptance is unchanged — Q1->Q6 PASS in
+order only by owner-judged real-device video. No Unity compile,
+EditMode run, APK, or device session yet; artifact status is neither
+`Built` nor `Device Verified`, Last Verified pointer unchanged, and
+modes/features (§6/§8/§9/§17) remain forbidden until all gates PASS.
 
 ## Fixed P1 blockers — 11
 

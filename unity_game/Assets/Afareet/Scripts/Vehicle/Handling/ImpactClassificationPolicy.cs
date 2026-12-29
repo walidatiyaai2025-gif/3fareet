@@ -17,6 +17,16 @@ namespace Afareet.Vehicle.Handling
         HeadOnCrash = 5
     }
 
+    /// <summary>What was hit. Traffic is solid but forgiving (Q2 §3):
+    /// higher retention, no control lock, capped yaw. Rival shoves are
+    /// firmer but still yaw-capped so contact never instant-spins.</summary>
+    public enum ImpactTargetKind
+    {
+        Wall = 0,
+        RivalVehicle = 1,
+        TrafficVehicle = 2
+    }
+
     public readonly struct ImpactResult
     {
         public ImpactResult(
@@ -56,6 +66,10 @@ namespace Afareet.Vehicle.Handling
         public float ControlLockSeconds { get; }
         public bool InterruptsNitro { get; }
         public bool IsCrash => Kind == ImpactKind.Crash || Kind == ImpactKind.HeadOnCrash;
+        public bool IsScrape => Kind == ImpactKind.Scrape || Kind == ImpactKind.HardScrape;
+        /// <summary>Sparks hook: scrapes spark even at low closing speed
+        /// (fast graze), which the old >=7 m/s impact event never fired.</summary>
+        public bool ShouldEmitSparks => IsScrape && SparkIntensity > 0.05f;
     }
 
     /// <summary>
@@ -80,8 +94,47 @@ namespace Afareet.Vehicle.Handling
             float velocityX,
             float velocityZ,
             float normalX,
+            float normalZ) =>
+            Classify(velocityX, velocityZ, normalX, normalZ, ImpactTargetKind.Wall);
+
+        public static ImpactResult Classify(
+            float velocityX,
+            float velocityZ,
+            float normalX,
+            float normalZ,
+            ImpactTargetKind target)
+        {
+            var result = ClassifyWall(velocityX, velocityZ, normalX, normalZ);
+            if (target == ImpactTargetKind.Wall || result.Kind == ImpactKind.None)
+                return result;
+            var traffic = target == ImpactTargetKind.TrafficVehicle;
+            return new ImpactResult(
+                result.Kind,
+                result.ClosingSpeedMetersPerSecond,
+                result.ImpactAngleDegrees,
+                // Forgiving traffic: keep more speed; rival: same floor.
+                Math.Min(result.SpeedRetention + (traffic ? 0.10f : 0.03f), 0.97f),
+                // Yaw caps: contact shoves, never instant-spins.
+                HandlingMath.Clamp(
+                    result.YawKickDegreesPerSecond,
+                    traffic ? -18f : -30f, traffic ? 18f : 30f),
+                result.ShakeAmplitude * (traffic ? 0.5f : 0.8f),
+                result.SparkIntensity * (traffic ? 0.4f : 0.7f),
+                traffic ? 0f : result.ControlLockSeconds * 0.6f,
+                !traffic && result.InterruptsNitro);
+        }
+
+        private static ImpactResult ClassifyWall(
+            float velocityX,
+            float velocityZ,
+            float normalX,
             float normalZ)
         {
+            if (float.IsNaN(velocityX) || float.IsNaN(velocityZ) ||
+                float.IsNaN(normalX) || float.IsNaN(normalZ) ||
+                float.IsInfinity(velocityX) || float.IsInfinity(velocityZ) ||
+                float.IsInfinity(normalX) || float.IsInfinity(normalZ))
+                return None(0f, 0f);
             var speed = (float)Math.Sqrt((velocityX * velocityX) + (velocityZ * velocityZ));
             var normalLength = (float)Math.Sqrt((normalX * normalX) + (normalZ * normalZ));
             if (speed <= HandlingMath.Epsilon || normalLength <= HandlingMath.Epsilon)
@@ -138,7 +191,7 @@ namespace Afareet.Vehicle.Handling
             {
                 return new ImpactResult(
                     ImpactKind.Scrape, closing, angle,
-                    Retention(0.88f, closing), side * 12f,
+                    angle <= ScrapeMaxAngleDegrees ? 0.925f : Retention(0.88f, closing), side * 12f,
                     0.22f, 0.8f, 0f, false);
             }
 
@@ -155,7 +208,10 @@ namespace Afareet.Vehicle.Handling
             // Faster closing = proportionally worse, with a floor so the
             // car always keeps rolling (never the old speed-to-zero bug).
             var extra = HandlingMath.Clamp01((closingSpeed - 8f) / 30f) * 0.12f;
-            return Math.Max(baseRetention - extra, 0.30f);
+            // Floor matches CollisionSlidePolicy.MinimumRetainedSpeedRatio:
+            // classification must not promise a slower outcome than the
+            // slide policy actually delivers (never stop/stuck).
+            return Math.Max(baseRetention - extra, 0.38f);
         }
 
         private static ImpactResult None(float closing, float angle)

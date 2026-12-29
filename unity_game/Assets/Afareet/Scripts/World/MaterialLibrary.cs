@@ -216,8 +216,16 @@ namespace Afareet.World
             return RuntimeMaterials.Lit(p);
         }
 
+        /// <summary>Cast concrete on Afareet/Pbr (neutral concrete set,
+        /// tint owns colour, uneven-roughness mask + normal detail).
+        /// Falls back to the RuntimeLit material when the PBR shader
+        /// is unavailable.</summary>
         public static Material Concrete(Color tint)
         {
+            var pbr = PbrMaterialFactory.Create(
+                $"EnvConcretePbr_{Hex(tint)}", tint, PbrSurface.Concrete,
+                0.1f, .12f, .46f, Color.black, new Vector2(2f, 2f), 0.35f);
+            if (pbr != null) return pbr;
             var p = RuntimeMaterials.LitParams.Create(
                 $"EnvConcrete_{Hex(tint)}", tint, .12f, .46f);
             p.AlbedoMap = ProceduralTextures.Concrete();
@@ -226,12 +234,18 @@ namespace Afareet.World
         }
 
         /// <summary>Facade with lit-window emission map. Variant selects
-        /// the window pattern; tint owns the masonry colour.</summary>
+        /// the window pattern; tint owns the masonry colour; windowGlow
+        /// is the HDR multiplier over the LDR emission map and is part
+        /// of the material name/cache fingerprint (two glows under one
+        /// tint+variant must not collide). Stays on RuntimeLit for now:
+        /// the PBR BuildingFacade set is a single fixed pattern with
+        /// baked masonry colour, so routing here would drop variants
+        /// and double-tint; BuildingGlass covers the PBR glass role.</summary>
         public static Material Facade(Color tint, int variant = 0, float windowGlow = 1.15f)
         {
             ProceduralTextures.Facade(variant, out var albedo, out var emission);
             var p = RuntimeMaterials.LitParams.Create(
-                $"EnvFacade{variant}_{Hex(tint)}", tint, .18f, .42f);
+                $"EnvFacade{variant}_{Hex(tint)}_{windowGlow:0.00}", tint, .18f, .42f);
             p.AlbedoMap = albedo;
             p.EmissionMap = emission;
             p.EmissionIsColor = true;
@@ -245,10 +259,12 @@ namespace Afareet.World
         /// the PBR shader is unavailable.</summary>
         public static Material BuildingGlass()
         {
+            // Warm emission colour opts into the glass set's sparse
+            // lit-window emission map (black would keep it dark).
             var pbr = PbrMaterialFactory.Create(
                 "EnvBuildingGlassPbr", new Color(.06f, .14f, .22f),
                 PbrSurface.Glass, 0.35f, .1f, .95f,
-                Color.black, Vector2.one, 0.9f);
+                new Color(.55f, .40f, .24f), Vector2.one, 0.9f);
             if (pbr != null) return pbr;
             return RuntimeMaterials.Glass(
                 "EnvBuildingGlass",
@@ -257,8 +273,14 @@ namespace Afareet.World
                 fresnelPower: 2.0f, smoothness: .98f);
         }
 
+        /// <summary>Sandstone/desert ground on Afareet/Pbr (ripple
+        /// normal detail, uneven roughness); RuntimeLit fallback.</summary>
         public static Material Sandstone(Color tint)
         {
+            var pbr = PbrMaterialFactory.Create(
+                $"EnvSandstonePbr_{Hex(tint)}", tint, PbrSurface.DesertSand,
+                0f, .05f, .32f, Color.black, new Vector2(6f, 6f), 0.25f);
+            if (pbr != null) return pbr;
             var p = RuntimeMaterials.LitParams.Create(
                 $"EnvSandstone_{Hex(tint)}", tint, .05f, .32f);
             p.AlbedoMap = ProceduralTextures.Sand();
@@ -266,13 +288,51 @@ namespace Afareet.World
             return RuntimeMaterials.Lit(p);
         }
 
+        /// <summary>Painted/brushed metal on Afareet/Pbr (Metal set:
+        /// mask metallic + brushed roughness; clearcoat hook carried
+        /// for when the PBR shader declares it); RuntimeLit fallback
+        /// keeps the live clearcoat lobe.</summary>
         public static Material PaintedMetal(Color tint, float emission = 0f)
         {
+            var pbr = PbrMaterialFactory.Create(
+                $"EnvPaintedMetalPbr_{Hex(tint)}_{emission:0.00}", tint,
+                PbrSurface.Metal, 0.15f, .65f, .72f, tint * emission,
+                Vector2.one, 0.6f, clearcoat: .35f);
+            if (pbr != null) return pbr;
             var p = RuntimeMaterials.LitParams.Create(
                 $"EnvPaintedMetal_{Hex(tint)}_{emission:0.00}", tint, .65f, .72f);
             p.AlbedoMap = ProceduralTextures.BrushedMetal();
             p.Emission = emission;
             p.Clearcoat = .35f;
+            return RuntimeMaterials.Lit(p);
+        }
+
+        /// <summary>Emissive edge strip (kerb/guardrail/arch neon trim):
+        /// dark housing with a bright segmented core. PBR NeonStrip set
+        /// when available; RuntimeLit fallback uses the matching
+        /// procedural emission mask. Colour+intensity+repeat are all in
+        /// the cache fingerprint, so variants never collide. Candidate
+        /// art direction, not production-approved.</summary>
+        public static Material EmissiveEdgeStrip(Color color,
+            float intensity = 2.2f, float repeat = 4f)
+        {
+            var tiling = new Vector2(Mathf.Max(1f, repeat), 1f);
+            var housing = new Color(color.r * 0.08f, color.g * 0.08f,
+                color.b * 0.08f, 1f);
+            var pbr = PbrMaterialFactory.Create(
+                $"EnvEdgeStripPbr_{Hex(color)}_{intensity:0.00}_{repeat:0.0}",
+                housing, PbrSurface.NeonStrip,
+                0.2f, .2f, .82f, color * intensity, tiling, 0.5f,
+                clearcoat: .4f);
+            if (pbr != null) return pbr;
+            var p = RuntimeMaterials.LitParams.Create(
+                $"EnvEdgeStrip_{Hex(color)}_{intensity:0.00}_{repeat:0.0}",
+                housing, .2f, .82f);
+            p.EmissionMap = ProceduralTextures.EdgeStripEmission();
+            p.EmissionIsColor = true;
+            p.EmissionColor = color * intensity;
+            p.Tiling = tiling;
+            p.Clearcoat = .4f;
             return RuntimeMaterials.Lit(p);
         }
     }

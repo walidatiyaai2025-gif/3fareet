@@ -326,20 +326,32 @@ namespace Afareet.Vehicle
             return checkpointStinger;
         }
 
+        /// <summary>
+        /// Countdown cue fallback (bank clip is primary): layered
+        /// struck tone -- fundamental + octave + fifth partials, a
+        /// sub thump and a filtered noise tick on the attack -- so
+        /// even the synth path is never a placeholder beep (s11).
+        /// </summary>
         public static AudioClip CountdownBeep()
         {
             if (countdownBeep != null) return countdownBeep;
-            var count = Mathf.RoundToInt(SampleRate * .20f);
+            var count = Mathf.RoundToInt(SampleRate * .28f);
             var data = new float[count];
+            var state = 246813579u;
+            var lowpass = 0f;
             for (var i = 0; i < count; i++)
             {
                 var t = i / (float)SampleRate;
+                var white = NextWhite(ref state);
+                lowpass += .30f * (white - lowpass);
+                var tick = (white - lowpass) * (float)Math.Exp(-t * 90f) * .22f;
                 data[i] = SoftClip((float)(
-                    Tone(440f, t, 0f, .20f) * .50 +
+                    Tone(440f, t, 0f, .24f) * .42 +
+                    Tone(660f, t, 0f, .18f) * .18 +
                     Tone(880f, t, 0f, .16f) * .16 +
-                    Tone(110f, t, 0f, .20f) * .22));
+                    Tone(110f, t, 0f, .24f) * .26) + tick);
             }
-            countdownBeep = MakeMono("3Fareet Countdown", data);
+            countdownBeep = MakeMono("3Fareet Countdown Cue", data);
             return countdownBeep;
         }
 
@@ -349,14 +361,19 @@ namespace Afareet.Vehicle
             if (goTone != null) return goTone;
             var count = Mathf.RoundToInt(SampleRate * .55f);
             var data = new float[count];
+            var state = 135792468u;
+            var lowpass = 0f;
             for (var i = 0; i < count; i++)
             {
                 var t = i / (float)SampleRate;
+                var white = NextWhite(ref state);
+                lowpass += .22f * (white - lowpass);
+                var swell = lowpass * (float)Math.Exp(-t * 7f) * .30f;
                 data[i] = SoftClip((float)(
                     Tone(880f, t, 0f, .55f) * .34 +
                     Tone(1108.7f, t, 0f, .55f) * .26 +
                     Tone(1318.5f, t, 0f, .55f) * .26 +
-                    Tone(220f, t, 0f, .40f) * .30));
+                    Tone(220f, t, 0f, .40f) * .30) + swell);
             }
             goTone = MakeMono("3Fareet Go", data);
             return goTone;
@@ -402,11 +419,16 @@ namespace Afareet.Vehicle
             if (uiClick != null) return uiClick;
             var count = Mathf.RoundToInt(SampleRate * .06f);
             var data = new float[count];
+            var state = 975318642u;
+            var lowpass = 0f;
             for (var i = 0; i < count; i++)
             {
                 var t = i / (float)SampleRate;
-                data[i] = SoftClip((float)(Tone(1250f, t, 0f, .06f) * .45 +
-                                           Tone(2500f, t, 0f, .04f) * .14));
+                var white = NextWhite(ref state);
+                lowpass += .45f * (white - lowpass);
+                var tick = (white - lowpass) * (float)Math.Exp(-t * 160f) * .30f;
+                data[i] = SoftClip((float)(Tone(1250f, t, 0f, .06f) * .38 +
+                                           Tone(2500f, t, 0f, .04f) * .12) + tick);
             }
             uiClick = MakeMono("3Fareet UI Click", data);
             return uiClick;
@@ -428,7 +450,7 @@ namespace Afareet.Vehicle
 
         public static AudioClip AmbienceBed(AudioMixPolicy.StageAmbienceKind kind)
         {
-            var index = (int)kind;
+            var index = Mathf.Clamp((int)kind, 0, AmbienceBeds.Length - 1);
             if (AmbienceBeds[index] != null) return AmbienceBeds[index];
             AmbienceBeds[index] = BuildAmbienceBed(kind);
             return AmbienceBeds[index];
@@ -436,7 +458,7 @@ namespace Afareet.Vehicle
 
         public static AudioClip AmbienceDetail(AudioMixPolicy.StageAmbienceKind kind)
         {
-            var index = (int)kind;
+            var index = Mathf.Clamp((int)kind, 0, AmbienceDetails.Length - 1);
             if (AmbienceDetails[index] != null) return AmbienceDetails[index];
             AmbienceDetails[index] = BuildAmbienceDetail(kind);
             return AmbienceDetails[index];
@@ -838,6 +860,7 @@ namespace Afareet.Vehicle
         private static float[] CrossfadeLoop(float[] data, float fadeSeconds)
         {
             var fade = Math.Min(data.Length / 4, Mathf.RoundToInt(SampleRate * fadeSeconds));
+            if (fade <= 0) return data;
             var loopLength = data.Length - fade;
             for (var i = 0; i < fade; i++)
             {
