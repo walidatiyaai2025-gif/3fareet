@@ -18,11 +18,14 @@ namespace Afareet.UI
         private Text spiritText;
         private Image spiritFill;
         private Rect lastSafeArea;
+        private int lastScreenWidth;
+        private int lastScreenHeight;
         private float nextTelemetryRefreshTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<ProductionRaceHud>() != null) return;
             var host = new GameObject("AFAREET PRODUCTION RACE HUD");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<ProductionRaceHud>();
@@ -33,6 +36,13 @@ namespace Afareet.UI
             if (!ResolveRuntime()) return;
             if (safeRoot == null) BuildHud();
             ApplySafeArea();
+
+            // Telemetry is driving-frame furniture only: it must not cover
+            // the start screen or sit behind the pause/results panels.
+            var telemetryVisible = RaceHudLayoutPolicy.TelemetryVisible(race.Phase, race.IsPaused);
+            if (safeRoot.gameObject.activeSelf != telemetryVisible)
+                safeRoot.gameObject.SetActive(telemetryVisible);
+            if (!telemetryVisible) return;
 
             // The visible values are rounded/formatted, while position evaluation builds
             // ranking snapshots. Refresh those strings at 10 Hz instead of doing allocation-heavy
@@ -50,10 +60,12 @@ namespace Afareet.UI
 
         private void RefreshTelemetry()
         {
-            positionText.text = $"POS  {race.Position}/4";
-            timeText.text = $"{race.RaceTime:0.0} s";
-            speedText.text = $"{Mathf.Abs(player.SpeedKph):000}\nKM/H";
-            spiritText.text = $"SPIRIT  {Mathf.RoundToInt(player.NitroEnergy * 100f)}%";
+            positionText.text = $"{RuntimeLocalization.Text("position")}  {race.Position}/4";
+            timeText.text = RaceHudLayoutPolicy.FormatRaceTime(race.RaceTime);
+            speedText.text = $"{RaceHudLayoutPolicy.FormatSpeedKph(player.SpeedKph)}\n{RuntimeLocalization.Text("speed_unit")}";
+            spiritText.text = $"{RuntimeLocalization.Text("spirit")}  {Mathf.RoundToInt(player.NitroEnergy * 100f)}%";
+            // Spirit drains toward the reading direction in RTL locales.
+            spiritFill.fillOrigin = RuntimeLocalization.IsRtl ? 1 : 0;
         }
 
         private bool ResolveRuntime()
@@ -86,8 +98,10 @@ namespace Afareet.UI
 
             positionText = Panel("Position", new Vector2(24, -24), new Vector2(210, 58), TextAnchor.MiddleCenter, true);
             timeText = Panel("Time", new Vector2(-24, -24), new Vector2(210, 58), TextAnchor.MiddleCenter, false);
-            speedText = Panel("Speed", new Vector2(-24, 24), new Vector2(230, 105), TextAnchor.MiddleCenter, false, true);
-            spiritText = Panel("Spirit", new Vector2(24, 24), new Vector2(275, 74), TextAnchor.UpperCenter, true, true);
+            // Bottom panels start above the touch-control row (see
+            // RaceHudLayoutPolicy) instead of underneath the driver's thumbs.
+            speedText = Panel("Speed", new Vector2(-24, RaceHudLayoutPolicy.BottomPanelBottom), new Vector2(230, 105), TextAnchor.MiddleCenter, false, true);
+            spiritText = Panel("Spirit", new Vector2(24, RaceHudLayoutPolicy.BottomPanelBottom), new Vector2(275, 74), TextAnchor.UpperCenter, true, true);
 
             var fillBg = CreateImage("Spirit Bar BG", spiritText.transform.parent, new Color(.03f, .02f, .08f, .94f));
             SetAnchored(fillBg.rectTransform, new Vector2(16, 12), new Vector2(243, 16), new Vector2(0, 0), new Vector2(0, 0));
@@ -117,6 +131,12 @@ namespace Afareet.UI
             text.fontStyle = FontStyle.Bold;
             text.alignment = alignment;
             text.color = Color.white;
+            // Long Arabic labels shrink to fit their panel instead of
+            // overflowing it; the clamp keeps them readable.
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = RaceHudLayoutPolicy.ScaledFontSize(text.fontSize, RaceHudLayoutPolicy.MinimumTextScale);
+            text.resizeTextMaxSize = text.fontSize;
+            text.raycastTarget = false;
             return text;
         }
 
@@ -141,10 +161,13 @@ namespace Afareet.UI
         private void ApplySafeArea()
         {
             var safe = Screen.safeArea;
-            if (safe == lastSafeArea) return;
+            if (safe == lastSafeArea && Screen.width == lastScreenWidth && Screen.height == lastScreenHeight) return;
             lastSafeArea = safe;
-            safeRoot.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
-            safeRoot.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+            lastScreenWidth = Screen.width;
+            lastScreenHeight = Screen.height;
+            RaceHudLayoutPolicy.SafeAreaAnchors(safe, Screen.width, Screen.height, out var anchorMin, out var anchorMax);
+            safeRoot.anchorMin = anchorMin;
+            safeRoot.anchorMax = anchorMax;
             safeRoot.offsetMin = safeRoot.offsetMax = Vector2.zero;
         }
     }

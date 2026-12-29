@@ -1,0 +1,6 @@
+{
+  "name": "Afareet.Traffic",
+  "rootNamespace": "Afareet.Traffic",
+  "references": ["Afareet.World"],
+  "autoReferenced": true
+}

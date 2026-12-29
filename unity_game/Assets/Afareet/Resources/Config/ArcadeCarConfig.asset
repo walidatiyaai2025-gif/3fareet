@@ -36,6 +36,16 @@ MonoBehaviour:
   linearDamping: 0.15
   angularDamping: 3.5
   centerOfMass: {x: 0, y: -0.45, z: 0.15}
+  maxWheelSteerDegrees: 32
+  highSpeedWheelSteerScale: 0.45
+  wheelRadiusMeters: 0.36
+  bodyRollDegreesPerLateralAcceleration: 0.22
+  maxBodyRollDegrees: 4.5
+  bodyPitchDegreesPerLongitudinalAcceleration: 0.16
+  maxBodyPitchDegrees: 3
+  bodyHeaveMetersPerAcceleration: 0.0015
+  maxBodyHeaveMeters: 0.05
+  groundingPresentationSmoothingPerSecond: 8
   nitroLowSpeedForceScale: 0.7
   nitroFullForceSpeedRatio: 0.72
   nitroMinimumSpeedKph: 15

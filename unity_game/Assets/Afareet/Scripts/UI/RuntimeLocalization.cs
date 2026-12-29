@@ -18,7 +18,18 @@ namespace Afareet.UI
             ["restart"] = "RESTART",
             ["results"] = "RACE RESULTS",
             ["position"] = "POSITION",
-            ["time"] = "TIME"
+            ["time"] = "TIME",
+            ["speed_unit"] = "KM/H",
+            ["brake_rev"] = "BRAKE / REV",
+            ["recover"] = "RECOVER",
+            ["go"] = "GO",
+            ["master"] = "MASTER",
+            ["music"] = "MUSIC",
+            ["sfx"] = "SFX",
+            ["mute"] = "MUTE",
+            ["vehicle"] = "VEHICLE",
+            ["coins"] = "COINS",
+            ["stars"] = "STARS"
         };
 
         private static readonly Dictionary<string, string> Ar = new()
@@ -32,7 +43,18 @@ namespace Afareet.UI
             ["restart"] = "\u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u0633\u0628\u0627\u0642",
             ["results"] = "\u0646\u062a\u0627\u0626\u062c \u0627\u0644\u0633\u0628\u0627\u0642",
             ["position"] = "\u0627\u0644\u0645\u0631\u0643\u0632",
-            ["time"] = "\u0627\u0644\u0648\u0642\u062a"
+            ["time"] = "\u0627\u0644\u0648\u0642\u062a",
+            ["speed_unit"] = "\u0643\u0645/\u0633",
+            ["brake_rev"] = "\u0641\u0631\u0627\u0645\u0644",
+            ["recover"] = "\u0627\u0633\u062a\u0639\u0627\u062f\u0629",
+            ["go"] = "\u0627\u0646\u0637\u0644\u0642",
+            ["master"] = "\u0627\u0644\u0635\u0648\u062a \u0627\u0644\u0631\u0626\u064a\u0633\u064a",
+            ["music"] = "\u0627\u0644\u0645\u0648\u0633\u064a\u0642\u0649",
+            ["sfx"] = "\u0627\u0644\u0645\u0624\u062b\u0631\u0627\u062a",
+            ["mute"] = "\u0643\u062a\u0645 \u0627\u0644\u0635\u0648\u062a",
+            ["vehicle"] = "\u0627\u0644\u0639\u0631\u0628\u064a\u0629",
+            ["coins"] = "\u0639\u0645\u0644\u0627\u062a",
+            ["stars"] = "\u0646\u062c\u0648\u0645"
         };
 
         public static AfareetLocale Locale { get; private set; } = Detect();

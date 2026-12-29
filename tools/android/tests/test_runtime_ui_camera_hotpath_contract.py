@@ -44,7 +44,7 @@ class RuntimeUiCameraHotpathContractTests(unittest.TestCase):
 
         self.assertNotIn("race.Position", update)
         self.assertNotIn("positionText.text", update)
-        self.assertIn('positionText.text = $"POS  {race.Position}/4";', refresh)
+        self.assertIn('RuntimeLocalization.Text("position")', refresh)
         self.assertIn("timeText.text", refresh)
         self.assertIn("speedText.text", refresh)
         self.assertIn("spiritText.text", refresh)

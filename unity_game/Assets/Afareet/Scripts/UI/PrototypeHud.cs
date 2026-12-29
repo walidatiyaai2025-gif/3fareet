@@ -9,15 +9,11 @@ namespace Afareet.UI
         private ArcadeCarController player;
         private RaceDirector race;
         private GUIStyle title;
-        private GUIStyle chip;
         private GUIStyle button;
         private GUIStyle activeButton;
         private GUIStyle micro;
-        private GUIStyle speedUnit;
-        private Texture2D cyan;
         private Texture2D purple;
         private Texture2D gold;
-        private Texture2D panel;
         private Texture2D darkOverlay;
         private float canvasScale;
         private float canvasWidth;
@@ -37,6 +33,8 @@ namespace Afareet.UI
         private bool nitroInput;
         private bool brakeInput;
         private bool brakeReverseInput;
+        private bool leftTouchHeld;
+        private bool rightTouchHeld;
 
         private bool MotionDrivingAvailable =>
             Application.isMobilePlatform && SystemInfo.supportsGyroscope;
@@ -52,10 +50,8 @@ namespace Afareet.UI
 
         private void Awake()
         {
-            cyan = Solid(new Color(.02f, .78f, 1f, .92f));
             purple = Solid(new Color(.48f, .035f, .9f, .94f));
             gold = Solid(new Color(1f, .55f, .05f, .96f));
-            panel = Solid(new Color(.018f, .012f, .045f, .82f));
             darkOverlay = Solid(new Color(0f, 0f, .02f, .72f));
 
             if (Application.isMobilePlatform && SystemInfo.supportsGyroscope)
@@ -107,6 +103,12 @@ namespace Afareet.UI
             else if (Input.GetMouseButton(0))
                 ApplyPointer(mousePoint);
 #endif
+            // Holding both steer buttons cancels steering instead of
+            // depending on touch-report order (multi-touch hardening).
+            if (RaceHudLayoutPolicy.ResolveSteerDirection(leftTouchHeld, rightTouchHeld) == 0 &&
+                (leftTouchHeld || rightTouchHeld))
+                steerInput = 0f;
+
             if (brakeReverseInput)
                 MobileDriveInputPolicy.ResolveBrakeReverse(player.SpeedKph, out throttleInput, out brakeInput);
 
@@ -127,6 +129,7 @@ namespace Afareet.UI
 
         private void StartRace()
         {
+            AudioSettings.RequestUiClick();
             CalibrateMotionInput();
             ResetInput();
             race.StartRace();
@@ -241,26 +244,9 @@ namespace Afareet.UI
             var centerX = left + (right - left) * .5f;
             var centerY = top + (bottom - top) * .5f;
 
-            GUI.Label(new Rect(centerX - 190, top + 17, 380, 24), "CAIRO NIGHT // SPIRIT CIRCUIT", micro);
-            GUI.DrawTexture(new Rect(centerX - 116, top + 45, 232, 3), purple);
-            GUI.DrawTexture(new Rect(centerX - 42, top + 45, 84, 3), gold);
-
-            DrawPanel(new Rect(left + 20, top + 16, 218, 62));
-            GUI.Label(new Rect(left + 30, top + 20, 198, 54), $"POS  {race.Position}/4", chip);
-            DrawPanel(new Rect(right - 242, top + 16, 222, 62));
-            GUI.Label(new Rect(right - 232, top + 20, 202, 54), $"{race.RaceTime:0.0} s", chip);
-
-            DrawPanel(new Rect(right - 258, bottom - 202, 238, 104));
-            GUI.Label(new Rect(right - 248, bottom - 196, 218, 58), $"{Mathf.Abs(player.SpeedKph):000}", title);
-            GUI.Label(new Rect(right - 248, bottom - 144, 218, 30), "KM/H", speedUnit);
-            GUI.DrawTexture(new Rect(right - 228, bottom - 110, 178, 3), player.NitroActive ? cyan : gold);
-
-            DrawPanel(new Rect(left + 20, bottom - 202, 272, 76));
-            GUI.Label(new Rect(left + 28, bottom - 196, 164, 26), "SPIRIT NITRO", micro);
-            GUI.Label(new Rect(left + 194, bottom - 196, 84, 26), $"{Mathf.RoundToInt(player.NitroEnergy * 100f)}%", micro);
-            GUI.DrawTexture(new Rect(left + 32, bottom - 156, 244, 18), panel);
-            GUI.DrawTexture(new Rect(left + 32, bottom - 156, 244 * player.NitroEnergy, 18), player.NitroEnergy > .78f ? gold : purple);
-            GUI.DrawTexture(new Rect(left + 32, bottom - 156, 4, 18), cyan);
+            // Telemetry (position/time/speed/spirit) is owned by the uGUI
+            // ProductionRaceHud. Drawing it here too stacked two HUDs and
+            // buried the touch row under duplicate panels (U3D-UI-001).
 
             if (!race.IsStarted)
             {
@@ -269,7 +255,7 @@ namespace Afareet.UI
                 GUI.DrawTexture(new Rect(centerX - 68, centerY - 174, 136, 4), gold);
                 GUI.Label(new Rect(centerX - 260, centerY - 148, 520, 54), "3FAREET // CAIRO NIGHT RUN", title);
                 GUI.Label(new Rect(centerX - 210, centerY - 102, 420, 28), "THE KING ENTERS THE SPIRIT CIRCUIT", micro);
-                GUI.Box(StartRect(), "START RACE", activeButton);
+                GUI.Box(StartRect(), RuntimeLocalization.Text("start"), activeButton);
                 GUI.Label(new Rect(centerX - 280, centerY + 66, 560, 38), "HOLD PHONE COMFORTABLY, THEN START", micro);
                 return;
             }
@@ -279,14 +265,6 @@ namespace Afareet.UI
 
             if (race.IsPaused || race.Phase == RaceRoundPhase.Results) return;
             DrawTouchControls();
-        }
-
-        private void DrawPanel(Rect rect)
-        {
-            GUI.DrawTexture(rect, panel);
-            GUI.DrawTexture(new Rect(rect.x, rect.y, 4, rect.height), purple);
-            GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, 3), gold);
-            GUI.DrawTexture(new Rect(rect.x + rect.width - 3, rect.y + 7, 3, rect.height - 14), cyan);
         }
 
         private void DrawTouchControls()
@@ -300,8 +278,8 @@ namespace Afareet.UI
             GUI.Box(RightRect(), ">", steerInput > 0f ? activeButton : button);
             GUI.Box(BrakeReverseRect(), "BRAKE / REV", brakeReverseInput ? activeButton : button);
             GUI.Box(RecoverRect(), "RECOVER", button);
-            GUI.Box(DriftRect(), "DRIFT", driftInput ? activeButton : button);
-            GUI.Box(NitroRect(), "SPIRIT", nitroInput ? activeButton : button);
+            GUI.Box(DriftRect(), RuntimeLocalization.Text("drift"), driftInput ? activeButton : button);
+            GUI.Box(NitroRect(), RuntimeLocalization.Text("spirit"), nitroInput ? activeButton : button);
             GUI.Box(ThrottleRect(), "GO", throttleInput > 0f ? activeButton : button);
 
             GUI.Label(
@@ -315,8 +293,8 @@ namespace Afareet.UI
             // ApplyMotionControls runs before pointer processing each frame. Therefore these
             // explicit touch controls are a deterministic immediate override while tilt keeps
             // working whenever the driver releases the buttons.
-            if (LeftRect().Contains(point)) steerInput = MobileDriveInputPolicy.ResolveTouchSteer(-1f);
-            if (RightRect().Contains(point)) steerInput = MobileDriveInputPolicy.ResolveTouchSteer(1f);
+            if (LeftRect().Contains(point)) { leftTouchHeld = true; steerInput = MobileDriveInputPolicy.ResolveTouchSteer(-1f); }
+            if (RightRect().Contains(point)) { rightTouchHeld = true; steerInput = MobileDriveInputPolicy.ResolveTouchSteer(1f); }
             if (ThrottleRect().Contains(point)) throttleInput = 1f;
 
             if (BrakeReverseRect().Contains(point)) brakeReverseInput = true;
@@ -340,6 +318,8 @@ namespace Afareet.UI
             nitroInput = false;
             brakeInput = false;
             brakeReverseInput = false;
+            leftTouchHeld = false;
+            rightTouchHeld = false;
         }
 
         private Vector2 ToCanvas(Vector2 screenPoint) => new(screenPoint.x / canvasScale, (Screen.height - screenPoint.y) / canvasScale);
@@ -376,9 +356,7 @@ namespace Afareet.UI
         {
             if (title != null) return;
             title = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 38, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
-            chip = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 20, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
             micro = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 16, fontStyle = FontStyle.Bold, normal = { textColor = new Color(.86f, .92f, 1f) } };
-            speedUnit = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 15, fontStyle = FontStyle.Bold, normal = { textColor = new Color(.08f, .82f, 1f) } };
             button = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 21, fontStyle = FontStyle.Bold, normal = { textColor = Color.white, background = purple } };
             activeButton = new GUIStyle(button) { normal = { textColor = Color.black, background = gold } };
         }

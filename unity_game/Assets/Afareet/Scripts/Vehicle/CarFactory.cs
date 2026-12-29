@@ -12,7 +12,23 @@ namespace Afareet.Vehicle
 
         public static ArcadeCarController CreatePlayer(Vector3 position, Quaternion rotation, Transform parent, ArcadeCarConfig config)
         {
-            var car = Create("PLAYER HERO — AFAREET", position, rotation, new Color(.38f, .02f, .72f), parent, config, true);
+            return CreatePlayer(position, rotation, parent, config, null);
+        }
+
+        /// <summary>
+        /// Equipped-vehicle aware spawn (garage equip wiring): the boss
+        /// unlock (djinn_spirit) gets its cyan spirit livery; any other or
+        /// unknown id falls back to the starter hero livery. The root name
+        /// keeps the PLAYER HERO prefix contract every pass matches on.
+        /// </summary>
+        public static ArcadeCarController CreatePlayer(
+            Vector3 position, Quaternion rotation, Transform parent,
+            ArcadeCarConfig config, string equippedVehicleId)
+        {
+            var accent = equippedVehicleId == "djinn_spirit"
+                ? new Color(.02f, .62f, .72f)
+                : new Color(.38f, .02f, .72f);
+            var car = Create("PLAYER HERO — AFAREET", position, rotation, accent, parent, config, true);
             car.AcceptsPlayerInput = true;
             return car;
         }
@@ -25,6 +41,9 @@ namespace Afareet.Vehicle
         private static ArcadeCarController Create(string name, Vector3 position, Quaternion rotation, Color accent, Transform parent, ArcadeCarConfig config, bool isHero)
         {
             var root = new GameObject(name);
+            // Built-in Player tag: QA diagnostics heartbeat resolves the
+            // player by tag; rivals stay Untagged so it is unambiguous.
+            if (isHero) root.tag = "Player";
             root.transform.SetParent(parent);
             root.transform.SetPositionAndRotation(position, rotation);
             var body = root.AddComponent<Rigidbody>();
@@ -32,10 +51,16 @@ namespace Afareet.Vehicle
             collider.size = new Vector3(1.9f, 1.05f, 4.1f);
             collider.center = new Vector3(0f, .62f, 0f);
 
-            CreatePart(root.transform, "Body", PrimitiveType.Cube, new Vector3(1.9f, .55f, 4.1f), new Vector3(0f, .55f, 0f), accent);
-            CreatePart(root.transform, "Cabin", PrimitiveType.Cube, new Vector3(1.45f, .65f, 1.85f), new Vector3(0f, 1.05f, -.25f), new Color(.025f, .05f, .1f));
-            CreatePart(root.transform, "Spirit Hood", PrimitiveType.Sphere, new Vector3(1.35f, .16f, 1.2f), new Vector3(0f, .88f, 1.05f), accent * 1.4f);
-            if (isHero) CreateHeroDetails(root.transform, accent);
+            // Sprung body parts live under BodyVisual so the grounding
+            // presentation can roll/pitch/heave them relative to the planted
+            // wheels without touching the physics root.
+            var bodyVisual = new GameObject("BodyVisual");
+            bodyVisual.transform.SetParent(root.transform, false);
+
+            CreatePart(bodyVisual.transform, "Body", PrimitiveType.Cube, new Vector3(1.9f, .55f, 4.1f), new Vector3(0f, .55f, 0f), accent);
+            CreatePart(bodyVisual.transform, "Cabin", PrimitiveType.Cube, new Vector3(1.45f, .65f, 1.85f), new Vector3(0f, 1.05f, -.25f), new Color(.025f, .05f, .1f));
+            CreatePart(bodyVisual.transform, "Spirit Hood", PrimitiveType.Sphere, new Vector3(1.35f, .16f, 1.2f), new Vector3(0f, .88f, 1.05f), accent * 1.4f);
+            if (isHero) CreateHeroDetails(bodyVisual.transform, accent);
 
             for (var side = -1; side <= 1; side += 2)
             for (var axle = -1; axle <= 1; axle += 2)
@@ -48,12 +73,17 @@ namespace Afareet.Vehicle
             underglow.color = accent;
             underglow.range = isHero ? 6.5f : 5f;
             underglow.intensity = isHero ? 5.2f : 4f;
+            // U3D-LGT-002 budget truth: only the hero underglow (and nitro
+            // glow) may compete for per-pixel slots; rival underglows are
+            // vertex accents so the practical-light cap stays honest.
+            if (!isHero) underglow.renderMode = LightRenderMode.ForceVertex;
 
             CreateTrail(root.transform, new Vector3(-.62f, .2f, -1.9f), accent, isHero ? .24f : .18f);
             CreateTrail(root.transform, new Vector3(.62f, .2f, -1.9f), accent, isHero ? .24f : .18f);
             _ = body;
             var controller = root.AddComponent<ArcadeCarController>();
             controller.Configure(config);
+            root.AddComponent<VehicleGroundingPresentation>().Configure(config);
             if (isHero) root.AddComponent<HeroCarVfx>();
             return controller;
         }
@@ -108,15 +138,23 @@ namespace Afareet.Vehicle
 
         private static void CreateWheel(Transform root, int side, int axle, bool isHero)
         {
-            var wheel = CreatePart(root, "Wheel", PrimitiveType.Cylinder, new Vector3(.72f, .32f, .72f), new Vector3(side * 1.02f, .38f, axle * 1.35f), Color.black);
+            // Pivot yaws for steering (front axle), WheelSpin child rolls with
+            // travel speed; tire/rim/hub share the spin so they never separate.
+            var pivot = new GameObject($"WheelPivot {(axle > 0 ? "F" : "R")}{(side < 0 ? "L" : "R")}");
+            pivot.transform.SetParent(root, false);
+            pivot.transform.localPosition = new Vector3(side * 1.02f, .38f, axle * 1.35f);
+            var spin = new GameObject("WheelSpin");
+            spin.transform.SetParent(pivot.transform, false);
+
+            var wheel = CreatePart(spin.transform, "Wheel", PrimitiveType.Cylinder, new Vector3(.72f, .32f, .72f), Vector3.zero, Color.black);
             wheel.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
             if (!isHero) return;
 
             var gold = new Color(1f, .48f, .035f);
             var purple = new Color(.52f, .02f, 1f);
-            var rim = CreatePart(root, "Hero Rim", PrimitiveType.Cylinder, new Vector3(.46f, .34f, .46f), new Vector3(side * 1.025f, .38f, axle * 1.35f), gold);
+            var rim = CreatePart(spin.transform, "Hero Rim", PrimitiveType.Cylinder, new Vector3(.46f, .34f, .46f), new Vector3(side * .005f, 0f, 0f), gold);
             rim.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-            var hub = CreatePart(root, "Hero Spirit Hub", PrimitiveType.Cylinder, new Vector3(.18f, .36f, .18f), new Vector3(side * 1.03f, .38f, axle * 1.35f), purple);
+            var hub = CreatePart(spin.transform, "Hero Spirit Hub", PrimitiveType.Cylinder, new Vector3(.18f, .36f, .18f), new Vector3(side * .01f, 0f, 0f), purple);
             hub.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
         }
 
@@ -129,6 +167,7 @@ namespace Afareet.Vehicle
             light.color = color;
             light.range = 3.2f;
             light.intensity = 2.2f;
+            light.renderMode = LightRenderMode.ForceVertex;
         }
 
         private static GameObject CreatePart(Transform parent, string name, PrimitiveType type, Vector3 scale, Vector3 position, Color color)

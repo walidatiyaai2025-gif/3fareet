@@ -12,10 +12,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3796b45b5ba6a3a4ba0c34da9ef215aa, type: 3}
   m_Name: ChaseCameraConfig
   m_EditorClassIdentifier: Afareet.Vehicle::Afareet.Vehicle.ChaseCameraConfig
-  offset: {x: 0, y: 4.4, z: -8.5}
+  offset: {x: 0, y: 2.9, z: -6.2}
   positionDamping: 7
   rotationDamping: 9
-  lookAheadMeters: 8
-  normalFieldOfView: 65
-  nitroFieldOfView: 78
+  lookAheadMeters: 6
+  lookHeightMeters: 1
+  normalFieldOfView: 62
+  highSpeedFieldOfView: 70
+  nitroFieldOfView: 74
+  driftFieldOfViewBoost: 1.5
+  speedReferenceKph: 150
+  highSpeedExtraDistance: 0.8
+  highSpeedExtraHeight: 0.3
   fieldOfViewDamping: 5

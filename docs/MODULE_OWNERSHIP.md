@@ -21,7 +21,34 @@
 
 ## Active work board
 
-_No active scoped Module Locks are recorded after merge of DOC-P1-STATUS / PR #270._
+Closure integration professional pass (2026-12-29, branch
+`feature/closure-integration-professional-pass`, base
+`agent/p1-remediation-convergence` @ `6d448456143ed987a45833158ff3979b6c868dc1`).
+Twelve parallel slices were integrated locally by the Integrator; rows stay
+until the PR merges, then are removed per the lock procedure. No slice is
+Unity/device/APK-verified yet (see `docs/work/CODEX-REAL-DEVICE-HANDOFF.md`).
+
+| Task ID | Owner | Paths | Status |
+|---|---|---|---|
+| U3D-ROAD-002 / U3D-WLD-002 | Muse Worker A | `Scripts/World/CairoSidewalkGutterPass.cs`, `Tests/EditMode/World/`, `tools/android/tests/test_cairo_sidewalk_gutter_contract.py` | IN REVIEW |
+| U3D-CAM-001/002 | Muse Worker B | `Scripts/Vehicle/ChaseCamera*.cs`, `CameraObstructionPass.cs`, `CameraPresentationPulse.cs`, `CameraImpactAccessibilityPass.cs`, `Resources/Config/ChaseCameraConfig.asset` | IN REVIEW |
+| U3D-VEH-001/002 | Muse Worker C | `Scripts/Vehicle/VehicleGroundingPresentation*.cs`, `CarFactory.cs`, `ArcadeCarConfig.cs` + asset, `ArcadeCarController.cs` (reset hooks) | IN REVIEW |
+| URAC-002/003/004 | Muse Worker D | `Scripts/Race/OneLapRaceState.cs`, `RaceRanking.cs`, race EditMode tests | IN REVIEW |
+| U3D-LGT-001/002/003 | Muse Worker E | `Scripts/Rendering/CairoNightLighting*.cs`, lit/atlas shaders, rendering tests | IN REVIEW |
+| U3D-TRF-001/002 | Muse Worker F | `Scripts/Traffic/`, `Tests/EditMode/Traffic/`, traffic contract test | IN REVIEW |
+| U3D-VFX-001/002/003 | Muse Worker G | `Scripts/Vehicle/PooledVehicleVfxPass.cs`, `VehicleVfxBudgetPolicy.cs`, VFX tests | IN REVIEW |
+| U3D-UI-001/002 | Muse Worker H | `Scripts/UI/ProductionRaceHud.cs`, `ProductionRaceFlowOverlay.cs`, `PrototypeHud.cs`, `RaceHudLayoutPolicy.cs`, `RuntimeLocalization.cs` | IN REVIEW |
+| UAUD-001/002/003 | Muse Worker I | `Scripts/Vehicle/Audio*.cs`, `VehicleEngineAudioPresentation.cs`, `VehicleDrivingSfxPresentation.cs`, `Scripts/Core/CairoMusicLifecycle.cs` | IN REVIEW |
+| U3D-ASSET-001 (candidate only) | Muse Worker J | `docs/assets/*_candidate/`, `docs/assets/ASSET_KIT_CANDIDATE.md`, `tools/blender/*asset_kit*` | IN REVIEW |
+| U3D-QA-001/002 | Muse Worker K | `Scripts/Core/Qa*.cs`, `Tests/EditMode/Qa/`, `tools/android/qa_evidence_check.py`, `docs/qa/QA_RUNTIME_DIAGNOSTICS.md` | IN REVIEW |
+| POST-P1 profile/garage | Muse Worker L | `Scripts/Progression/PlayerProfile*.cs`, progression tests, profile contract test | IN REVIEW |
+| Closure integration wiring | Muse Integrator | `Scripts/CareerRuntime/PlayerProfileStore.cs`, `Scripts/Core/AfareetBootstrap.cs`, `Scripts/Progression/CareerProgression.cs`, `CareerSaveCodec.cs`, asmdefs (Core/UI), `docs/work/CODEX-REAL-DEVICE-HANDOFF.md`, `docs/PROJECT_STATUS.md`, this file | IN REVIEW |
+
+Paths are under `unity_game/Assets/Afareet/` unless shown otherwise.
+Shared-file coordination: `CarFactory.cs` (C + Integrator equipped/tag/light
+edits), `ProductionRaceFlowOverlay.cs` (H + Integrator settings/garage),
+`CairoMusicLifecycle.cs` (I + Integrator UI-click consumption) were edited
+sequentially by the Integrator after slice completion, not concurrently.
 
 ### Reconciled legacy locks
 

@@ -1,7 +1,7 @@
 # عفاريت الأسفلت — Project Status Dashboard
 
 **Document:** AFA-STATUS-001  
-**Last updated:** 2026-08-29 (Asia/Kuwait)  
+**Last updated:** 2026-12-29 (Asia/Kuwait)
 **Overall status:** 🟡 **UNITY 3D SOURCE/CONTRACT CONVERGENCE ADVANCED — FINAL PRODUCTION ART + LICENSED UNITY + DEVICE/OWNER/RELEASE GATES BLOCKED**
 
 > هذه هي الصفحة الأولى للفريق. أي PR يغيّر Task/Milestone/Blocker/Build/Asset يجب أن يحدّثها في نفس PR.
@@ -28,6 +28,7 @@
 | Publication | 🔴 BLOCKED | UPER-010 is the final explicit manual publication approval after all preceding gates |
 | Last Verified Unity APK | 🔴 None | `releases/LAST_VERIFIED_APK.md` remains unchanged: no Unity APK has completed required real-device verification + manual publication preflight |
 | Backend | 🔵 Deferred/Locked | Unity → HTTPS API → Laravel → MySQL; no direct DB |
+| Closure integration pass | 🟡 Integrated locally / unverified | 12 professional-pass slices + wiring on `feature/closure-integration-professional-pass` (see below); NOT Unity/device/APK-verified, no Built/Verified claim |
 
 ## Current milestone — U-P1 Unity 3D Vertical Slice
 
@@ -46,6 +47,44 @@ What remains is not a generic programming backlog. The fixed release boundary is
 5. physical-device driving/lap/performance evidence from 0/16;
 6. owner/Art Director Visual Gate;
 7. explicit final manual publication approval.
+
+## Closure integration professional pass — 2026-12-29
+
+Twelve parallel slices were integrated locally on
+`feature/closure-integration-professional-pass` over the canonical base
+`agent/p1-remediation-convergence` @ `6d448456143ed987a45833158ff3979b6c868dc1`
+(123 slice files, zero textual conflicts), plus Integrator wiring:
+
+- World/road: gutter/sidewalk vertical separation + foreground density
+  (U3D-ROAD-002/U3D-WLD-002); night lighting hierarchy, practical-light
+  budget and contact shadows (U3D-LGT-001/002/003); pooled ambient traffic
+  and parked scale cues (U3D-TRF-001/002).
+- Vehicle/gameplay: chase-camera rig/FOV/obstruction (U3D-CAM-001/002);
+  wheel steer/spin + body grounding presentation (U3D-VEH-001/002); pooled
+  tire smoke/skid/nitro/impact VFX with budget policy (U3D-VFX-001/002/003);
+  checkpoint/lap/ranking hardening (URAC-002/003/004).
+- UI/audio/systems: HUD de-duplication, layout and localization
+  (U3D-UI-001/002); professional audio mix, persisted settings, ducking and
+  pause truth (UAUD-001/002/003); player profile wallet/garage equip and
+  idempotent career/race rewards (POST-P1 systems).
+- Assets/QA: deterministic Cairo facade + hero detail **candidate** kit
+  (U3D-ASSET-001, explicitly non-production, does not satisfy UART-003/004);
+  runtime QA diagnostics + UPER-006 report writer + evidence checker
+  (U3D-QA-001/002).
+- Integrator wiring: profile/career PlayerPrefs load/save, race-results
+  settlement (stars, first-clear + race rewards, unlock auto-equip),
+  equipped vehicle into race spawn, per-node best-stars replay fix
+  (save-compatible), pause-panel audio sliders/mute/garage equip/wallet,
+  countdown/finish/UI-click audio call sites, Player tag for QA heartbeat,
+  parked-car/planter/lighting-budget cross-slice fixes.
+
+**Truth boundary:** this pass is source-integrated and Python/static
+contract-tested only. It has **not** been compiled in Unity, has **not**
+run EditMode/PlayMode tests, and has **not** been built or run on a real
+device. Artifact status is therefore neither `Built` nor `Device Verified`,
+and none of the 11 fixed P1 blockers above is closed by this pass. The only
+remaining work is the real-device execution chain in
+[`work/CODEX-REAL-DEVICE-HANDOFF.md`](work/CODEX-REAL-DEVICE-HANDOFF.md).
 
 ## Fixed P1 blockers — 11
 

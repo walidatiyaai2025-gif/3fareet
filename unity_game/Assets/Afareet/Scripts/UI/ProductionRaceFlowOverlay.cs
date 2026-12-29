@@ -1,4 +1,6 @@
+using Afareet.CareerRuntime;
 using Afareet.Race;
+using Afareet.Vehicle;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -20,7 +22,27 @@ namespace Afareet.UI
         private Text positionLabel;
         private Text timeLabel;
         private Text restartLabel;
+        private Text masterLabel;
+        private Text musicLabel;
+        private Text sfxLabel;
+        private Text muteLabel;
+        private Text vehicleLabel;
+        private Text walletLabel;
+        private Text resultsWalletLabel;
+        private RectTransform masterTrack;
+        private RectTransform musicTrack;
+        private RectTransform sfxTrack;
+        private RectTransform masterFill;
+        private RectTransform musicFill;
+        private RectTransform sfxFill;
+        private RectTransform muteButtonRect;
+        private RectTransform vehicleButtonRect;
+        private const float SliderTrackWidth = 340f;
         private Rect lastSafeArea;
+        private int lastScreenWidth;
+        private int lastScreenHeight;
+        private AfareetLocale lastLabelLocale;
+        private bool labelsInitialized;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -72,34 +94,78 @@ namespace Afareet.UI
                 safeRoot,
                 "Pause Button",
                 new Vector2(1f, 1f),
-                new Vector2(-24f, -24f),
-                new Vector2(150f, 56f),
+                // Below the HUD time panel, which owns the top-right corner;
+                // sharing its offset made pause cover the race clock.
+                new Vector2(-24f, RaceHudLayoutPolicy.PauseButtonTopOffset),
+                new Vector2(150f, RaceHudLayoutPolicy.PauseButtonHeight),
                 out pauseButtonLabel);
 
-            pausePanel = CreateCenteredPanel("Pause Panel", new Vector2(520f, 300f), out var pauseRoot);
-            pauseTitle = CreateText(pauseRoot, "Pause Title", new Vector2(0f, 78f), new Vector2(440f, 60f), 34, FontStyle.Bold);
+            pausePanel = CreateCenteredPanel("Pause Panel", new Vector2(560f, 560f), out var pauseRoot);
+            pauseTitle = CreateText(pauseRoot, "Pause Title", new Vector2(0f, 238f), new Vector2(440f, 52f), 34, FontStyle.Bold);
+            walletLabel = CreateText(pauseRoot, "Wallet", new Vector2(0f, 196f), new Vector2(500f, 36f), 20, FontStyle.Bold);
+            masterTrack = CreateSliderRow(pauseRoot, "Master Volume", 146f, out masterLabel, out masterFill);
+            musicTrack = CreateSliderRow(pauseRoot, "Music Volume", 92f, out musicLabel, out musicFill);
+            sfxTrack = CreateSliderRow(pauseRoot, "Sfx Volume", 38f, out sfxLabel, out sfxFill);
+            muteButtonRect = CreateButtonVisual(
+                pauseRoot, "Mute Button", new Vector2(.5f, .5f),
+                new Vector2(-140f, -28f), new Vector2(260f, 56f), out muteLabel);
+            vehicleButtonRect = CreateButtonVisual(
+                pauseRoot, "Vehicle Button", new Vector2(.5f, .5f),
+                new Vector2(140f, -28f), new Vector2(260f, 56f), out vehicleLabel);
             resumeButtonRect = CreateButtonVisual(
                 pauseRoot,
                 "Resume Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -42f),
-                new Vector2(280f, 72f),
+                new Vector2(0f, -118f),
+                new Vector2(300f, 72f),
                 out resumeLabel);
 
             resultsPanel = CreateCenteredPanel("Results Panel", new Vector2(560f, 380f), out var resultsRoot);
             resultsTitle = CreateText(resultsRoot, "Results Title", new Vector2(0f, 126f), new Vector2(480f, 58f), 32, FontStyle.Bold);
             positionLabel = CreateText(resultsRoot, "Position", new Vector2(0f, 48f), new Vector2(440f, 46f), 24, FontStyle.Bold);
             timeLabel = CreateText(resultsRoot, "Finish Time", new Vector2(0f, -4f), new Vector2(440f, 46f), 24, FontStyle.Bold);
+            resultsWalletLabel = CreateText(resultsRoot, "Results Wallet", new Vector2(0f, -54f), new Vector2(500f, 40f), 20, FontStyle.Bold);
             restartButtonRect = CreateButtonVisual(
                 resultsRoot,
                 "Restart Button",
                 new Vector2(.5f, .5f),
-                new Vector2(0f, -116f),
+                new Vector2(0f, -132f),
                 new Vector2(300f, 72f),
                 out restartLabel);
 
             pausePanel.SetActive(false);
             resultsPanel.SetActive(false);
+        }
+
+        // Manual slider row (track + fill) driven by the same pointer
+        // handling as the buttons: the runtime has no EventSystem, so
+        // uGUI Slider dragging would be dead. Values persist through
+        // AudioSettings setters on every change.
+        private RectTransform CreateSliderRow(
+            Transform parent, string name, float y, out Text label, out RectTransform fill)
+        {
+            label = CreateText(parent, name + " Label", new Vector2(-205f, y), new Vector2(150f, 36f), 18, FontStyle.Bold);
+            var track = new GameObject(name + " Track", typeof(RectTransform), typeof(Image))
+                .GetComponent<Image>();
+            track.transform.SetParent(parent, false);
+            track.rectTransform.anchorMin = track.rectTransform.anchorMax = new Vector2(.5f, .5f);
+            track.rectTransform.pivot = new Vector2(.5f, .5f);
+            track.rectTransform.anchoredPosition = new Vector2(75f, y);
+            track.rectTransform.sizeDelta = new Vector2(SliderTrackWidth, 28f);
+            track.color = new Color(.08f, .05f, .16f, .96f);
+            track.raycastTarget = false;
+
+            var fillImage = new GameObject(name + " Fill", typeof(RectTransform), typeof(Image))
+                .GetComponent<Image>();
+            fillImage.transform.SetParent(track.transform, false);
+            fill = fillImage.rectTransform;
+            fill.anchorMin = fill.anchorMax = new Vector2(0f, .5f);
+            fill.pivot = new Vector2(0f, .5f);
+            fill.anchoredPosition = Vector2.zero;
+            fill.sizeDelta = new Vector2(SliderTrackWidth, 28f);
+            fillImage.color = new Color(.52f, .03f, 1f, .96f);
+            fillImage.raycastTarget = false;
+            return track.rectTransform;
         }
 
         private GameObject CreateCenteredPanel(string name, Vector2 size, out RectTransform root)
@@ -168,6 +234,9 @@ namespace Afareet.UI
             text.fontStyle = style;
             text.alignment = TextAnchor.MiddleCenter;
             text.color = Color.white;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = RaceHudLayoutPolicy.ScaledFontSize(fontSize, RaceHudLayoutPolicy.MinimumTextScale);
+            text.resizeTextMaxSize = fontSize;
             text.raycastTarget = false;
             return text;
         }
@@ -189,29 +258,97 @@ namespace Afareet.UI
             {
                 var touch = Input.GetTouch(i);
                 if (touch.phase == TouchPhase.Began) HandlePoint(touch.position);
+                else if (touch.phase == TouchPhase.Moved ||
+                         touch.phase == TouchPhase.Stationary)
+                    HandleSliderDrag(touch.position);
             }
 
 #if UNITY_EDITOR || UNITY_STANDALONE
             if (Input.GetMouseButtonDown(0)) HandlePoint(Input.mousePosition);
+            else if (Input.GetMouseButton(0)) HandleSliderDrag(Input.mousePosition);
 #endif
         }
 
         private void HandlePoint(Vector2 screenPoint)
         {
+            if (HandleSliderDrag(screenPoint))
+                return;
+
             if (RaceUiPresentationPolicy.CanPause(race.Phase, race.IsPaused) && Contains(pauseButtonRect, screenPoint))
             {
+                AudioSettings.RequestUiClick();
                 race.SetPaused(true);
+                return;
+            }
+
+            if (race.IsPaused && Contains(muteButtonRect, screenPoint))
+            {
+                AudioSettings.SetMuted(!AudioSettings.Muted);
+                AudioSettings.RequestUiClick();
+                return;
+            }
+
+            if (race.IsPaused && Contains(vehicleButtonRect, screenPoint))
+            {
+                // Garage equip: applies to the next race spawn; the car
+                // already on track keeps its livery until then.
+                PlayerProfileStore.EquipNextOwnedVehicle();
+                AudioSettings.RequestUiClick();
                 return;
             }
 
             if (RaceUiPresentationPolicy.CanResume(race.Phase, race.IsPaused) && Contains(resumeButtonRect, screenPoint))
             {
+                AudioSettings.RequestUiClick();
                 race.SetPaused(false);
                 return;
             }
 
             if (RaceUiPresentationPolicy.CanRestart(race.Phase) && Contains(restartButtonRect, screenPoint))
+            {
+                AudioSettings.RequestUiClick();
                 race.RestartRace();
+            }
+        }
+
+        private bool HandleSliderDrag(Vector2 screenPoint)
+        {
+            if (!race.IsPaused)
+                return false;
+            // Setters persist via PlayerPrefs.Save, so only write on a
+            // real change, not every stationary-touch frame.
+            if (TrySliderValue(masterTrack, screenPoint, out var master))
+            {
+                if (Mathf.Abs(master - AudioSettings.MasterVolumeSetting) > .001f)
+                    AudioSettings.SetMasterVolume(master);
+                return true;
+            }
+            if (TrySliderValue(musicTrack, screenPoint, out var music))
+            {
+                if (Mathf.Abs(music - AudioSettings.MusicVolumeSetting) > .001f)
+                    AudioSettings.SetMusicVolume(music);
+                return true;
+            }
+            if (TrySliderValue(sfxTrack, screenPoint, out var sfx))
+            {
+                if (Mathf.Abs(sfx - AudioSettings.SfxVolumeSetting) > .001f)
+                    AudioSettings.SetSfxVolume(sfx);
+                return true;
+            }
+            return false;
+        }
+
+        private static bool TrySliderValue(
+            RectTransform track, Vector2 screenPoint, out float value)
+        {
+            value = 0f;
+            if (!Contains(track, screenPoint))
+                return false;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    track, screenPoint, null, out var local))
+                return false;
+            value = Mathf.Clamp01((local.x + SliderTrackWidth * .5f) / SliderTrackWidth);
+            return true;
         }
 
         private void RefreshPresentation()
@@ -222,11 +359,36 @@ namespace Afareet.UI
             pausePanel.SetActive(mode == RaceOverlayMode.Pause);
             resultsPanel.SetActive(showingResults);
 
-            pauseButtonLabel.text = RuntimeLocalization.Text("pause");
-            pauseTitle.text = RuntimeLocalization.Text("pause");
-            resumeLabel.text = RuntimeLocalization.Text("resume");
-            resultsTitle.text = RuntimeLocalization.Text("results");
-            restartLabel.text = RuntimeLocalization.Text("restart");
+            // Static labels only change with the locale; rewriting them
+            // every frame dirties the canvas for nothing.
+            if (!labelsInitialized || lastLabelLocale != RuntimeLocalization.Locale)
+            {
+                labelsInitialized = true;
+                lastLabelLocale = RuntimeLocalization.Locale;
+                pauseButtonLabel.text = RuntimeLocalization.Text("pause");
+                pauseTitle.text = RuntimeLocalization.Text("pause");
+                resumeLabel.text = RuntimeLocalization.Text("resume");
+                resultsTitle.text = RuntimeLocalization.Text("results");
+                restartLabel.text = RuntimeLocalization.Text("restart");
+                masterLabel.text = RuntimeLocalization.Text("master");
+                musicLabel.text = RuntimeLocalization.Text("music");
+                sfxLabel.text = RuntimeLocalization.Text("sfx");
+            }
+
+            if (mode == RaceOverlayMode.Pause)
+            {
+                masterFill.sizeDelta = new Vector2(
+                    SliderTrackWidth * AudioSettings.MasterVolumeSetting, 28f);
+                musicFill.sizeDelta = new Vector2(
+                    SliderTrackWidth * AudioSettings.MusicVolumeSetting, 28f);
+                sfxFill.sizeDelta = new Vector2(
+                    SliderTrackWidth * AudioSettings.SfxVolumeSetting, 28f);
+                muteLabel.text =
+                    $"{RuntimeLocalization.Text("mute")}  {(AudioSettings.Muted ? "ON" : "OFF")}";
+                vehicleLabel.text =
+                    $"{RuntimeLocalization.Text("vehicle")}  {PlayerProfileStore.EquippedVehicleId}";
+                walletLabel.text = WalletText();
+            }
 
             // Position evaluation builds an ordered race snapshot. Results are immutable once
             // displayed, so never pay ranking/string-formatting cost while the panel is hidden.
@@ -234,8 +396,14 @@ namespace Afareet.UI
                 return;
 
             positionLabel.text = $"{RuntimeLocalization.Text("position")}  {race.Position}/4";
-            timeLabel.text = $"{RuntimeLocalization.Text("time")}  {Mathf.Max(0f, race.FinishTime):0.00} s";
+            timeLabel.text = $"{RuntimeLocalization.Text("time")}  {RaceHudLayoutPolicy.FormatRaceTime(race.FinishTime)}";
+            resultsWalletLabel.text = WalletText();
         }
+
+        private static string WalletText() =>
+            $"{RuntimeLocalization.Text("coins")} {PlayerProfileStore.Profile.Coins}   " +
+            $"{RuntimeLocalization.Text("spirit")} {PlayerProfileStore.Profile.Spirit}   " +
+            $"{RuntimeLocalization.Text("stars")} {PlayerProfileStore.Career.Stars}";
 
         private static bool Contains(RectTransform rect, Vector2 screenPoint) =>
             rect != null && rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(rect, screenPoint, null);
@@ -243,10 +411,13 @@ namespace Afareet.UI
         private void ApplySafeArea()
         {
             var safe = Screen.safeArea;
-            if (safe == lastSafeArea) return;
+            if (safe == lastSafeArea && Screen.width == lastScreenWidth && Screen.height == lastScreenHeight) return;
             lastSafeArea = safe;
-            safeRoot.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
-            safeRoot.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+            lastScreenWidth = Screen.width;
+            lastScreenHeight = Screen.height;
+            RaceHudLayoutPolicy.SafeAreaAnchors(safe, Screen.width, Screen.height, out var anchorMin, out var anchorMax);
+            safeRoot.anchorMin = anchorMin;
+            safeRoot.anchorMax = anchorMax;
             safeRoot.offsetMin = safeRoot.offsetMax = Vector2.zero;
         }
 

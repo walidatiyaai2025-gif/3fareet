@@ -305,6 +305,8 @@ namespace Afareet.Vehicle
 
             foreach (var trail in trails)
                 trail.emitting = false;
+
+            GetComponent<VehicleGroundingPresentation>()?.ResetPresentation();
         }
 
         public void ResetToSpawn()
@@ -353,6 +355,7 @@ namespace Afareet.Vehicle
                 nitroCooldownRemaining = Mathf.Max(nitroCooldownRemaining, config.nitroCooldownSeconds);
             nitroWasActive = false;
             DriftChargeActive = false;
+            GetComponent<VehicleGroundingPresentation>()?.ResetPresentation();
 
             Debug.Log(
                 $"AFAREET_UVEH012_RECOVERY reason={reason} source={source} " +

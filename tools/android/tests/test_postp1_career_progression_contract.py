@@ -22,10 +22,14 @@ class CareerProgressionContractTests(unittest.TestCase):
 
     def test_duplicate_completion_and_overflow_fail_safe(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn("if (progress.IsNodeCompleted(nodeId))\n                return progress;", source)
+        # Replay improvement adds only the delta over the per-node best;
+        # an equal/worse replay returns the same progress (no farming),
+        # which also un-soft-locks RequiredStars gates.
+        self.assertIn("var previousBest = progress.BestStarsFor(nodeId);", source)
+        self.assertIn("if (alreadyCompleted && delta == 0)\n                return progress;", source)
         self.assertIn("starsEarned < 0 ? 0 : starsEarned > 3 ? 3 : starsEarned", source)
         self.assertIn("checked", source)
-        self.assertIn("nextStars = progress.Stars + clampedStars;", source)
+        self.assertIn("nextStars = progress.Stars + delta;", source)
 
     def test_ids_are_defensive_and_deterministic(self):
         source = SOURCE.read_text(encoding="utf-8")
@@ -37,6 +41,7 @@ class CareerProgressionContractTests(unittest.TestCase):
         tests = TESTS.read_text(encoding="utf-8")
         for method in (
             "CompleteNode_ClampsStarsAndRejectsDuplicateStarFarming",
+            "CompleteNode_ReplayImprovementAddsOnlyDelta",
             "CanEnter_UsesRequiredStarsFromCareerDefinition",
             "Claim_IsIdempotentAndDeterministic",
             "ChapterComplete_RequiresEveryChapterNode",

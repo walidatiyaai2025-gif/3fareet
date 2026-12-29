@@ -27,7 +27,19 @@ namespace Afareet.Progression
             AppendStringArray(builder, progress.CompletedNodeIds);
             builder.Append(",\"claimedRewardIds\":");
             AppendStringArray(builder, progress.ClaimedRewardIds);
-            builder.Append('}');
+            builder.Append(",\"bestStarsByNode\":{");
+            var bestKeys = new List<string>(progress.BestStarsByNode.Keys);
+            bestKeys.Sort(StringComparer.Ordinal);
+            for (var index = 0; index < bestKeys.Count; index++)
+            {
+                if (index > 0)
+                    builder.Append(',');
+                AppendJsonString(builder, bestKeys[index]);
+                builder.Append(':');
+                builder.Append(progress.BestStarsByNode[bestKeys[index]]
+                    .ToString(CultureInfo.InvariantCulture));
+            }
+            builder.Append("}}");
             return builder.ToString();
         }
 
@@ -53,7 +65,8 @@ namespace Afareet.Progression
                     CareerProgress.CurrentVersion,
                     ClampStoredStars(ReadOptionalInt(root, "stars") ?? 0),
                     ReadStringArray(root, "completedNodeIds"),
-                    ReadStringArray(root, "claimedRewardIds"));
+                    ReadStringArray(root, "claimedRewardIds"),
+                    ReadBestStars(root));
             }
 
             throw new FormatException($"Unsupported Career save version: {version.Value}.");
@@ -94,6 +107,34 @@ namespace Afareet.Progression
                 var item = value.Items[index];
                 if (item.Kind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.Text))
                     result.Add(item.Text);
+            }
+            return result;
+        }
+
+        private static IReadOnlyDictionary<string, int> ReadBestStars(
+            Dictionary<string, JsonValue> root)
+        {
+            // Optional field: saves written before per-node best stars have
+            // no entry, which decodes as "no recorded best" (replay can
+            // then add its improvement delta; see CareerProgress).
+            var result = new Dictionary<string, int>(StringComparer.Ordinal);
+            JsonValue value;
+            if (!root.TryGetValue("bestStarsByNode", out value) ||
+                value.Kind == JsonValueKind.Null)
+                return result;
+            if (value.Kind != JsonValueKind.Object)
+                throw new FormatException(
+                    "Career save field 'bestStarsByNode' must be an object.");
+            foreach (var entry in value.Object)
+            {
+                if (string.IsNullOrWhiteSpace(entry.Key) ||
+                    entry.Value.Kind != JsonValueKind.Number)
+                    continue;
+                int parsed;
+                if (!int.TryParse(entry.Value.Text, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out parsed))
+                    continue;
+                result[entry.Key] = parsed < 0 ? 0 : parsed > 3 ? 3 : parsed;
             }
             return result;
         }

@@ -81,6 +81,10 @@ namespace Afareet.Vehicle
             light.color = color;
             light.range = range;
             light.intensity = intensity;
+            // Signature accents are vertex lights; hero underglow + nitro
+            // glow are the only vehicle lights in the per-pixel budget
+            // (U3D-LGT-002 practical cap).
+            light.renderMode = LightRenderMode.ForceVertex;
             return light;
         }
     }

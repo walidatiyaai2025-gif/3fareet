@@ -2,7 +2,10 @@ using UnityEngine;
 
 namespace Afareet.Vehicle
 {
+    // Runs after ChaseCamera (900) and the presentation pulse (940) so the
+    // impact kick is added once to the composed FOV instead of accumulating.
     [RequireComponent(typeof(Camera))]
+    [DefaultExecutionOrder(950)]
     public sealed class CameraImpactAccessibilityPass : MonoBehaviour
     {
         private const string ReducedMotionKey = "afareet.camera.reduced_motion";

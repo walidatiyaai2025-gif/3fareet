@@ -46,6 +46,25 @@ namespace Afareet.Tests.Race
         }
 
         [Test]
+        public void InvalidIndexAndResetDoNotAdvanceProgress()
+        {
+            var validator = new OrderedCheckpointValidator(4, firstExpectedCheckpointIndex: 1);
+
+            Assert.That(validator.TryAccept(-1), Is.EqualTo(CheckpointValidationResult.InvalidIndex));
+            Assert.That(validator.TryAccept(4), Is.EqualTo(CheckpointValidationResult.InvalidIndex));
+            Assert.That(validator.ExpectedCheckpointIndex, Is.EqualTo(1));
+            Assert.That(validator.AcceptedCount, Is.EqualTo(0));
+
+            Assert.That(validator.TryAccept(1), Is.EqualTo(CheckpointValidationResult.Accepted));
+            validator.Reset(firstExpectedCheckpointIndex: 1);
+
+            Assert.That(validator.ExpectedCheckpointIndex, Is.EqualTo(1));
+            Assert.That(validator.LastAcceptedCheckpointIndex, Is.EqualTo(-1));
+            Assert.That(validator.AcceptedCount, Is.EqualTo(0));
+            Assert.That(validator.TryAccept(1), Is.EqualTo(CheckpointValidationResult.Accepted));
+        }
+
+        [Test]
         public void TrackerRaisesAcceptedEventOnlyForValidCheckpoint()
         {
             var racer = new GameObject("Checkpoint Test Racer");
