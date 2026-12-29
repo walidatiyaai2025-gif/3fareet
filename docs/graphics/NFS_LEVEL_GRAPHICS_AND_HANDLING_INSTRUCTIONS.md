@@ -1,231 +1,196 @@
-# عفاريت الأسفلت — تعليمات الوصول لمستوى Need for Speed
-# NFS-Level Graphics & Handling Instructions for the Implementing Programmer
+# عفاريت الأسفلت — Complete Full-Content Game Instructions
+# NFS-Level Graphics, Real-Car Feel & Complete Game Content
 
 **Status:** Mandatory implementation brief — owner feedback, 2026-12-29
-**Branch base:** `feature/closure-integration-professional-pass`
-**Scope:** Instructions only in this commit. Implementation is by the assigned programmer.
-**Reference feel (not assets/branding):** modern Need for Speed / Asphalt-style arcade racing:
-fast, wide, smooth, cinematic night racing. Do **not** copy EA assets, logos, car designs,
-UI, music, or names. Build an original Premium Neon Egyptian Fantasy identity
-(see `docs/ART_DIRECTION.md`).
+**Branch:** `feature/closure-integration-professional-pass`
+**Scope:** Instructions only. Implementation is by the assigned programmer.
+**Goal:** A complete, content-rich arcade racing game that feels like driving a
+real powerful car: wide smooth tracks, cinematic neon Egyptian fantasy,
+Need-for-Speed/Asphalt-level feel — original identity only, no copied EA assets,
+logos, car designs, UI, music, or names. Respect `AGENTS.md`, module ownership,
+Task ID/lock, and Last Verified APK policy.
 
-> Owner verdict on the current build (video review): the game does not look good yet,
-> the wooden barriers/props inside the road make smooth driving impossible, and the
-> graphics are still far from the target. Fix drivability and track readability first,
-> then visual richness. A pretty screenshot with bad driving is a failure.
-
----
-
-## 0. Non-negotiable rules
-
-1. **Driving first, decoration second.** No visual feature may narrow the racing line,
-   add surprise collisions, or drop frame rate below the gates in §10.
-2. **No obstacles inside the drivable road.** No wooden barriers, crates, posts, rocks,
-   or props on the racing surface. Ever. Decoration lives outside the guardrail.
-3. **No dummy/fake implementations.** No empty systems, no disabled features to pass
-   compilation, no static screenshots presented as gameplay.
-4. **Real-device proof.** Emulator/CI/static tests do not prove graphics, handling, or
-   performance. Acceptance requires the video + metrics evidence in §11.
-5. Respect `AGENTS.md`, module ownership, Task ID/lock, and Last Verified APK policy.
-   Do not replace the Last Verified pointer without real-device approval.
+> Owner verdict: current build is far from target; wooden barriers in the road
+> make smooth driving impossible. This brief is NOT a starting point only — it
+> defines the complete game: physics, modes, career, tracks, cars, garage, AI,
+> audio, haptics, UI, progression, multiplayer-ready architecture, graphics
+> pipeline, and acceptance gates. Driving first, decoration second. A pretty
+> screenshot with bad driving is a failure.
 
 ---
 
-## 1. Track redesign (highest priority)
+## 1. Non-negotiable rules
+1. No obstacles inside the drivable road, ever: no wood barriers, crates, posts,
+   rocks, or props on the racing surface or racing line, in any track/prefab/
+   procedural generation. Decoration lives behind guardrails.
+2. No dummy/fake systems, disabled features, or deleted call sites to pass
+   compilation. Every system below must work end-to-end or be explicitly
+   deferred with owner approval.
+3. Real-device proof required; emulator/CI/static tests never prove handling,
+   graphics, or performance.
+4. No visual feature may narrow the racing line, add surprise collisions, or
+   break the performance gates in §14.
 
-### 1.1 Remove the wood problem
-- Delete/disable every wooden barrier, fence segment, crate, and prop that sits on or
-  overhangs the road surface or the racing line, in **all** tracks/scenes/prefabs —
-  search prefabs, scene hierarchies, and procedural track generation, not just one scene.
-- Wooden/rustic material language is banned for track furniture. Replace with:
-  dark metal guardrails, concrete Jersey barriers with neon edge strips, glowing
-  chevron signs, and light posts — all **outside** the drivable width.
-- Audit colliders separately from visuals: an invisible collider wider than its mesh
-  is treated as a bug. Collider must match the visible guardrail face.
+## 2. Track design (complete)
+- Drivable asphalt 14–18 m wide on straights, never below 12 m in corners;
+  2–3 m shoulder/rumble strip each side (sound+vibration, no collision/penalty)
+  before guardrails. Colliders match visible guardrail faces exactly; invisible
+  oversized colliders are bugs.
+- Replace all wood/rustic track furniture with dark metal guardrails, concrete
+  Jersey barriers with neon edge strips, glowing chevrons, light posts — all
+  outside drivable width. Guardrails follow smooth splines; wall contact slides.
+- Corner radius/banking allow full-throttle arcade lines; no hairpin tighter
+  than the drift system holds without stopping.
+- Readability at 200 km/h: continuous neon edge lines, chevrons before turns,
+  braking markers, landmark silhouettes (pyramids, Nile bridge, minarets,
+  elevated highways, original Arabic neon signage), start grid/checkpoints/
+  finish readable without HUD.
+- Track roster (minimum complete content): 8+ tracks across Cairo neon city,
+  Nile corniche/bridge, pyramids desert highway, old Cairo alleys (wide),
+  coastal Alexandria, industrial port, mountain pass, airport runway sprint;
+  each with reverse variant, day/dusk/night variant where feasible, shortcuts
+  that reward skill without breaking AI/checkpoints, and jump/airtime spots.
+- Streaming by segment with LOD/fog; no pop-in inside road corridor; overhead
+  gantries clear camera at max FOV/nitro.
 
-### 1.2 Road dimensions and layout
-- Drivable asphalt width: **14–18 m** on straights, never below **12 m** in corners
-  (car width ≈ 2 m ⇒ at least 6 car widths to fight, drift, and overtake).
-- Add a **2–3 m shoulder/rumble strip** each side (visual + mild vibration/sound,
-  no speed penalty, no collision) before the guardrail.
-- Corner radius must allow full-throttle arcade lines at target speed; no hairpins
-  tighter than the drift system can hold without stopping. Bank long corners slightly.
-- Guardrails follow a smooth spline — no segmented zig-zag walls that catch the car.
-  Wall contact must **slide** (see §3.4), never stop or spin the car.
-- Track readability at speed: continuous neon edge lines (cyan left / gold right or
-  consistent scheme), chevrons before every significant turn, braking-zone markers,
-  and distant landmark silhouettes (pyramids, minarets, bridges) as orientation cues.
-- Start grid, checkpoints, and finish must be readable from the chase camera without HUD.
+## 3. Real-car-feel physics & handling
+- Arcade-real hybrid: weight transfer under braking/acceleration/cornering,
+  suspension compression/rebound visible on body roll/pitch, tire grip curve
+  with predictable breakaway, speed-sensitive steering with input curve and
+  fast return-to-center, no input lag beyond one frame.
+- Powertrain feel: RPM curve, gear shifts with audio/visual kick, launch
+  control/burnout start mini-game, braking distances per class, handbrake,
+  reverse, airborne control and landing compression.
+- Surfaces: asphalt grip vs wet patches vs shoulder vs dirt/sand slowdown,
+  each with distinct sound, vibration, spray/dust, and handling delta.
+- Drift: dedicated initiation (brake tap/handbrake/sharp steer), controllable
+  slip angle, counter-steer recovery, drift score chain, smoke+tire marks+
+  sound; drifting tight corners must be faster than gripping; spin only on
+  gross over-input.
+- Nitro/Spirit: real acceleration, FOV kick, exhaust flame, light streaks,
+  audio rise; meter from drift, near-miss, airtime, clean racing, drafting/
+  slipstream behind opponents.
+- Collisions: wall scrape slides with sparks and ~5–10% speed loss; head-on
+  bounces back into road, never full stop/stuck/flip-unrecoverable; car-to-car
+  shove without interpenetration or instant spin; traffic cars solid but
+  forgiving; reset-to-track + auto-recovery if stuck >2 s; wrong-way indicator.
+- Assists (toggleable, persisted): steering assist, brake assist, traction
+  control levels, auto-accelerate option, tilt/touch/gamepad controls with
+  sensitivity sliders and button layout editor.
+- Per-class tuning tables (Street/Sport/Super/Hyper) for top speed, accel,
+  braking, grip, drift factor, nitro power; data-driven, no magic numbers
+  scattered in code.
 
-### 1.3 Environment placement
-- Buildings, palms, signs, crowds, parked props: behind guardrails only, with
-  setback so camera near-plane never clips them.
-- Overhead gantries/banners must clear the camera at maximum FOV/nitro height.
-- No pop-in inside the visible road corridor; use LOD/fog to hide streaming (§9).
+## 4. Camera
+- Chase Near/Far + hood/bumper; speed pull-back, FOV 62°→78° at top speed/
+  nitro, critically-damped follow, corner look-ahead from steering+velocity,
+  drift lateral offset, collision/occlusion pull-in, subtle impact/rumble
+  shake only, speed lines/radial blur at nitro, photo mode with free camera.
 
----
+## 5. Cars & garage
+- Roster: 20+ original cars across classes, each hero-quality: wide stance,
+  detailed wheels/tires with rotation+steering, brake discs/calipers, glass
+  reflections, emissive lights with real cones at night, PBR clearcoat paint,
+  under-glow, damage-lite cosmetics (scratches/cracked glass/smoke).
+- Garage/showroom: cinematic Cairo backdrop, turntable, showroom lighting,
+  hero car center stage; customization: paint (metallic/matte/pearl/flake),
+  vinyls/decals, rims, spoilers, under-glow color, license plate text,
+  engine/tires/nitro/weight upgrades with visible stat deltas and test drive.
+- LODs for opponents, highest detail for player; no unlicensed real-brand
+  badges/models.
 
-## 2. Camera (feel of speed)
+## 6. Game modes & career (complete content)
+- Career campaign: chapters/acts across Egypt with story beats (original
+  characters, Arabic VO/text), star ratings, boss races, unlock flow.
+- Modes: Circuit, Sprint, Time Trial (ghost), Drift Challenge, Elimination,
+  Checkpoint Rush, Traffic Takedown/Near-Miss, Drag (shift timing), Daily
+  Challenge, Weekly Event, Free Roam (city district, collectibles, jumps,
+  speed traps), Practice/Tutorial with progressive teaching.
+- Events calendar, rotating rewards, seasonal themes; every mode has results,
+  rewards, replay, and leaderboard hooks.
+- Difficulty tiers per event; rubber-banding subtle and capped.
 
-- Chase camera: positioned behind/above car with speed-based pull-back and FOV
-  widening (e.g. 62° → 78° at top speed/nitro), smooth critically-damped follow,
-  look-ahead into corners based on steering + velocity direction.
-- Camera must never clip guardrails/props; implement collision/occlusion pull-in.
-- Subtle effects only: speed lines / radial blur at nitro, tiny shake on impacts
-  and rumble strips, landing compression. No constant shake, no motion sickness.
-- Drift camera: slight lateral offset showing car angle and road ahead.
-- Provide at least Near/Far chase + hood/bumper options if the framework allows;
-  default = Far chase tuned for mobile screens and thumbs not covering the road.
+## 7. AI opponents & traffic
+- Racing-line AI (apex lines, not center trains), per-driver personality
+  (aggressive/clean/drifter), mistakes/overbraking, blocking/defending,
+  nitro usage, catch-up capped and invisible; same physics rules as player;
+  verify waypoints after track redesign; traffic with lanes, indicators,
+  horn/brake reactions, density by quality tier and mode.
 
----
+## 8. Progression & economy
+- XP/level, coins + premium currency earned in-game (ads optional, no paywall
+  blocking core fun), car unlocks, upgrade tiers, daily login rewards,
+  achievements, driver profile/stats, collection completion; save system
+  robust (local + cloud-ready), anti-corruption backup, migration between
+  versions; no progress loss on update — tested.
 
-## 3. Vehicle physics & handling (arcade, NFS-like)
+## 9. Multiplayer-ready architecture
+- Deterministic-friendly race state, ghost recording/playback, asynchronous
+  rivals (beat-a-ghost), leaderboard service interface, matchmaking/room
+  interfaces stubbed behind clean abstractions with real local fallback;
+  no fake online claims in UI until backend exists; anti-cheat validation
+  points for times/scores.
 
-### 3.1 Core model
-- Arcade model, not simulation: strong grip, predictable breakaway, instant fun in
-  the first 10 seconds. Top speed, acceleration curve, and braking tuned per class.
-- Steering: speed-sensitive angle + input curve (small inputs precise, full lock
-  only at low speed), fast return-to-center, no input lag beyond one frame.
-- Mobile controls: tilt and touch buttons both tuned; steering assist that keeps the
-  car stable on straights without fighting the player in corners.
+## 10. Graphics pipeline (NFS look)
+- Cinematic dusk/night Cairo: deep navy sky, warm gold practicals, cyan/
+  magenta neon; one art-directed hero lighting setup per track, never default
+  Unity lighting. Baked/mixed GI, one shadow directional with corridor-tuned
+  cascades, contact shadows, light/reflection probes along track.
+- PBR everywhere: asphalt roughness variation + wet reflective patches
+  (planar/SSR by tier), emissive edge strips, concrete, metal rails, glass
+  towers with emissive windows, gradient sky+stars/moon+city glow, fog matched
+  to horizon.
+- Post: ACES tonemapping, teal/gold grade, controlled bloom, light vignette,
+  chromatic aberration only nitro/impact, motion blur by tier.
+- VFX pooled/budgeted: tire smoke, sparks, nitro flame/heat, dust, rain spray
+  where designed, confetti/fireworks at finish, speed streaks.
+- Quality tiers Low/Mid/High/Ultra actually switch shadows, reflections, post,
+  particles, textures, traffic density; auto-detect + manual override persisted.
 
-### 3.2 Drift
-- Dedicated drift initiation (brake tap / handbrake / sharp steer at speed) with
-  controllable slip angle, counter-steer recovery, drift score, smoke + tire marks +
-  sound. Drift must be faster around tight corners than gripping, and must never
-  end in a spin unless the player grossly overdoes it.
+## 11. Audio & haptics
+- Engine RPM-layered audio per class, gear shifts, skid/drift loop, nitro,
+  scrape, near-miss whoosh, traffic horn, countdown, UI; original rap/shaabi-
+  electronic music ducked under engine; use SoundBank, no placeholder beeps.
+- Haptics: rumble strip, scrape, nitro, landing, countdown; subtle, tiered,
+  toggleable; verify VIBRATE permission in merged manifest.
 
-### 3.3 Nitro / Spirit
-- Nitro gives FOV kick, exhaust flame, light streaks, audio rise, and real
-  acceleration. Meter fills from drift, near-miss, airtime, and clean racing.
-- Near-miss detection with traffic/opponents rewards risky clean driving.
+## 12. UI/UX
+- Minimal HUD: position/lap/time, speedometer+nitro, transient drift/score,
+  minimap only if road stays clear; dark glass/metal, cyan outlines, gold
+  highlights, correct Arabic RTL + English, custom fonts, no default widgets.
+- Full menu flow: home, career map, garage, events, daily, profile, settings
+  (graphics/audio/controls/language), results/rewards, pause, tutorials;
+  fast confident motion, skippable animations, thumb-safe layouts.
 
-### 3.4 Collisions & recovery
-- Wall scrape: slide along rail, sparks, small speed loss (≈5–10%), steering stays
-  alive. Head-on at speed: bounce back into road direction, never full stop,
-  never stuck against geometry, never flip the car unrecoverably.
-- Car-to-car: push/shove feel, no interpenetration, no instant spin for either car.
-- Off-road/shoulder: mild slowdown + vibration only. Reset-to-track button and
-  auto-recovery if stuck > 2 s. Wrong-way indicator.
+## 13. Implementation order
+1. Track de-clutter+widen+collider audit. 2. Handling+camera. 3. AI lines.
+4. Lighting/materials/post. 5. Cars/VFX/audio/haptics. 6. Modes/career/
+progression. 7. UI/garage. 8. Performance tiers/device matrix. 9. Content
+expansion (tracks/cars/events). Each step its own reviewable PR with
+before/after video; no unreviewable full rewrite.
 
-### 3.5 AI opponents
-- AI uses the same road width and racing lines (apex lines, not center-line trains),
-  rubber-banding subtle and capped, mistakes/overbraking occasionally, no
-  teleporting, no unfair top speed. AI must also not hit removed-prop colliders —
-  verify nav/waypoints after track redesign.
+## 14. Performance gates
+- Mid Android (Snapdragon 7-series equiv.): 60 FPS High; Low stable 30 FPS
+  floor; no frame >50 ms in race after warm-up; zero per-frame allocations in
+  race loop; pooled VFX/objects; GPU instancing, ASTC atlases, LOD/occlusion,
+  segment streaming, memory ceiling per tier measured; 10-minute thermal test.
 
----
-
-## 4. Car visuals
-
-- Hero-quality player cars: wide stance, detailed wheels/tires with rotation +
-  steering visuals, brake discs/calipers where visible, glass with reflections,
-  emissive headlights/taillights with real light cones at night (fake cones +
-  spotlight budget per quality tier).
-- PBR paint: metallic/roughness tuned for clearcoat look, flake/pearl variants,
-  dirt/scratch subtlety, under-glow and rim light per art direction.
-- Damage-lite: scratches, cracked glass, smoke on heavy damage — cosmetic only,
-  never degrading handling into frustration.
-- LODs for opponent cars; player car highest detail. No unlicensed real-brand
-  badges/models; original designs only.
-
----
-
-## 5. Environment & lighting (the NFS look)
-
-- Time of day: cinematic dusk/night Cairo fantasy — deep navy sky, warm gold
-  practicals, cyan/magenta neon. One hero lighting setup per track, art-directed,
-  not default Unity lighting.
-- Physically-based materials everywhere: asphalt with roughness variation, wet-look
-  patches with planar/screen-space reflections where tier allows, painted lines with
-  emissive edge strips, concrete, metal rails, glass towers with emissive windows.
-- Lighting: baked/mixed GI for static environment, one shadow-casting directional
-  (moon/sunset) with tuned cascade for the road corridor, contact shadows under cars,
-  light probes/reflection probes placed along the track (updated per segment).
-- Sky: gradient + stars/moon + distant city glow; fog color-matched to sky horizon
-  so geometry fades cinematically, never grey wash.
-- Landmarks: pyramids, Nile bridge, minarets/domes, elevated highways, billboards
-  with original Arabic neon signage — large silhouettes readable at 200 km/h.
-
-## 6. Post-processing & VFX
-
-- Color grading (ACES tonemapping, teal/gold grade), bloom **controlled**
-  (neon glows, image never washed out), vignette light, chromatic aberration only
-  at nitro/impact, motion blur optional per tier (off on low).
-- VFX: tire smoke (drift/burnout), sparks (wall scrape), nitro flames + heat
-  distortion if affordable, dust on shoulder, rain/wet spray only if a track is
-  designed for it. All pooled, GPU-instanced/particle-budgeted per tier.
-- Quality tiers (Low/Mid/High/Ultra) must actually switch: shadows, reflections,
-  post stack, particle counts, texture resolution, traffic density. Auto-detect +
-  manual override, persisted. See `docs/performance/QUALITY_TIER_CONTRACT.md`.
-
-## 7. UI / HUD / Menus
-
-- HUD minimal: position/lap/time top, speedometer + nitro bottom-right, drift/score
-  popups transient, minimap only if it does not cover the road. Dark glass/metal
-  skin, cyan outlines, gold highlights, custom fonts with correct Arabic RTL.
-- Menus/Garage: hero car center stage, cinematic Cairo backdrop, showroom lighting,
-  no default Material/Unity widgets visible anywhere.
-- Countdown, finish, results, and reward screens with the same skin and motion
-  language (fast, confident, no long unskippable animations).
-
-## 8. Audio & haptics (support the feel)
-
-- Engine pitch tied to RPM/speed, drift/skid loop, nitro whoosh, wall scrape,
-  near-miss whoosh, UI clicks, countdown. Music: original rap/shaabi-electronic
-  energy, ducked under engine at speed. Use the existing SoundBank; no placeholder
-  beeps in a release candidate.
-- Haptics: rumble strip, wall scrape, nitro engage, landing — subtle, tiered,
-  with settings toggle. Verify VIBRATE permission in merged Android manifest.
-
-## 9. Performance engineering
-
-- Budgets (mid Android device, e.g. Snapdragon 7-series / equivalent):
-  **60 FPS target** on High, **stable 30 FPS floor** on Low, no frame > 50 ms
-  during racing after warm-up, no GC spikes (pool everything, zero per-frame allocs
-  in race loop).
-- Techniques: GPU instancing for rails/lights/props, texture atlases + ASTC,
-  mesh LOD + occlusion/streaming by track segment, baked lighting, shadow distance
-  limited to corridor, reflection resolution by tier, particle budgets.
-- Loading: race scene interactive quickly with honest progress; no multi-second
-  freezes mid-race for streaming. Memory ceiling defined per tier and measured.
-
-## 10. Implementation order (do not reorder)
-
-1. **Track de-clutter + widen + guardrail/collider audit** (§1) — prove smooth laps.
-2. **Handling + camera retune** (§2–3) on the widened track — prove fun.
-3. **AI lines** on new geometry.
-4. **Lighting/materials/post** pass (§5–6) — prove the NFS look at speed, not parked.
-5. **Car detail + VFX + audio/haptics** (§4, §6, §8).
-6. **UI/HUD/garage skin** (§7).
-7. **Performance tiers + device matrix** (§9), then content (more tracks/cars).
-
-Each step lands as its own reviewable PR with before/after video. Do not bundle a
-full-game rewrite into one unreviewable change.
-
-## 11. Acceptance criteria (all required)
-
-- [ ] Zero collidable props inside drivable road on every track (automated scene/
-      prefab audit + manual drive-through video).
-- [ ] Full lap at racing speed with no forced stop, no stuck state, wall contact
-      slides; drift holds through the tightest corner.
-- [ ] Side-by-side video vs current build: wider road, readable corners, FOV/speed
-      feel, night neon grade, hero car — owner judges "close to NFS feel".
-- [ ] FPS/memory/thermal report on at least one mid and one low Android device,
-      10-minute race session, per quality tier.
-- [ ] Unity 6000.5.8f1 clean compile, CI green, experimental ARM64 APK built via
+## 15. Acceptance gates (all required)
+- [ ] Zero collidable props in drivable road on every track (automated audit +
+      drive-through video).
+- [ ] Full laps at racing speed: no forced stop/stuck; wall slides; drift
+      holds tightest corner; launch, gears, braking, surfaces feel real.
+- [ ] Complete content checklist: modes, career chapters, tracks, cars,
+      garage/customization, progression, daily/events all playable end-to-end.
+- [ ] Side-by-side video vs current build; owner judges close to NFS feel.
+- [ ] FPS/memory/thermal per tier on mid+low devices, 10-min session.
+- [ ] Unity 6000.5.8f1 clean compile, CI green, ARM64 experimental APK via
       `Afareet.Editor.AfareetBuild.BuildAndroidExperimental`.
-- [ ] Real-device smoke checklist (`docs/SMOKE_TEST_CHECKLIST.md`) with evidence;
-      Last Verified APK updated only after owner device approval.
-- [ ] Handoff report: Task ID, branch, PRs, changed files, tests, build result,
-      artifact status (Built vs Device Verified), commit SHA, APK SHA-256, risks,
-      remaining blockers, exact local build command.
+- [ ] Real-device smoke checklist with evidence; Last Verified APK only after
+      owner approval. Handoff: Task ID, branch, PRs, files, tests, build,
+      artifact status, commit SHA, APK SHA-256, risks, blockers, build command.
 
-## 12. Explicitly banned shortcuts
-
-- Leaving wood barriers/props in the road and "tuning around" them.
-- Narrowing FOV / slowing the car to hide track or streaming problems.
-- Bloom/blur overload to fake graphics quality.
-- Dummy classes, disabled systems, deleted call sites to pass compilation.
-- Claiming NFS-level quality from parked screenshots or emulator footage.
-- Copying Need for Speed assets, branding, UI, or car designs.
+## 16. Banned shortcuts
+Leaving wood in road and tuning around it; narrowing FOV/slowing car to hide
+problems; bloom/blur overload; dummy systems; parked-screenshot quality
+claims; copying NFS assets/branding/UI/car designs; fake multiplayer UI.
