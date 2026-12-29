@@ -1,31 +1,62 @@
-# عفاريت الأسفلت — Complete Full-Content Game Instructions
-# NFS-Level Graphics, Real-Car Feel & Complete Game Content
+# عفاريت الأسفلت — Quality-First Game Instructions
+# NFS-Level Core Driving, Graphics & Polish — Features Second
 
 **Status:** Mandatory implementation brief — owner feedback, 2026-12-29
 **Branch:** `feature/closure-integration-professional-pass`
 **Scope:** Instructions only. Implementation is by the assigned programmer.
-**Goal:** A complete, content-rich arcade racing game that feels like driving a
-real powerful car: wide smooth tracks, cinematic neon Egyptian fantasy,
-Need-for-Speed/Asphalt-level feel — original identity only, no copied EA assets,
-logos, car designs, UI, music, or names. Respect `AGENTS.md`, module ownership,
-Task ID/lock, and Last Verified APK policy.
+**Goal (owner priority, 2026-12-29): QUALITY FIRST, extra features second.**
+One track, one hero car, and one race that feel like driving a real powerful
+car at Need-for-Speed/Asphalt level beat ten modes on a bad-feeling game.
+Wide smooth tracks, cinematic neon Egyptian fantasy — original identity only,
+no copied EA assets, logos, car designs, UI, music, or names. Respect
+`AGENTS.md`, module ownership, Task ID/lock, and Last Verified APK policy.
 
 > Owner verdict: current build is far from target; wooden barriers in the road
 > make smooth driving impossible. This brief is NOT a starting point only — it
-> defines the complete game: physics, modes, career, tracks, cars, garage, AI,
-> audio, haptics, UI, progression, multiplayer-ready architecture, graphics
-> pipeline, and acceptance gates. Driving first, decoration second. A pretty
-> screenshot with bad driving is a failure.
+> defines the quality bar. Extra content (modes, career, live-ops, crews,
+> seasons, monetization) is explicitly DEPRIORITIZED until the core gates in
+> §0 pass on a real device. A pretty screenshot with bad driving is a failure;
+> a long feature list with bad driving is a bigger failure.
 
 ---
 
+## 0. QUALITY-FIRST PRIORITY & HARD GATES (read first)
+Owner instruction: fix quality, not add features. Work proceeds gate by gate.
+**No extra mode/feature/content work may start until the previous gate passes**
+with real-device video evidence judged by the owner. If a gate fails, iterate
+on that gate only — do not compensate by adding content.
+
+- **Gate Q1 — Track & driving surface:** wood/clutter removed, wide smooth
+  road (§2), colliders exact, full lap at racing speed with zero forced
+  stop/stuck, wall contact slides. Evidence: uncut drive-through video.
+- **Gate Q2 — Car feel:** handling/physics (§3) — steering, weight transfer,
+  drift, nitro, braking, collisions, recovery — feels like a real powerful
+  car, predictable and fun at speed. Evidence: owner plays it / video review.
+- **Gate Q3 — Camera & speed sensation:** §4 camera, FOV, shake, look-ahead;
+  speed reads clearly without motion sickness or occlusion.
+- **Gate Q4 — Graphics polish:** lighting/PBR/post/VFX (§10) on the hero
+  track+car; no default Unity look, no bloom/blur hiding weak art.
+- **Gate Q5 — Audio & haptics polish:** engine/skid/nitro/music/haptics (§11)
+  layered and ducked correctly; no placeholder sounds.
+- **Gate Q6 — Performance:** §14 FPS/thermal/memory on mid+low devices for a
+  10-minute session, at the quality shown in Q4 — not by gutting visuals.
+- **Only after Q1–Q6 pass:** expand content — more tracks/cars (§2/§5
+  rosters), modes/career (§6), progression/economy (§8), multiplayer-ready
+  (§9), and §17 items (police, weather, crews/ranked/live-ops, seasons,
+  monetization). Until then these sections are a backlog, not a work order.
+  Exception: fixes required for compile/store/privacy compliance only.
+
+Scope rule: prefer polishing the existing hero track, hero car, AI race, and
+HUD to excellence over breadth. Cut or defer anything that dilutes Q1–Q6.
+
+---
 ## 1. Non-negotiable rules
 1. No obstacles inside the drivable road, ever: no wood barriers, crates, posts,
    rocks, or props on the racing surface or racing line, in any track/prefab/
    procedural generation. Decoration lives behind guardrails.
 2. No dummy/fake systems, disabled features, or deleted call sites to pass
-   compilation. Every system below must work end-to-end or be explicitly
-   deferred with owner approval.
+   compilation. Core systems (§2–§5, §7, §10–§12) must work end-to-end;
+   extra-feature systems are deferred by default until §0 gates pass.
 3. Real-device proof required; emulator/CI/static tests never prove handling,
    graphics, or performance.
 4. No visual feature may narrow the racing line, add surprise collisions, or
@@ -99,7 +130,7 @@ Task ID/lock, and Last Verified APK policy.
 - LODs for opponents, highest detail for player; no unlicensed real-brand
   badges/models.
 
-## 6. Game modes & career (complete content)
+## 6. Game modes & career — BACKLOG until Q1–Q6 pass
 - Career campaign: chapters/acts across Egypt with story beats (original
   characters, Arabic VO/text), star ratings, boss races, unlock flow.
 - Modes: Circuit, Sprint, Time Trial (ghost), Drift Challenge, Elimination,
@@ -117,14 +148,14 @@ Task ID/lock, and Last Verified APK policy.
   verify waypoints after track redesign; traffic with lanes, indicators,
   horn/brake reactions, density by quality tier and mode.
 
-## 8. Progression & economy
+## 8. Progression & economy — BACKLOG until Q1–Q6 pass
 - XP/level, coins + premium currency earned in-game (ads optional, no paywall
   blocking core fun), car unlocks, upgrade tiers, daily login rewards,
   achievements, driver profile/stats, collection completion; save system
   robust (local + cloud-ready), anti-corruption backup, migration between
   versions; no progress loss on update — tested.
 
-## 9. Multiplayer-ready architecture
+## 9. Multiplayer-ready architecture — BACKLOG until Q1–Q6 pass
 - Deterministic-friendly race state, ghost recording/playback, asynchronous
   rivals (beat-a-ghost), leaderboard service interface, matchmaking/room
   interfaces stubbed behind clean abstractions with real local fallback;
@@ -162,12 +193,14 @@ Task ID/lock, and Last Verified APK policy.
   (graphics/audio/controls/language), results/rewards, pause, tutorials;
   fast confident motion, skippable animations, thumb-safe layouts.
 
-## 13. Implementation order
-1. Track de-clutter+widen+collider audit. 2. Handling+camera. 3. AI lines.
-4. Lighting/materials/post. 5. Cars/VFX/audio/haptics. 6. Modes/career/
-progression. 7. UI/garage. 8. Performance tiers/device matrix. 9. Content
-expansion (tracks/cars/events). Each step its own reviewable PR with
-before/after video; no unreviewable full rewrite.
+## 13. Implementation order (quality gates, §0)
+Q1 track de-clutter+widen+colliders → Q2 handling → Q3 camera → AI lines on
+the polished track → Q4 lighting/materials/post/VFX → hero car polish →
+Q5 audio/haptics → HUD/UI polish → Q6 performance tiers/device matrix.
+STOP and get owner judgement at each gate. Only after Q1–Q6: modes/career/
+progression/garage breadth/content expansion/live-ops. Each step its own
+reviewable PR with before/after real-device video; no unreviewable rewrite,
+and no feature PRs while a quality gate is failing.
 
 ## 14. Performance gates
 - Mid Android (Snapdragon 7-series equiv.): 60 FPS High; Low stable 30 FPS
@@ -180,8 +213,8 @@ before/after video; no unreviewable full rewrite.
       drive-through video).
 - [ ] Full laps at racing speed: no forced stop/stuck; wall slides; drift
       holds tightest corner; launch, gears, braking, surfaces feel real.
-- [ ] Complete content checklist: modes, career chapters, tracks, cars,
-      garage/customization, progression, daily/events all playable end-to-end.
+- [ ] Q1–Q6 gates passed in order with owner-judged real-device video;
+      extra features (§6/§8/§9/§17) not started before that.
 - [ ] Side-by-side video vs current build; owner judges close to NFS feel.
 - [ ] FPS/memory/thermal per tier on mid+low devices, 10-min session.
 - [ ] Unity 6000.5.8f1 clean compile, CI green, ARM64 experimental APK via
@@ -195,7 +228,7 @@ Leaving wood in road and tuning around it; narrowing FOV/slowing car to hide
 problems; bloom/blur overload; dummy systems; parked-screenshot quality
 claims; copying NFS assets/branding/UI/car designs; fake multiplayer UI.
 
-## 17. Missing-content audit additions (2026-12-29)
+## 17. Extra-feature backlog (2026-12-29) — do NOT start before Q1–Q6 pass
 - Police/pursuit mode: heat levels, roadblocks outside racing line, escape/cooldown, bust meter, pursuit rewards; never unavoidable stops.
 - Dynamic weather/time: rain grip/spray/reflections, dust storm visibility, day-dusk-night transitions, wet/dry tuning tables.
 - Damage & repair: visual + performance tiers, repair cost/time, no paywall; pit/reset rules per mode.
