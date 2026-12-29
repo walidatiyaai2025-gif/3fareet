@@ -17,7 +17,17 @@ namespace Afareet.Vehicle
 
         public const float SteeringWheelDeadZoneDegrees = 2.5f;
         public const float SteeringWheelFullLockDegrees = 24f;
+        // Expo softens the centre for fine high-speed corrections while
+        // full roll still reaches the cap (matches
+        // DriveInputCurvePolicy.TiltExpo so both paths feel the same).
+        public const float SteeringWheelExpo = 1.35f;
         public const float TiltSteerSmoothingPerSecond = 10f;
+        // Fast return-to-centre (NFS doc section 3): levelling the
+        // device centres the steering much faster than winding lock on.
+        public const float TiltSteerReleaseSmoothingPerSecond = 18f;
+        // Player sensitivity slider range (section 3); 1.0 is default.
+        public const float MinSteerSensitivity = 0.5f;
+        public const float MaxSteerSensitivity = 1.5f;
 
         // Was 0.58 while rivals drive at 0.80-0.98 throttle: hands-free cruise
         // must be near-full pace; holding GO (1.0) remains the override.
@@ -26,7 +36,27 @@ namespace Afareet.Vehicle
 
         public static float ResolveTouchSteer(float direction)
         {
-            return Mathf.Clamp(direction, -1f, 1f) * TouchSteerMagnitude;
+            return ResolveTouchSteer(direction, 1f);
+        }
+
+        /// <summary>
+        /// Touch steer with player sensitivity: scales the capped
+        /// magnitude (above 1.0 approaches full lock, below 1.0 is
+        /// calmer), never exceeding +-1. Non-finite input fails safe
+        /// to centre instead of propagating NaN into the controller.
+        /// </summary>
+        public static float ResolveTouchSteer(float direction, float sensitivity)
+        {
+            var magnitude = Mathf.Clamp(
+                TouchSteerMagnitude * SanitizeSensitivity(sensitivity), 0f, 1f);
+            return SanitizeAxis(direction) * magnitude;
+        }
+
+        public static float SanitizeSensitivity(float sensitivity)
+        {
+            if (float.IsNaN(sensitivity) || float.IsInfinity(sensitivity))
+                return 1f;
+            return Mathf.Clamp(sensitivity, MinSteerSensitivity, MaxSteerSensitivity);
         }
 
         /// <summary>
@@ -71,7 +101,21 @@ namespace Afareet.Vehicle
 
         public static float ResolveSteeringWheelInput(float steeringWheelDegrees)
         {
-            var magnitude = Mathf.Abs(steeringWheelDegrees);
+            return ResolveSteeringWheelInput(steeringWheelDegrees, 1f);
+        }
+
+        /// <summary>
+        /// Tilt steer with expo curve and player sensitivity.
+        /// Sensitivity scales the roll angle, so higher sensitivity
+        /// needs less physical roll for the same lock; the dead zone
+        /// and the TouchSteerMagnitude cap are unchanged at 1.0.
+        /// </summary>
+        public static float ResolveSteeringWheelInput(
+            float steeringWheelDegrees, float sensitivity)
+        {
+            var scaled = SanitizeFinite(steeringWheelDegrees)
+                         * SanitizeSensitivity(sensitivity);
+            var magnitude = Mathf.Abs(scaled);
             if (magnitude <= SteeringWheelDeadZoneDegrees)
                 return 0f;
 
@@ -80,14 +124,25 @@ namespace Afareet.Vehicle
                 SteeringWheelFullLockDegrees,
                 magnitude);
 
-            return Mathf.Sign(steeringWheelDegrees) *
-                   normalized *
+            return Mathf.Sign(scaled) *
+                   Mathf.Pow(normalized, SteeringWheelExpo) *
                    TouchSteerMagnitude;
         }
 
         public static float SmoothTiltSteer(float current, float target, float deltaTime)
         {
-            return SmoothToward(current, target, deltaTime, TiltSteerSmoothingPerSecond);
+            var safeCurrent = SanitizeAxis(current);
+            var safeTarget = SanitizeAxis(target);
+            // Unwinding toward centre or counter-steering across it
+            // settles at the faster release rate (fast return-to-centre).
+            var unwinding = safeCurrent != 0f &&
+                            (Mathf.Abs(safeTarget) < Mathf.Abs(safeCurrent) ||
+                             (safeTarget != 0f &&
+                              Mathf.Sign(safeTarget) != Mathf.Sign(safeCurrent)));
+            var rate = unwinding
+                ? TiltSteerReleaseSmoothingPerSecond
+                : TiltSteerSmoothingPerSecond;
+            return SmoothToward(safeCurrent, safeTarget, deltaTime, rate);
         }
 
         public static float SmoothTiltThrottle(float current, float target, float deltaTime)
@@ -109,9 +164,19 @@ namespace Afareet.Vehicle
         }
 
 
+        private static float SanitizeFinite(float value)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value) ? 0f : value;
+        }
+
+        private static float SanitizeAxis(float value)
+        {
+            return Mathf.Clamp(SanitizeFinite(value), -1f, 1f);
+        }
+
         private static float SmoothToward(float current, float target, float deltaTime, float responsePerSecond)
         {
-            if (deltaTime <= 0f)
+            if (!(deltaTime > 0f))
                 return current;
 
             var blend = 1f - Mathf.Exp(-responsePerSecond * deltaTime);

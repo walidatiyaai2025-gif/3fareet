@@ -1,8 +1,16 @@
 using System;
+using Afareet.Vehicle.Handling;
 using UnityEngine;
 
 namespace Afareet.Vehicle
 {
+    /// <summary>
+    /// Legacy (non-handling-authority) nitro/drift-energy policy. Meter
+    /// income curves delegate to <see cref="NitroBoostPolicy"/> so the
+    /// legacy and authority paths earn boost from the same sources at
+    /// the same rates (NFS §3: drift, near miss, airtime, clean racing,
+    /// drafting/slipstream) instead of drifting apart.
+    /// </summary>
     public static class VehicleSpiritPolicy
     {
         public static float NitroForceScale(float speedMetersPerSecond, float maxSpeedMetersPerSecond, float lowSpeedScale, float fullForceSpeedRatio)
@@ -34,6 +42,20 @@ namespace Afareet.Vehicle
                 && speedKph >= Mathf.Max(0f, minimumSpeedKph);
         }
 
+        /// <summary>
+        /// Grounded, signed-forward-speed activation gate matching the
+        /// authority path: nitro never fires mid-air or while reversing
+        /// fast (callers previously passed |speed| and gated grounded
+        /// themselves, so the two paths could disagree).
+        /// </summary>
+        public static bool CanActivateNitro(bool requested, bool grounded, float energy, float cooldownRemaining, float forwardSpeedKph, float minimumEnergy, float minimumSpeedKph)
+        {
+            return grounded
+                && CanActivateNitro(
+                    requested, energy, cooldownRemaining,
+                    forwardSpeedKph, minimumEnergy, minimumSpeedKph);
+        }
+
         public static float StepNitroEnergy(float currentEnergy, bool active, bool canRecharge, float deltaTime, float consumptionPerSecond, float rechargePerSecond)
         {
             if (deltaTime < 0f)
@@ -50,6 +72,61 @@ namespace Afareet.Vehicle
                 energy += rechargePerSecond * deltaTime;
 
             return Mathf.Clamp01(energy);
+        }
+
+        /// <summary>
+        /// <see cref="StepNitroEnergy"/> plus earned bonus income
+        /// (drift/clean/drafting via
+        /// <see cref="NitroBoostPolicy.BonusRefillPerSecond"/>). Bonus
+        /// only pays while recharging — never while boosting or in
+        /// cooldown — and is re-capped here so a raw caller value cannot
+        /// out-farm the authority path.
+        /// </summary>
+        public static float StepNitroEnergyWithBonus(float currentEnergy, bool active, bool canRecharge, float deltaTime, float consumptionPerSecond, float rechargePerSecond, float bonusRefillPerSecond)
+        {
+            if (float.IsNaN(bonusRefillPerSecond) || float.IsInfinity(bonusRefillPerSecond))
+                throw new ArgumentOutOfRangeException(nameof(bonusRefillPerSecond));
+
+            var bonus = canRecharge && !active
+                ? Mathf.Clamp(bonusRefillPerSecond, 0f, NitroBoostPolicy.MaxBonusRefillPerSecond)
+                : 0f;
+            return StepNitroEnergy(
+                currentEnergy, active, canRecharge, deltaTime,
+                consumptionPerSecond, rechargePerSecond + bonus);
+        }
+
+        /// <summary>Instant near-miss grant size, 0..1 energy. Gate with a cooldown at the caller, or use the authority path's GrantNearMiss.</summary>
+        public static float NearMissRefill(float closeness01)
+        {
+            return NitroBoostPolicy.NearMissRefill(closeness01);
+        }
+
+        /// <summary>Clean-racing income, energy/second. See NitroBoostPolicy for the streak/speed shape.</summary>
+        public static float CleanRacingRefillPerSecond(float forwardSpeedMetersPerSecond, float maxSpeedMetersPerSecond, float secondsSinceContact, bool grounded)
+        {
+            return NitroBoostPolicy.CleanRacingRefillPerSecond(
+                forwardSpeedMetersPerSecond, maxSpeedMetersPerSecond,
+                secondsSinceContact, grounded);
+        }
+
+        /// <summary>Slipstream strength 0..1 behind the car ahead. See NitroBoostPolicy for the wake window.</summary>
+        public static float DraftingStrength(float gapMeters, float lateralOffsetMeters, float forwardSpeedMetersPerSecond, float maxSpeedMetersPerSecond)
+        {
+            return NitroBoostPolicy.DraftingStrength(
+                gapMeters, lateralOffsetMeters,
+                forwardSpeedMetersPerSecond, maxSpeedMetersPerSecond);
+        }
+
+        /// <summary>Drafting meter income at a slipstream strength, energy/second.</summary>
+        public static float DraftingRefillPerSecond(float draftingStrength01)
+        {
+            return NitroBoostPolicy.DraftingRefillPerSecond(draftingStrength01);
+        }
+
+        /// <summary>Slipstream drag-reduction acceleration hook, m/s² along car forward.</summary>
+        public static float SlipstreamAccelerationMetersPerSecondSquared(float draftingStrength01)
+        {
+            return NitroBoostPolicy.SlipstreamAccelerationMetersPerSecondSquared(draftingStrength01);
         }
 
         public static bool CanChargeDrift(bool driftRequested, float steerInput, float speedKph, float lateralSlipMetersPerSecond, float minimumSteer, float minimumSpeedKph, float minimumSlipMetersPerSecond)

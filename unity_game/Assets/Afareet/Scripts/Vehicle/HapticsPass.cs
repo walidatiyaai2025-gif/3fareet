@@ -30,6 +30,11 @@ namespace Afareet.Vehicle
             var cars = FindObjectsByType<ArcadeCarController>(FindObjectsSortMode.None);
             foreach (var car in cars)
             {
+                // Player only: a relay on a rival is dead weight, and
+                // its OnDisable would cancel the player's vibration
+                // when the rival despawns. A car that becomes the
+                // player later is picked up by the next scan.
+                if (!car.AcceptsPlayerInput) continue;
                 if (car.GetComponent<HapticsRelay>() == null)
                     car.gameObject.AddComponent<HapticsRelay>();
             }
@@ -56,6 +61,8 @@ namespace Afareet.Vehicle
         private ArcadeSurfaceKind previousSurface = ArcadeSurfaceKind.Asphalt;
         private bool nitroWasActive;
         private float nextNearMissScan;
+        private ArcadeCarController[] nearMissOthers;
+        private float nextNearMissOthersScan;
         private readonly Dictionary<ulong, float> nearMissCooldownUntil =
             new Dictionary<ulong, float>();
 
@@ -78,6 +85,7 @@ namespace Afareet.Vehicle
             var grounded = car.IsGrounded;
 
             // Landing: airborne -> grounded with real fall speed / air time.
+            var justLanded = false;
             if (!grounded)
             {
                 airTime += dt;
@@ -85,6 +93,7 @@ namespace Afareet.Vehicle
             }
             else if (!wasGrounded)
             {
+                justLanded = true;
                 Haptics.Landing(Mathf.Max(peakFallSpeed, -previousVerticalVelocity), airTime);
                 airTime = 0f;
                 peakFallSpeed = 0f;
@@ -95,8 +104,13 @@ namespace Afareet.Vehicle
             {
                 // Speed bump / undulation: sharp vertical acceleration
                 // while grounded (suspension proxy; no wheel colliders).
-                var verticalAccel = (velocity.y - previousVerticalVelocity) / dt;
-                Haptics.Bump(verticalAccel, speedKph);
+                // Skipped on the landing frame, whose vertical-velocity
+                // step is the landing itself, not a bump on top of it.
+                if (!justLanded)
+                {
+                    var verticalAccel = (velocity.y - previousVerticalVelocity) / dt;
+                    Haptics.Bump(verticalAccel, speedKph);
+                }
 
                 // Kerb strike: sudden lateral velocity change on ground.
                 var lateralDelta = localVelocity.x - previousLateralVelocity;
@@ -136,8 +150,13 @@ namespace Afareet.Vehicle
         {
             if (!IsPlayer) return;
             // Closing speed along the contact normal reads as impact;
-            // pure tangential grazes route to scrape instead.
-            var impact = collision.relativeVelocity.magnitude;
+            // pure tangential grazes route to scrape (OnCollisionStay)
+            // instead of also firing a crash thump.
+            var impact = collision.contactCount > 0
+                ? Mathf.Abs(Vector3.Dot(
+                    collision.relativeVelocity,
+                    collision.GetContact(0).normal))
+                : collision.relativeVelocity.magnitude;
             Haptics.Crash(impact);
         }
 
@@ -156,10 +175,19 @@ namespace Afareet.Vehicle
             nextNearMissScan = Time.unscaledTime + 0.1f;
             if (ownVelocity.magnitude < 11f) return; // ~40 kph floor
 
-            var others = FindObjectsByType<ArcadeCarController>(FindObjectsSortMode.None);
-            foreach (var other in others)
+            // Cache the field: FindObjectsByType every 0.1 s allocates;
+            // a 1 s refresh still catches respawns/stage teardown, and
+            // destroyed entries read as null below.
+            if (nearMissOthers == null ||
+                Time.unscaledTime >= nextNearMissOthersScan)
             {
-                if (other == car) continue;
+                nextNearMissOthersScan = Time.unscaledTime + 1f;
+                nearMissOthers = FindObjectsByType<ArcadeCarController>(
+                    FindObjectsSortMode.None);
+            }
+            foreach (var other in nearMissOthers)
+            {
+                if (other == null || other == car) continue;
                 var offset = other.transform.position - transform.position;
                 var distance = offset.magnitude;
                 if (distance < 2.0f || distance > 5.0f) continue;
@@ -183,6 +211,11 @@ namespace Afareet.Vehicle
             }
         }
 
-        private void OnDisable() => Haptics.Cancel();
+        private void OnDisable()
+        {
+            // Only the player's relay may cancel: disabling any other
+            // car must never kill a live player pattern.
+            if (IsPlayer) Haptics.Cancel();
+        }
     }
 }

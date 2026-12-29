@@ -38,6 +38,59 @@ namespace Afareet.Vehicle.Handling
     }
 
     /// <summary>
+    /// Player-facing per-device steer sensitivity (NFS doc section 3:
+    /// tilt/touch/gamepad sensitivity sliders). 1.0 is the tuned default;
+    /// values are clamped to a safe slider range and NaN falls back to
+    /// default so a corrupt persisted setting can never break steering.
+    /// Persistence/UI live outside this policy; callers pass the loaded
+    /// value in each frame.
+    /// </summary>
+    public readonly struct DriveInputSensitivity
+    {
+        public const float MinSensitivity = 0.5f;
+        public const float MaxSensitivity = 1.5f;
+        public const float DefaultSensitivity = 1f;
+
+        public DriveInputSensitivity(float touch, float tilt, float gamepad, float keyboard)
+        {
+            Touch = SanitizeSensitivity(touch);
+            Tilt = SanitizeSensitivity(tilt);
+            Gamepad = SanitizeSensitivity(gamepad);
+            Keyboard = SanitizeSensitivity(keyboard);
+        }
+
+        public float Touch { get; }
+        public float Tilt { get; }
+        public float Gamepad { get; }
+        public float Keyboard { get; }
+
+        public static DriveInputSensitivity Default =>
+            new DriveInputSensitivity(
+                DefaultSensitivity, DefaultSensitivity,
+                DefaultSensitivity, DefaultSensitivity);
+
+        public float For(DriveInputDevice device)
+        {
+            switch (device)
+            {
+                case DriveInputDevice.TouchButtons: return Touch;
+                case DriveInputDevice.TiltSteer: return Tilt;
+                case DriveInputDevice.Gamepad: return Gamepad;
+                case DriveInputDevice.Keyboard: return Keyboard;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(device), device, null);
+            }
+        }
+
+        public static float SanitizeSensitivity(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value))
+                return DefaultSensitivity;
+            return HandlingMath.Clamp(value, MinSensitivity, MaxSensitivity);
+        }
+    }
+
+    /// <summary>
     /// Per-device input conditioning: dead zones, expo curves and slew
     /// rates. Touch buttons are binary, so they get fast-but-finite slew;
     /// tilt is noisy, so it gets a dead zone plus smoothing; a gamepad
@@ -58,6 +111,10 @@ namespace Afareet.Vehicle.Handling
         public const float TiltFullLockDegrees = 24f;
         public const float TiltExpo = 1.35f;
         public const float TiltSmoothingPerSecond = 9f;
+        // Fast return-to-centre (section 3): unwinding/counter-steering
+        // settles much faster than winding lock on, so the car centres
+        // promptly when the device is levelled instead of lagging behind.
+        public const float TiltReleaseSmoothingPerSecond = 16f;
 
         // Gamepad stick.
         public const float GamepadDeadZone = 0.12f;
@@ -70,11 +127,32 @@ namespace Afareet.Vehicle.Handling
         public const float KeyboardSteerAttackPerSecond = 5.5f;
         public const float KeyboardSteerReleasePerSecond = 9f;
 
+        // Digital devices (touch/keyboard) are binary, so at top speed a
+        // held button is calmed to this fraction of its low-speed lock
+        // by ApplySpeedSensitiveSteer; analogue devices use the scales
+        // in SpeedSensitiveSteerScale.
+        public const float DigitalHighSpeedSteerFactor = 0.85f;
+
         /// <summary>Binary touch steer (-1/0/+1 buttons) with slew limiting.</summary>
         public static float TouchSteer(float current, float buttonDirection, float deltaTime)
         {
-            var target = HandlingMath.Clamp(buttonDirection, -1f, 1f) * TouchSteerMagnitude;
-            return Slew(current, target, TouchSteerAttackPerSecond, TouchSteerReleasePerSecond, deltaTime);
+            return TouchSteer(current, buttonDirection, deltaTime, DriveInputSensitivity.DefaultSensitivity);
+        }
+
+        /// <summary>
+        /// Touch steer with player sensitivity: sensitivity scales how
+        /// fast lock winds on (attack), never the capped magnitude or
+        /// the fast release, so return-to-centre stays prompt at any
+        /// slider setting. First frame always moves toward the target:
+        /// no dead frame beyond the slew itself (section 3 lag budget).
+        /// </summary>
+        public static float TouchSteer(
+            float current, float buttonDirection, float deltaTime, float sensitivity)
+        {
+            var target = SanitizeAxis(buttonDirection) * TouchSteerMagnitude;
+            var attack = TouchSteerAttackPerSecond
+                         * DriveInputSensitivity.SanitizeSensitivity(sensitivity);
+            return Slew(SanitizeAxis(current), target, attack, TouchSteerReleasePerSecond, deltaTime);
         }
 
         /// <summary>
@@ -88,7 +166,26 @@ namespace Afareet.Vehicle.Handling
             float calibrationOffsetDegrees,
             float deltaTime)
         {
-            var relative = rollDegrees - calibrationOffsetDegrees;
+            return TiltSteer(
+                current, rollDegrees, calibrationOffsetDegrees, deltaTime,
+                DriveInputSensitivity.DefaultSensitivity);
+        }
+
+        /// <summary>
+        /// Tilt steer with player sensitivity: sensitivity scales the
+        /// roll angle before the expo curve, so higher sensitivity needs
+        /// less physical roll for the same lock. Unwinding toward centre
+        /// (or counter-steering across it) uses the faster release rate.
+        /// </summary>
+        public static float TiltSteer(
+            float current,
+            float rollDegrees,
+            float calibrationOffsetDegrees,
+            float deltaTime,
+            float sensitivity)
+        {
+            var relative = (SanitizeFinite(rollDegrees) - SanitizeFinite(calibrationOffsetDegrees))
+                           * DriveInputSensitivity.SanitizeSensitivity(sensitivity);
             var magnitude = Math.Abs(relative);
             float target;
             if (magnitude <= TiltDeadZoneDegrees)
@@ -102,28 +199,56 @@ namespace Afareet.Vehicle.Handling
                 target = HandlingMath.SignedPow(normalised, TiltExpo)
                          * (relative < 0f ? -1f : 1f);
             }
-            return HandlingMath.ExpDamp(
-                HandlingMath.Clamp(current, -1f, 1f), target, TiltSmoothingPerSecond, deltaTime);
+            var clampedCurrent = SanitizeAxis(current);
+            var unwinding = clampedCurrent != 0f
+                            && (Math.Abs(target) < Math.Abs(clampedCurrent)
+                                || HandlingMath.Sign(target) == -HandlingMath.Sign(clampedCurrent));
+            var rate = unwinding ? TiltReleaseSmoothingPerSecond : TiltSmoothingPerSecond;
+            return HandlingMath.ExpDamp(clampedCurrent, target, rate, deltaTime);
         }
 
         /// <summary>Analogue stick steer with dead zone + expo. No slew: the stick is the truth.</summary>
         public static float GamepadSteer(float stickX)
         {
-            var zoned = HandlingMath.ApplyDeadZone(HandlingMath.Clamp(stickX, -1f, 1f), GamepadDeadZone);
-            return HandlingMath.SignedPow(zoned, GamepadExpo);
+            return GamepadSteer(stickX, DriveInputSensitivity.DefaultSensitivity);
+        }
+
+        /// <summary>
+        /// Stick steer with player sensitivity applied after the expo
+        /// curve: above 1.0 full lock is reached before full deflection,
+        /// below 1.0 the whole range is calmer. Output stays in -1..1.
+        /// </summary>
+        public static float GamepadSteer(float stickX, float sensitivity)
+        {
+            var zoned = HandlingMath.ApplyDeadZone(SanitizeAxis(stickX), GamepadDeadZone);
+            var curved = HandlingMath.SignedPow(zoned, GamepadExpo);
+            return HandlingMath.Clamp(
+                curved * DriveInputSensitivity.SanitizeSensitivity(sensitivity), -1f, 1f);
         }
 
         /// <summary>Analogue trigger (throttle/brake) with dead zone + expo.</summary>
         public static float GamepadTrigger(float trigger)
         {
-            var zoned = HandlingMath.ApplyDeadZone(HandlingMath.Clamp01(trigger), GamepadTriggerDeadZone);
+            var zoned = HandlingMath.ApplyDeadZone(
+                HandlingMath.Clamp01(SanitizeFinite(trigger)), GamepadTriggerDeadZone);
             return HandlingMath.SignedPow(zoned, GamepadTriggerExpo);
         }
 
         public static float KeyboardSteer(float current, float keyDirection, float deltaTime)
         {
-            var target = HandlingMath.Clamp(keyDirection, -1f, 1f);
-            return Slew(current, target, KeyboardSteerAttackPerSecond, KeyboardSteerReleasePerSecond, deltaTime);
+            return KeyboardSteer(
+                current, keyDirection, deltaTime, DriveInputSensitivity.DefaultSensitivity);
+        }
+
+        /// <summary>Keyboard steer; sensitivity scales attack rate like touch.</summary>
+        public static float KeyboardSteer(
+            float current, float keyDirection, float deltaTime, float sensitivity)
+        {
+            var target = SanitizeAxis(keyDirection);
+            var attack = KeyboardSteerAttackPerSecond
+                         * DriveInputSensitivity.SanitizeSensitivity(sensitivity);
+            return Slew(
+                SanitizeAxis(current), target, attack, KeyboardSteerReleasePerSecond, deltaTime);
         }
 
         /// <summary>
@@ -147,6 +272,39 @@ namespace Afareet.Vehicle.Handling
                 default:
                     throw new ArgumentOutOfRangeException(nameof(device), device, null);
             }
+        }
+
+        /// <summary>
+        /// Full section-3 speed-sensitive steering for every device:
+        /// analogue devices use SpeedSensitiveSteerScale, digital
+        /// touch/keyboard lock is calmed toward
+        /// DigitalHighSpeedSteerFactor at top speed so a held button
+        /// cannot demand full low-speed lock at 200+ km/h. Low-speed
+        /// authority is untouched (scale 1 at speedRatio 0), and the
+        /// result never exceeds the input magnitude or flips its sign.
+        /// This is the single seam the HUD/controller integration should
+        /// call after per-device conditioning.
+        /// </summary>
+        public static float ApplySpeedSensitiveSteer(
+            DriveInputDevice device, float steer, float speedRatio)
+        {
+            var ratio = HandlingMath.Clamp01(SanitizeFinite(speedRatio));
+            float scale;
+            switch (device)
+            {
+                case DriveInputDevice.Gamepad:
+                case DriveInputDevice.TiltSteer:
+                    scale = SpeedSensitiveSteerScale(device, ratio);
+                    break;
+                case DriveInputDevice.TouchButtons:
+                case DriveInputDevice.Keyboard:
+                    scale = HandlingMath.Lerp(
+                        1f, DigitalHighSpeedSteerFactor, HandlingMath.SmoothStep01(ratio));
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(device), device, null);
+            }
+            return SanitizeAxis(steer) * scale;
         }
 
         /// <summary>
@@ -187,6 +345,19 @@ namespace Afareet.Vehicle.Handling
                 return 1f;
             var t = HandlingMath.InverseLerp(0f, 0.55f, secondsSinceLaunch);
             return HandlingMath.Lerp(0.72f, 1f, HandlingMath.SmoothStep01(t));
+        }
+
+        // HandlingMath.Clamp maps NaN to its minimum, which for a steer
+        // axis would mean sudden full-left lock. Raw device input must
+        // fail safe to centre instead, so every entry point sanitises.
+        private static float SanitizeFinite(float value)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value) ? 0f : value;
+        }
+
+        private static float SanitizeAxis(float value)
+        {
+            return HandlingMath.Clamp(SanitizeFinite(value), -1f, 1f);
         }
 
         private static float Slew(

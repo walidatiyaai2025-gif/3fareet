@@ -561,6 +561,87 @@ namespace Afareet.Vehicle
             return true;
         }
 
+        public struct HornMix
+        {
+            public bool Trigger;
+            public float Gain;
+            /// <summary>-1 = honking rival on the left, +1 = on the right.</summary>
+            public float Pan;
+            public float Duck01;
+        }
+
+        /// <summary>
+        /// Rival horn decision (Q5 section 11): only a rival closing
+        /// from directly behind in roughly the player's lane honks.
+        /// Behind/lateral are signed metres in player space (behind is
+        /// negative longitudinal), closing is rival-minus-player kph.
+        /// Gain attenuates with distance so a far tailgater never
+        /// sounds as loud as one on the bumper; the duck lets the
+        /// horn read over music without masking the engine.
+        /// </summary>
+        public static HornMix Horn(
+            float longitudinalMeters, float lateralMeters, float closingKph)
+        {
+            var longitudinal = Finite(longitudinalMeters);
+            var lateral = Finite(lateralMeters);
+            var closing = Finite(closingKph);
+            var distance = (float)Math.Sqrt(
+                longitudinal * longitudinal + lateral * lateral);
+            if (longitudinal >= -4f || longitudinal <= -16f ||
+                Math.Abs(lateral) > 3.5f || distance >= 18f || closing <= 8f)
+                return new HornMix { Trigger = false, Gain = 0f, Pan = 0f, Duck01 = 0f };
+            var proximity = 1f - Clamp01((distance - 4f) / 14f);
+            return new HornMix
+            {
+                Trigger = true,
+                Gain = 0.18f + 0.34f * proximity,
+                Pan = Clamp(lateral / 3.5f, -0.7f, 0.7f),
+                Duck01 = 0.10f + 0.10f * proximity,
+            };
+        }
+
+        /// <summary>
+        /// Music duck for a countdown step (3/2/1, 0 = GO). Invalid
+        /// steps duck nothing: callers must not invent a placeholder
+        /// beep for a step that has no SoundBank clip.
+        /// </summary>
+        public static float CountdownDuck01(int step)
+        {
+            if (step == 0) return 0.45f;
+            return step >= 1 && step <= 3 ? 0.30f : 0f;
+        }
+
+        /// <summary>
+        /// Q5 mix contract: ducking always lowers music but never
+        /// silences it, the envelope attacks faster than it releases,
+        /// near-miss/horn decisions are bounded, and settings volumes
+        /// stay finite in [0,1].
+        /// </summary>
+        public static bool ValidateQ5MixContract()
+        {
+            var unducked = MusicGainLayered(0.4f, 0.9f, 0.85f, 0f, 0f);
+            var ducked = MusicGainLayered(0.4f, 0.9f, 0.85f, 1f, 0.55f);
+            if (!(ducked > 0f && ducked < unducked)) return false;
+            if (StepDuck(0f, 1f, 0.05f) <= 1f - StepDuck(1f, 0f, 0.05f))
+                return false;
+            if (CountdownDuck01(0) <= CountdownDuck01(3)) return false;
+            if (CountdownDuck01(4) != 0f || CountdownDuck01(-1) != 0f)
+                return false;
+            var horn = Horn(-6f, 0f, 20f);
+            var farHorn = Horn(-15f, 0f, 20f);
+            if (!horn.Trigger || horn.Gain <= farHorn.Gain) return false;
+            if (Horn(-6f, 6f, 20f).Trigger) return false;   // next lane
+            if (Horn(6f, 0f, 20f).Trigger) return false;    // ahead
+            if (Horn(-6f, 0f, 4f).Trigger) return false;    // not closing
+            if (Horn(float.NaN, float.NaN, float.NaN).Trigger) return false;
+            if (PassBy(2f, -2f, 0f, 10f).Trigger) return false;
+            if (!PassBy(2f, -2f, 3f, 60f).Trigger) return false;
+            if (ClampVolume(float.NaN, 0.5f) != 0.5f) return false;
+            if (ClampVolume(2f, 0.5f) != 1f || ClampVolume(-1f, 0.5f) != 0f)
+                return false;
+            return ValidateAaaContract();
+        }
+
         /// <summary>Contract guard used by tests; true when budgets hold across the range.</summary>
         public static bool ValidateContract()
         {

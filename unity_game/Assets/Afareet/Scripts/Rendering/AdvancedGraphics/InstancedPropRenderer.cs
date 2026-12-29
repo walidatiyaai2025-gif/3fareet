@@ -30,8 +30,12 @@ namespace Afareet.Rendering.AdvancedGraphics
         private MaterialPropertyBlock block;
         private AdvancedGraphicsSettings settings;
         private Plane[] frustum = new Plane[6];
+        private Camera cachedCamera;
 
         public int RegisteredInstances { get; private set; }
+        /// <summary>QA diagnostics (Q6): instances/draws submitted last frame.</summary>
+        public int VisibleInstancesLastFrame { get; private set; }
+        public int DrawCallsLastFrame { get; private set; }
 
         public void Configure(AdvancedGraphicsSettings s) => settings = s;
 
@@ -41,7 +45,10 @@ namespace Afareet.Rendering.AdvancedGraphics
             if (mesh == null || material == null || matrices == null || matrices.Count == 0)
                 return;
             material.enableInstancing = true;
-            int cap = Mathf.Clamp(settings.MaxInstancesPerBatch, 1, 1023);
+            // Register-before-Configure must not shard into 1-instance batches.
+            int cap = settings.MaxInstancesPerBatch <= 0
+                ? 1023
+                : Mathf.Clamp(settings.MaxInstancesPerBatch, 1, 1023);
             for (int start = 0; start < matrices.Count; start += cap)
             {
                 int count = Mathf.Min(cap, matrices.Count - start);
@@ -78,28 +85,44 @@ namespace Afareet.Rendering.AdvancedGraphics
 
         private void LateUpdate()
         {
+            VisibleInstancesLastFrame = 0;
+            DrawCallsLastFrame = 0;
             if (!settings.Instancing || batches.Count == 0) return;
-            var cam = Camera.main;
-            if (cam == null) return;
-            GeometryUtility.CalculateFrustumPlanes(cam, frustum);
-            Vector3 camPos = cam.transform.position;
-            float cullSqr = settings.InstanceCullMeters * settings.InstanceCullMeters;
-            block ??= new MaterialPropertyBlock();
-
-            foreach (var batch in batches)
+            // The main-camera lookup is a tagged search; cache it and only
+            // re-resolve when the cached camera dies or is disabled.
+            if (cachedCamera == null || !cachedCamera.isActiveAndEnabled)
+                cachedCamera = Camera.main;
+            if (cachedCamera == null) return;
+            using (AfareetPerfMarkers.InstancedProps.Auto())
             {
-                visibleMatrices.Clear();
-                visibleColors.Clear();
-                for (int i = 0; i < batch.Matrices.Length; i++)
+                GeometryUtility.CalculateFrustumPlanes(cachedCamera, frustum);
+                Vector3 camPos = cachedCamera.transform.position;
+                float cull = settings.InstanceCullMeters;
+                block ??= new MaterialPropertyBlock();
+
+                for (int b = 0; b < batches.Count; b++)
                 {
-                    Vector3 pos = batch.Bounds[i].center;
-                    if ((pos - camPos).sqrMagnitude > cullSqr) continue;
-                    if (!GeometryUtility.TestPlanesAABB(frustum, batch.Bounds[i])) continue;
-                    visibleMatrices.Add(batch.Matrices[i]);
-                    visibleColors.Add(batch.Colors[i]);
-                    if (visibleMatrices.Count == 1023) Flush(batch);
+                    var batch = batches[b];
+                    visibleMatrices.Clear();
+                    visibleColors.Clear();
+                    for (int i = 0; i < batch.Matrices.Length; i++)
+                    {
+                        // Distance-cull against the bounds sphere, not the
+                        // centre: a long barrier whose centre is past the
+                        // cull range but whose body is on screen must not pop.
+                        if (cull > 0f)
+                        {
+                            float range = cull + batch.Bounds[i].extents.magnitude;
+                            if ((batch.Bounds[i].center - camPos).sqrMagnitude > range * range)
+                                continue;
+                        }
+                        if (!GeometryUtility.TestPlanesAABB(frustum, batch.Bounds[i])) continue;
+                        visibleMatrices.Add(batch.Matrices[i]);
+                        visibleColors.Add(batch.Colors[i]);
+                        if (visibleMatrices.Count == 1023) Flush(batch);
+                    }
+                    Flush(batch);
                 }
-                Flush(batch);
             }
         }
 
@@ -108,6 +131,8 @@ namespace Afareet.Rendering.AdvancedGraphics
             if (visibleMatrices.Count == 0) return;
             block.Clear();
             block.SetVectorArray("_InstanceColor", visibleColors);
+            VisibleInstancesLastFrame += visibleMatrices.Count;
+            DrawCallsLastFrame++;
             Graphics.DrawMeshInstanced(batch.Mesh, 0, batch.Material,
                 visibleMatrices, block, ShadowCastingMode.Off, false);
             visibleMatrices.Clear();

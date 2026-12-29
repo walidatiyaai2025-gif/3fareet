@@ -26,6 +26,10 @@ namespace Afareet.Rendering
 
         private readonly List<Light> practicals = new List<Light>();
         private readonly List<PracticalLightCandidate> candidates = new List<PracticalLightCandidate>();
+        private readonly List<ulong> selected = new List<ulong>();
+        private readonly List<(ulong id, float score)> scoredScratch =
+            new List<(ulong id, float score)>();
+        private readonly Dictionary<ulong, int> selectedRank = new Dictionary<ulong, int>();
         private readonly List<Transform> vehicles = new List<Transform>();
         private readonly List<ContactShadow> contactShadows = new List<ContactShadow>();
         private readonly RaycastHit[] groundHits = new RaycastHit[16];
@@ -37,6 +41,21 @@ namespace Afareet.Rendering
         private bool logged;
         private Mesh quadMesh;
         private Texture2D blobTexture;
+        private Cubemap reflectionCubemap;
+        private int reflectionCubemapSize;
+        private Light moonLight;
+        private int moonLookupRetryFrames;
+
+        private static string stageId;
+
+        /// <summary>Integrator hook, mirroring AfareetPostFxPass.SetStageId:
+        /// call beside it at race start. Stages with their own atmosphere
+        /// applier (downtown/nile_corniche/giza) then own ambient/fog/moon
+        /// colour and this pass stops rewriting them; practical budget,
+        /// shadow corridor, probes and contact shadows stay universal.
+        /// Never called = hero cairo_night behaviour, as before Q4.</summary>
+        public static void SetStageId(string id) =>
+            stageId = string.IsNullOrWhiteSpace(id) ? null : id.Trim().ToLowerInvariant();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -53,7 +72,10 @@ namespace Afareet.Rendering
             if (refreshTimer <= 0f)
             {
                 refreshTimer = RefreshIntervalSeconds;
-                ApplyHierarchy();
+                if (CairoNightLightingPolicy.OwnsHierarchyFor(stageId))
+                    ApplyHierarchy();
+                ApplyShadowCorridor();
+                ApplyReflectionProbe();
                 BudgetPracticals();
                 RefreshVehicles();
             }
@@ -81,22 +103,140 @@ namespace Afareet.Rendering
             if (mainCamera != null)
                 mainCamera.backgroundColor = new Color(h.SkyR, h.SkyG, h.SkyB);
 
-            var moonObject = GameObject.Find("Moon Light");
-            var moon = moonObject != null ? moonObject.GetComponent<Light>() : null;
-            if (moon != null && moon.type == LightType.Directional)
+            var moon = ResolveMoon();
+            if (moon != null)
             {
                 moon.color = new Color(h.MoonR, h.MoonG, h.MoonB);
                 moon.intensity = h.MoonIntensity;
-                moon.shadows = LightShadows.Soft;
-                // Contact-friendly: enough normal bias to stop acne on the
-                // crowned road, small enough to keep tyres planted visually.
-                moon.shadowBias = 0.02f;
-                moon.shadowNormalBias = 0.25f;
-                moon.shadowNearPlane = 0.5f;
             }
 
             hierarchyApplied = true;
         }
+
+        private Light ResolveMoon()
+        {
+            if (moonLight != null) return moonLight;
+            if (--moonLookupRetryFrames > 0) return null;
+            moonLookupRetryFrames = 4; // ~2 s at the 0.5 s refresh cadence
+            var moonObject = GameObject.Find("Moon Light");
+            var light = moonObject != null ? moonObject.GetComponent<Light>() : null;
+            moonLight = light != null && light.type == LightType.Directional ? light : null;
+            return moonLight;
+        }
+
+        /// <summary>Universal (every stage): corridor cascade splits +
+        /// moon shadow bias/type by tier. Distance/cascades/resolution
+        /// stay owned by MobileRenderQualityController's tier config —
+        /// this pass never rewrites them, so the two cannot fight.</summary>
+        private void ApplyShadowCorridor()
+        {
+            var corridor = CairoNightLightingPolicy.ShadowCorridorFor(
+                MobileRenderQualityController.CurrentTier);
+            if (corridor.Cascades == 2)
+                QualitySettings.shadowCascade2Split = corridor.Split2;
+            else if (corridor.Cascades == 4)
+                QualitySettings.shadowCascade4Split = new Vector3(
+                    corridor.Split4X, corridor.Split4Y, corridor.Split4Z);
+            QualitySettings.shadowNearPlaneOffset = corridor.NearPlaneOffset;
+
+            var moon = ResolveMoon();
+            if (moon == null) return;
+            // Tier-honest: Low config is hard shadows / no cascades;
+            // claiming Soft there was decoration the quality settings
+            // silently overrode.
+            moon.shadows = corridor.SoftShadows ? LightShadows.Soft : LightShadows.Hard;
+            // Contact-friendly: enough normal bias to stop acne on the
+            // crowned road, small enough to keep tyres planted visually;
+            // coarser Low map needs more.
+            moon.shadowBias = corridor.Bias;
+            moon.shadowNormalBias = corridor.NormalBias;
+            moon.shadowNearPlane = 0.5f;
+        }
+
+        /// <summary>One procedural gradient cubemap as the custom default
+        /// reflection (navy zenith, gold-violet horizon, dark ground):
+        /// the runtime-built scene has no reflection/light probes, so
+        /// this is the honest env-specular source for hero paint and
+        /// wet-look PBR. Built once per tier size, never per frame.</summary>
+        private void ApplyReflectionProbe()
+        {
+            var size = CairoNightLightingPolicy.ProbeFor(
+                MobileRenderQualityController.CurrentTier).CubemapSize;
+            if (reflectionCubemap == null || reflectionCubemapSize != size)
+            {
+                if (reflectionCubemap != null) Destroy(reflectionCubemap);
+                reflectionCubemap = BuildReflectionCubemap(size);
+                reflectionCubemapSize = size;
+            }
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+            RenderSettings.customReflectionTexture = reflectionCubemap;
+            RenderSettings.reflectionBounces = 1;
+            if (CairoNightLightingPolicy.OwnsHierarchyFor(stageId))
+                RenderSettings.reflectionIntensity =
+                    CairoNightLightingPolicy.Hierarchy.ReflectionIntensity;
+        }
+
+        private static Cubemap BuildReflectionCubemap(int size)
+        {
+            var cubemap = new Cubemap(size, TextureFormat.RGBA32, true)
+            {
+                name = "AFAREET_CAIRO_NIGHT_REFLECTION"
+            };
+            var zenith = new Color(
+                CairoNightLightingPolicy.ZenithR,
+                CairoNightLightingPolicy.ZenithG,
+                CairoNightLightingPolicy.ZenithB);
+            var horizon = new Color(
+                CairoNightLightingPolicy.HorizonR,
+                CairoNightLightingPolicy.HorizonG,
+                CairoNightLightingPolicy.HorizonB);
+            var gold = new Color(
+                CairoNightLightingPolicy.GoldPracticalR,
+                CairoNightLightingPolicy.GoldPracticalG,
+                CairoNightLightingPolicy.GoldPracticalB);
+            var ground = new Color(0.05f, 0.04f, 0.05f);
+            var pixels = new Color[size * size];
+            for (var face = 0; face < 6; face++)
+            {
+                for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                {
+                    var u = (x + 0.5f) / size * 2f - 1f;
+                    var v = (y + 0.5f) / size * 2f - 1f;
+                    var dir = FaceDirection((CubemapFace)face, u, v).normalized;
+                    Color color;
+                    if (dir.y >= 0f)
+                    {
+                        color = Color.Lerp(horizon, zenith,
+                            Mathf.Pow(Mathf.Clamp01(dir.y), 0.6f));
+                        // Warm city-glow lobe low on one horizon side:
+                        // gold practicals reflect in paint, not flat violet.
+                        var glow = Mathf.Pow(Mathf.Clamp01(-dir.z), 3f) *
+                                   Mathf.Pow(1f - Mathf.Clamp01(dir.y), 4f);
+                        color = Color.Lerp(color, gold * 0.55f, glow * 0.6f);
+                    }
+                    else
+                    {
+                        color = Color.Lerp(horizon, ground,
+                            Mathf.Clamp01(-dir.y * 2.5f));
+                    }
+                    pixels[y * size + x] = color;
+                }
+                cubemap.SetPixels(pixels, (CubemapFace)face);
+            }
+            cubemap.Apply(true);
+            return cubemap;
+        }
+
+        private static Vector3 FaceDirection(CubemapFace face, float u, float v) => face switch
+        {
+            CubemapFace.PositiveX => new Vector3(1f, -v, -u),
+            CubemapFace.NegativeX => new Vector3(-1f, -v, u),
+            CubemapFace.PositiveY => new Vector3(u, 1f, v),
+            CubemapFace.NegativeY => new Vector3(u, -1f, -v),
+            CubemapFace.PositiveZ => new Vector3(u, -v, 1f),
+            _ => new Vector3(-u, -v, -1f)
+        };
 
         private void BudgetPracticals()
         {
@@ -138,12 +278,20 @@ namespace Afareet.Rendering
                     light.range));
             }
 
-            var selected = CairoNightLightingPolicy.SelectEnabled(candidates, budget);
-            var selectedSet = new HashSet<ulong>(selected);
+            CairoNightLightingPolicy.SelectEnabledInto(
+                candidates, budget, selected, scoredScratch);
+            selectedRank.Clear();
+            for (var i = 0; i < selected.Count; i++) selectedRank[selected[i]] = i;
+            // Reserve one per-pixel slot for the hero underglow/nitro
+            // glow (Auto vehicle lights); the rest of the enabled
+            // practicals render as vertex lights, which the custom
+            // shaders evaluate via Shade4PointLights (nearest four per
+            // object — see VertexLightsEvaluatedPerObject).
+            var pixelCap = System.Math.Max(1, budget.MaxPixel - 1);
             foreach (var light in practicals)
             {
                 var id = EntityId.ToULong(light.GetEntityId());
-                if (!selectedSet.Contains(id))
+                if (!selectedRank.TryGetValue(id, out var rank))
                 {
                     light.enabled = false;
                     continue;
@@ -151,23 +299,22 @@ namespace Afareet.Rendering
 
                 light.enabled = true;
                 light.shadows = LightShadows.None;
-                // Reserve one per-pixel slot for the hero underglow/nitro
-                // glow (Auto vehicle lights); the rest of the enabled
-                // practicals render as vertex lights, which the custom
-                // shaders now evaluate via Shade4PointLights.
-                var pixelCap = System.Math.Max(1, budget.MaxPixel - 1);
-                light.renderMode = selected.IndexOf(id) < pixelCap
+                light.renderMode = rank < pixelCap
                     ? LightRenderMode.ForcePixel
                     : LightRenderMode.ForceVertex;
             }
 
-            if (!logged && hierarchyApplied)
+            if (!logged)
             {
                 logged = true;
+                var tier = MobileRenderQualityController.CurrentTier;
                 Debug.Log(
-                    $"AFAREET_U3D_LGT002_NIGHT_LIGHTING_ACTIVE tier={MobileRenderQualityController.CurrentTier} " +
+                    $"AFAREET_U3D_LGT002_NIGHT_LIGHTING_ACTIVE tier={tier} " +
+                    $"stage={stageId ?? "cairo_night"} hierarchyOwned={hierarchyApplied} " +
                     $"practicals={practicals.Count} enabled={selected.Count} pixelCap={budget.MaxPixel} " +
-                    $"cull={budget.CullDistanceMeters:0}m verified=false");
+                    $"cull={budget.CullDistanceMeters:0}m " +
+                    $"cascades={CairoNightLightingPolicy.ShadowCorridorFor(tier).Cascades} " +
+                    $"probeCube={reflectionCubemapSize} verified=false");
             }
         }
 
@@ -188,7 +335,7 @@ namespace Afareet.Rendering
                 vehiclesResolved = vehicles.Count >= 4;
             }
 
-            while (contactShadows.Count < vehicles.Count)
+            while (contactShadows.Count < System.Math.Min(vehicles.Count, MaxContactShadows))
                 contactShadows.Add(CreateContactShadow(contactShadows.Count));
         }
 
@@ -204,14 +351,16 @@ namespace Afareet.Rendering
                 }
 
                 var vehicle = vehicles[i];
-                if (!TryGroundHeight(vehicle, out var groundY))
+                if (!TryGroundHeight(vehicle, out var groundY, out var groundNormal))
                 {
                     shadow.Renderer.enabled = false;
                     continue;
                 }
 
                 var height = Mathf.Max(0f, vehicle.position.y - groundY);
-                var alpha = CairoNightLightingPolicy.ContactShadowAlpha(height);
+                var alpha = CairoNightLightingPolicy.ContactShadowAlpha(height) *
+                    CairoNightLightingPolicy.ContactShadowAlphaScaleFor(
+                        MobileRenderQualityController.CurrentTier);
                 if (alpha <= 0.001f)
                 {
                     shadow.Renderer.enabled = false;
@@ -226,7 +375,11 @@ namespace Afareet.Rendering
                 }
                 shadow.Renderer.enabled = true;
                 shadow.Root.position = new Vector3(vehicle.position.x, groundY + 0.03f, vehicle.position.z);
-                shadow.Root.rotation = Quaternion.Euler(0f, vehicle.eulerAngles.y, 0f);
+                // Slope-aligned: a flat quad clips/floats on crowned or
+                // banked road; tilt to the ground normal, keep vehicle yaw.
+                shadow.Root.rotation =
+                    Quaternion.FromToRotation(Vector3.up, groundNormal) *
+                    Quaternion.Euler(0f, vehicle.eulerAngles.y, 0f);
                 shadow.Root.localScale = new Vector3(
                     ContactShadowWidthMeters * scale, 1f, ContactShadowLengthMeters * scale);
                 var color = shadow.Material.color;
@@ -235,9 +388,10 @@ namespace Afareet.Rendering
             }
         }
 
-        private bool TryGroundHeight(Transform vehicle, out float groundY)
+        private bool TryGroundHeight(Transform vehicle, out float groundY, out Vector3 groundNormal)
         {
             groundY = 0f;
+            groundNormal = Vector3.up;
             var origin = vehicle.position + Vector3.up * 3f;
             var hitCount = Physics.RaycastNonAlloc(
                 origin, Vector3.down, groundHits, 8f, ~0, QueryTriggerInteraction.Ignore);
@@ -251,6 +405,8 @@ namespace Afareet.Rendering
                 if (hit.distance >= bestDistance) continue;
                 bestDistance = hit.distance;
                 groundY = hit.point.y;
+                groundNormal = hit.normal.sqrMagnitude > 0.001f
+                    ? hit.normal.normalized : Vector3.up;
                 found = true;
             }
 

@@ -45,7 +45,7 @@ class PostP1ApplyDriveModifiersContractTests(unittest.TestCase):
 
         self.assertGreaterEqual(source.count("(float)driveModifier.MaxSpeedMultiplier"), 2)
         self.assertIn(
-            "body.AddForce(transform.forward * (config.nitroForce * forceScale), ForceMode.Acceleration);",
+            "body.AddForce(transform.forward * (config.nitroForce * forceScale * (float)driveModifier.NitroForceMultiplier), ForceMode.Acceleration);",
             source,
         )
         self.assertIn("VehicleSpiritPolicy.StepNitroEnergy(", source)

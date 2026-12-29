@@ -17,6 +17,7 @@ namespace Afareet.Rendering.AdvancedGraphics
         public LayerMask ReflectLayers = ~0;
 
         private Camera reflectionCamera;
+        private Camera cachedMainCamera;
         private RenderTexture target;
         private AdvancedGraphicsSettings settings;
         private bool configured;
@@ -25,22 +26,47 @@ namespace Afareet.Rendering.AdvancedGraphics
         {
             settings = s;
             configured = true;
-            if (!s.PlanarReflections) ReleaseTarget();
+            if (!s.PlanarReflections)
+            {
+                ReleaseTarget();
+                PublishFallback();
+            }
             Shader.SetGlobalFloat("_AfareetReflectionStrength", s.ReflectionStrength);
+        }
+
+        /// <summary>Low tier / disabled: publish the fake-env fallback.
+        /// A zero reflection matrix makes Afareet/Pbr take its SH9 env
+        /// branch (reflClip.w == 0); leaving a stale matrix + black
+        /// texture after a Mid->Low tier drop would sample black and
+        /// kill wet-road reflections entirely. No SSR raymarch on
+        /// mobile tiers — planar (Mid+) / fake env (Low) is the §10
+        /// "planar/SSR by tier" split.</summary>
+        private static void PublishFallback()
+        {
+            Shader.SetGlobalTexture(
+                "_AfareetPlanarReflection", Texture2D.blackTexture);
+            Shader.SetGlobalMatrix(
+                "_AfareetReflectionMatrix", Matrix4x4.zero);
+        }
+
+        /// <summary>Camera.main does a tagged-object search per call;
+        /// cache it and only re-find when it dies, disables or loses
+        /// the MainCamera tag (menu -> race swap).</summary>
+        private Camera MainCamera()
+        {
+            if (cachedMainCamera == null || !cachedMainCamera.enabled ||
+                !cachedMainCamera.CompareTag("MainCamera"))
+                cachedMainCamera = Camera.main;
+            return cachedMainCamera;
         }
 
         private void OnWillRenderObject() { /* marker: pass runs in LateUpdate */ }
 
         private void LateUpdate()
         {
-            if (!configured) return;
-            var cam = Camera.main;
+            if (!configured || !settings.PlanarReflections) return;
+            var cam = MainCamera();
             if (cam == null) return;
-            if (!settings.PlanarReflections)
-            {
-                Shader.SetGlobalTexture("_AfareetPlanarReflection", Texture2D.blackTexture);
-                return;
-            }
             EnsureCamera(cam);
             var (w, h) = AdvancedGraphicsPolicy.ReflectionSize(
                 Screen.width, Screen.height, settings);
@@ -62,6 +88,9 @@ namespace Afareet.Rendering.AdvancedGraphics
             Matrix4x4 reflection = ReflectionMatrix(planeNormal, planeOffset);
 
             reflectionCamera.CopyFrom(cam);
+            // CopyFrom may re-enable the camera; it must only ever render
+            // when this pass calls Render() into the reflection RT.
+            reflectionCamera.enabled = false;
             reflectionCamera.targetTexture = target;
             reflectionCamera.cullingMask = ReflectLayers;
             reflectionCamera.worldToCameraMatrix =
@@ -126,8 +155,11 @@ namespace Afareet.Rendering.AdvancedGraphics
             target = null;
         }
 
+        private void OnDisable() => PublishFallback();
+
         private void OnDestroy()
         {
+            PublishFallback();
             ReleaseTarget();
             if (reflectionCamera != null) Destroy(reflectionCamera.gameObject);
         }

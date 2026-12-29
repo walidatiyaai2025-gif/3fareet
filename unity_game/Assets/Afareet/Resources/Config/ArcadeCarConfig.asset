@@ -59,3 +59,10 @@ MonoBehaviour:
   driftEnergyMinimumSpeedKph: 30
   driftEnergyMinimumSlipMetersPerSecond: 0.8
   driftEnergyFullGainSlipMetersPerSecond: 6
+  steeringAssistStrength: 0.35
+  steeringAssistFullSlipMetersPerSecond: 6
+  brakeAssistBoost: 0.25
+  brakeAssistFullSlipMetersPerSecond: 6
+  tractionStrengthLow: 0.3
+  tractionStrengthHigh: 0.8
+  autoAccelerateThrottle: 0.85

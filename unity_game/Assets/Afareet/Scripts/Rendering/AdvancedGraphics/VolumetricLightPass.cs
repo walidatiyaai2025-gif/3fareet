@@ -16,6 +16,7 @@ namespace Afareet.Rendering.AdvancedGraphics
         private AdvancedGraphicsSettings settings;
         private Material coneMaterial;
         private Mesh coneMesh;
+        private Camera cachedMainCamera;
 
         public void Configure(AdvancedGraphicsSettings s)
         {
@@ -27,7 +28,11 @@ namespace Afareet.Rendering.AdvancedGraphics
         {
             ClearCones();
             if (!settings.Volumetrics) return;
-            var cam = Camera.main;
+            // Cached: Camera.main searches tagged objects per call.
+            if (cachedMainCamera == null || !cachedMainCamera.enabled ||
+                !cachedMainCamera.CompareTag("MainCamera"))
+                cachedMainCamera = Camera.main;
+            var cam = cachedMainCamera;
             Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
             var lights = FindObjectsByType<Light>(FindObjectsSortMode.None);
             var candidates = new List<Light>();
@@ -55,7 +60,10 @@ namespace Afareet.Rendering.AdvancedGraphics
         public MeshRenderer AddCone(Vector3 origin, Vector3 direction,
             float radius, float height, Color color, float intensity)
         {
+            if (direction.sqrMagnitude < 0.0001f || radius <= 0f || height <= 0f)
+                return null;
             EnsureAssets();
+            if (coneMaterial == null) return null; // shader stripped/missing
             var go = new GameObject("AfareetVolumetricCone");
             go.transform.position = origin;
             go.transform.rotation = Quaternion.FromToRotation(
@@ -93,7 +101,8 @@ namespace Afareet.Rendering.AdvancedGraphics
             if (coneMaterial == null)
             {
                 var shader = Shader.Find("Afareet/VolumetricCone");
-                coneMaterial = new Material(shader) { name = "AfareetVolumetricCone" };
+                if (shader != null)
+                    coneMaterial = new Material(shader) { name = "AfareetVolumetricCone" };
             }
             if (coneMesh == null) coneMesh = BuildConeMesh(20);
         }
@@ -125,6 +134,11 @@ namespace Afareet.Rendering.AdvancedGraphics
             return mesh;
         }
 
-        private void OnDestroy() => ClearCones();
+        private void OnDestroy()
+        {
+            ClearCones();
+            if (coneMaterial != null) Destroy(coneMaterial);
+            if (coneMesh != null) Destroy(coneMesh);
+        }
     }
 }

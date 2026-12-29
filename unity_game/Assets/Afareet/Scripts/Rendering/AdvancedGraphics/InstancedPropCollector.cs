@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -26,8 +27,23 @@ namespace Afareet.Rendering.AdvancedGraphics
             public readonly List<Color> Colors = new List<Color>();
         }
 
-        private readonly Dictionary<string, Group> groups =
-            new Dictionary<string, Group>();
+        // Struct key: the old string key allocated once per collected prop
+        // (thousands at stage build) for zero benefit.
+        private readonly struct GroupKey : IEquatable<GroupKey>
+        {
+            private readonly Shape shape;
+            private readonly ulong materialId;
+            public GroupKey(Shape shape, ulong materialId)
+            { this.shape = shape; this.materialId = materialId; }
+            public bool Equals(GroupKey other) =>
+                shape == other.shape && materialId == other.materialId;
+            public override bool Equals(object obj) => obj is GroupKey other && Equals(other);
+            public override int GetHashCode() =>
+                ((int)shape * 397) ^ materialId.GetHashCode();
+        }
+
+        private readonly Dictionary<GroupKey, Group> groups =
+            new Dictionary<GroupKey, Group>();
         private readonly Dictionary<Material, Material> pbrTwins =
             new Dictionary<Material, Material>();
         private readonly float wetness;
@@ -89,7 +105,7 @@ namespace Afareet.Rendering.AdvancedGraphics
                 pbrTwins[source] = twin;
             }
             if (twin == null) return false;
-            string key = shape + "|" + EntityId.ToULong(twin.GetEntityId());
+            var key = new GroupKey(shape, EntityId.ToULong(twin.GetEntityId()));
             if (!groups.TryGetValue(key, out var group))
             {
                 group = new Group { Shape = shape, Material = twin };

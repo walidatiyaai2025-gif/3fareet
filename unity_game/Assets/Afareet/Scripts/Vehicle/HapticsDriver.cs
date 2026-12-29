@@ -23,6 +23,14 @@ namespace Afareet.Vehicle
     ///
     /// All entry points are safe to call from any assembly that can see
     /// Afareet.Vehicle (Race, UI, Core all reference it).
+    ///
+    /// Android permission: the merged manifest must declare
+    /// android.permission.VIBRATE or every call below is a silent
+    /// no-op on device. This repo carries no custom AndroidManifest
+    /// (Unity generates it), so the permission can only be verified
+    /// in the built APK's merged manifest -- a build-time check, not
+    /// something this file can assert. Do not claim haptics verified
+    /// until that merged manifest has been inspected.
     /// </summary>
     public static class Haptics
     {
@@ -60,6 +68,13 @@ namespace Afareet.Vehicle
 
         public static void Play(HapticEventKind kind, HapticPattern pattern)
         {
+            // Driving feedback must not buzz behind the pause menu;
+            // UI taps and the countdown still read while paused.
+            if (AudioSettings.IsPaused &&
+                kind != HapticEventKind.UiTap &&
+                kind != HapticEventKind.CountdownTick &&
+                kind != HapticEventKind.CountdownGo)
+                return;
             var scaled = HapticsPolicy.Scale(
                 pattern, HapticsSettings.Enabled, HapticsSettings.Intensity,
                 HapticsSettings.ReducedMotion);

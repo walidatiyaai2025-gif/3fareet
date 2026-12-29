@@ -71,15 +71,15 @@ class CairoNightLightingContractTests(unittest.TestCase):
         budgets = re.findall(
             r'new PracticalLightBudget\(maxEnabled: (\d+), maxPixel: (\d+), '
             r'cullDistanceMeters: ([\d.]+)f\)', text)
-        self.assertEqual(3, len(budgets))
+        self.assertEqual(4, len(budgets)) # Low/Mid/High/Ultra (Q4)
         enabled = [int(b[0]) for b in budgets]
         pixel = [int(b[1]) for b in budgets]
         cull = [float(b[2]) for b in budgets]
         self.assertEqual(sorted(enabled), enabled)
         self.assertEqual(sorted(pixel), pixel)
         self.assertEqual(sorted(cull), cull)
-        # runtime_builtin_quality_tiers pixelLightCount is 2/4/6.
-        self.assertEqual([2, 4, 6], pixel)
+        # runtime_builtin_quality_tiers pixelLightCount is 2/4/6/8.
+        self.assertEqual([2, 4, 6, 8], pixel)
         for cap_enabled, cap_pixel in zip(enabled, pixel):
             self.assertLessEqual(cap_pixel, cap_enabled)
 

@@ -43,7 +43,12 @@ namespace Afareet.Core
         private const int MaxExceptionMarkers = 50;
         private static readonly float[] ScreenshotAtSeconds = { 10f, 30f, 60f };
 
-        private readonly List<float> frameMs = new List<float>(QaDiagnosticsPolicy.MaxRetainedFrameSamples);
+        // Ring buffer: O(1) per frame (List.RemoveAt(0) shifted 7200
+        // floats every frame once full). Order is irrelevant to
+        // Summarize; unwritten slots are 0 and filtered as invalid.
+        private readonly float[] frameMs = new float[QaDiagnosticsPolicy.MaxRetainedFrameSamples];
+        private int frameMsCount;
+        private int frameMsHead;
         private readonly FrameTiming[] timing = new FrameTiming[1];
         private double cpuMsTotal;
         private double gpuMsTotal;
@@ -120,9 +125,9 @@ namespace Afareet.Core
                 var ms = Time.unscaledDeltaTime * 1000f;
                 if (ms > 0f && ms < 1000f)
                 {
-                    if (frameMs.Count >= QaDiagnosticsPolicy.MaxRetainedFrameSamples)
-                        frameMs.RemoveAt(0);
-                    frameMs.Add(ms);
+                    frameMs[frameMsHead] = ms;
+                    frameMsHead = (frameMsHead + 1) % frameMs.Length;
+                    if (frameMsCount < frameMs.Length) frameMsCount++;
                 }
 
                 FrameTimingManager.CaptureFrameTimings();
@@ -147,7 +152,7 @@ namespace Afareet.Core
             if (now >= nextReportAt)
             {
                 nextReportAt = now + ReportRefreshIntervalSeconds;
-                if (frameMs.Count >= QaDiagnosticsPolicy.MinimumReportSamples)
+                if (frameMsCount >= QaDiagnosticsPolicy.MinimumReportSamples)
                     WriteRuntimeReport();
             }
 
@@ -162,13 +167,13 @@ namespace Afareet.Core
         private void OnApplicationPause(bool paused)
         {
             if (!paused) return;
-            if (frameMs.Count >= QaDiagnosticsPolicy.MinimumReportSamples) WriteRuntimeReport();
+            if (frameMsCount >= QaDiagnosticsPolicy.MinimumReportSamples) WriteRuntimeReport();
             WriteSummary("pause");
         }
 
         private void OnApplicationQuit()
         {
-            if (frameMs.Count >= QaDiagnosticsPolicy.MinimumReportSamples) WriteRuntimeReport();
+            if (frameMsCount >= QaDiagnosticsPolicy.MinimumReportSamples) WriteRuntimeReport();
             WriteSummary("quit");
         }
 

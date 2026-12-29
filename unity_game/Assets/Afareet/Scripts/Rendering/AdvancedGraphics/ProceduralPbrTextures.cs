@@ -4,9 +4,10 @@ using UnityEngine;
 
 namespace Afareet.Rendering.AdvancedGraphics
 {
-    // Water/Glass appended (not inserted) so existing surfaces keep their
-    // deterministic seeds.
-    public enum PbrSurface { Asphalt, WetRoad, Concrete, BuildingFacade, CarPaint, DesertSand, Water, Glass }
+    // Water/Glass, then Metal/NeonStrip, appended (not inserted) so
+    // existing surfaces keep their deterministic seeds (seed derives
+    // from the enum value) and any serialised surface ints stay valid.
+    public enum PbrSurface { Asphalt, WetRoad, Concrete, BuildingFacade, CarPaint, DesertSand, Water, Glass, Metal, NeonStrip }
 
     /// <summary>One procedural PBR set. Mask packs metallic(R) AO(G) roughness(B).</summary>
     public sealed class PbrTextureSet
@@ -34,6 +35,17 @@ namespace Afareet.Rendering.AdvancedGraphics
         private static readonly Dictionary<string, PbrTextureSet> Cache =
             new Dictionary<string, PbrTextureSet>();
 
+        /// <summary>Test hook: when true, generated textures stay CPU-
+        /// readable (Apply without makeNoLongerReadable) so EditMode
+        /// tests can assert pixel ranges. Set BEFORE the first Get for
+        /// a surface (or ClearCacheForTests after toggling); production
+        /// leaves it false so textures are GPU-only.</summary>
+        public static bool KeepReadableForTests;
+
+        /// <summary>Test hook: drop cached sets (does not destroy the
+        /// textures) so a readable regeneration can be observed.</summary>
+        public static void ClearCacheForTests() => Cache.Clear();
+
         public static PbrTextureSet Get(PbrSurface surface, AdvancedGraphicsSettings s)
         {
             int size = Mathf.Clamp(s.PbrTextureSize, 128, 1024);
@@ -49,13 +61,22 @@ namespace Afareet.Rendering.AdvancedGraphics
         {
             if (mat == null) return;
             var set = Get(surface, s);
-            mat.SetTexture("_MainTex", set.Albedo);
-            mat.SetTexture("_BumpMap", set.Normal);
-            mat.SetTexture("_MaskMap", set.Mask);
-            if (set.Emission != null) mat.SetTexture("_EmissionMap", set.Emission);
-            mat.SetTextureScale("_MainTex", tiling);
-            mat.SetTextureScale("_BumpMap", tiling);
-            mat.SetTextureScale("_MaskMap", tiling);
+            SetTex(mat, "_MainTex", set.Albedo, tiling);
+            SetTex(mat, "_BumpMap", set.Normal, tiling);
+            SetTex(mat, "_MaskMap", set.Mask, tiling);
+            // Emission tiles with the rest of the set: facade/glass/neon
+            // window/strip patterns must stay registered with albedo at
+            // any tiling, not repeat at 1x1 underneath it.
+            if (set.Emission != null)
+                SetTex(mat, "_EmissionMap", set.Emission, tiling);
+        }
+
+        private static void SetTex(Material mat, string property,
+            Texture tex, Vector2 tiling)
+        {
+            if (!mat.HasProperty(property)) return;
+            mat.SetTexture(property, tex);
+            mat.SetTextureScale(property, tiling);
         }
 
         private static PbrTextureSet Generate(PbrSurface surface, int size,
@@ -64,7 +85,12 @@ namespace Afareet.Rendering.AdvancedGraphics
             var albedo = new Color[size * size];
             var normal = new Color[size * size];
             var mask = new Color[size * size];
-            var emission = surface == PbrSurface.BuildingFacade
+            // Facade, curtain glass and neon strip carry an emission
+            // pattern; other surfaces emit flat via the white-map
+            // fallback in PbrMaterialFactory.
+            var emission = surface == PbrSurface.BuildingFacade ||
+                           surface == PbrSurface.Glass ||
+                           surface == PbrSurface.NeonStrip
                 ? new Color[size * size] : null;
             var height = new float[size * size];
             int seed = 1234 + (int)surface * 7919;
@@ -73,9 +99,12 @@ namespace Afareet.Rendering.AdvancedGraphics
             for (int x = 0; x < size; x++)
             {
                 float u = (float)x / size, v = (float)y / size;
-                float grain = Fbm(u * 24f, v * 24f, seed);
-                float patch = Fbm(u * 4f, v * 4f, seed + 17);
-                float detail = Fbm(u * 96f, v * 96f, seed + 31);
+                // Periodic (toroidal) noise: lattice wraps at an integer
+                // period, so every map tiles seamlessly. The previous
+                // free-running fBm (freq x2.03) seamed at tile edges.
+                float grain = PeriodicFbm(u, v, 24, 24, seed);
+                float patch = PeriodicFbm(u, v, 4, 4, seed + 17);
+                float detail = PeriodicFbm(u, v, 96, 96, seed + 31);
                 int i = y * size + x;
                 Color alb; float rough, metal, ao, h;
                 switch (surface)
@@ -106,13 +135,16 @@ namespace Afareet.Rendering.AdvancedGraphics
                         if (Mathf.Abs(u * 4f - Mathf.Round(u * 4f)) < 0.012f ||
                             Mathf.Abs(v * 4f - Mathf.Round(v * 4f)) < 0.012f)
                         { alb *= 0.55f; h -= 0.4f; }
-                        rough = 0.9f; metal = 0f; ao = 0.7f + patch * 0.3f;
+                        // Uneven roughness: worn patches polish, grain stays matte.
+                        rough = 0.76f + patch * 0.14f + grain * 0.07f;
+                        metal = 0f; ao = 0.7f + patch * 0.3f;
                         break;
                     case PbrSurface.BuildingFacade:
                         h = detail * 0.25f;
                         alb = Lerp(new Color(0.36f, 0.30f, 0.24f),
                             new Color(0.5f, 0.43f, 0.35f), patch);
-                        rough = 0.85f; metal = 0f; ao = 0.8f;
+                        rough = 0.76f + patch * 0.15f + grain * 0.05f;
+                        metal = 0f; ao = 0.72f + patch * 0.2f;
                         // Window grid 6x8: dark glass, some warm-lit (emission).
                         float cx = u * 6f, cy = v * 8f;
                         float fx = cx - Mathf.Floor(cx), fy = cy - Mathf.Floor(cy);
@@ -125,8 +157,11 @@ namespace Afareet.Rendering.AdvancedGraphics
                                       : new Color(0.05f, 0.07f, 0.10f);
                             rough = 0.15f; metal = 0.1f; h -= 0.3f;
                             if (lit && emission != null)
-                                emission[i] = new Color(1.4f, 0.85f, 0.4f, 1f) *
-                                              (0.6f + Hash(cell + 9) * 0.7f);
+                                // LDR map (RGBA32 clamps to 0..1): HDR
+                                // intensity belongs in _EmissionColor,
+                                // which the factory leaves unclamped.
+                                emission[i] = new Color(0.95f, 0.58f, 0.27f, 1f) *
+                                              (0.55f + Hash(cell + 9) * 0.45f);
                         }
                         break;
                     case PbrSurface.CarPaint:
@@ -150,11 +185,64 @@ namespace Afareet.Rendering.AdvancedGraphics
                     case PbrSurface.Glass:
                         // Curtain glass: near-flat, very smooth, slight
                         // vertical streaking; reflection does the work.
+                        // A sparse lit-window grid rides in the emission
+                        // map (opt-in: it only shows when the caller
+                        // passes a non-black emission colour, so dark
+                        // showroom glass stays dark).
                         h = detail * 0.06f;
-                        float streak = Fbm(u * 48f, v * 3f, seed + 47);
+                        float streak = PeriodicFbm(u, v, 48, 3, seed + 47);
                         float glassLum = Mathf.Lerp(0.7f, 0.95f, streak);
                         alb = new Color(glassLum * 0.94f, glassLum, glassLum * 1.05f);
-                        rough = 0.07f + streak * 0.06f; metal = 0.1f; ao = 1f;
+                        rough = 0.06f + streak * 0.07f; metal = 0.1f; ao = 1f;
+                        float gx = u * 4f, gy = v * 6f;
+                        float gfx = gx - Mathf.Floor(gx), gfy = gy - Mathf.Floor(gy);
+                        if (gfx > 0.14f && gfx < 0.86f && gfy > 0.16f && gfy < 0.84f)
+                        {
+                            int cell = (int)gx * 41 + (int)gy * 67 + seed;
+                            alb *= 0.72f; rough = 0.05f; h -= 0.05f;
+                            if (emission != null && Hash(cell) > 0.62f)
+                            {
+                                bool warm = Hash(cell + 5) > 0.35f;
+                                emission[i] = (warm
+                                    ? new Color(0.95f, 0.62f, 0.30f, 1f)
+                                    : new Color(0.45f, 0.68f, 0.95f, 1f)) *
+                                    (0.45f + Hash(cell + 11) * 0.45f);
+                            }
+                        }
+                        break;
+                    case PbrSurface.Metal:
+                        // Brushed bare metal (trim/rails/brake steel):
+                        // long horizontal streaks, mask metallic near 1
+                        // so _Metallic scale and reflections read as
+                        // metal, roughness uneven along the brush.
+                        float brush = PeriodicFbm(u, v, 3, 64, seed + 53);
+                        h = detail * 0.05f + brush * 0.05f;
+                        float metalLum = 0.76f + brush * 0.24f;
+                        alb = new Color(metalLum * 0.97f, metalLum,
+                            metalLum * 1.03f);
+                        rough = 0.22f + grain * 0.16f + brush * 0.10f;
+                        metal = 0.92f; ao = 0.85f + patch * 0.15f;
+                        break;
+                    case PbrSurface.NeonStrip:
+                        // Emissive edge strip: dark housing with a bright
+                        // central core in the emission map (white; the
+                        // material emission colour owns the hue/HDR
+                        // intensity) and segment gaps along U so a long
+                        // strip reads as joined modules, not a tube.
+                        float core = 1f - Smooth(0.16f, 0.30f,
+                            Mathf.Abs(v - 0.5f));
+                        float segFx = u * 8f - Mathf.Floor(u * 8f);
+                        float segment = (segFx < 0.03f || segFx > 0.97f)
+                            ? 0.2f : 1f;
+                        h = core * 0.15f;
+                        float housing = Mathf.Lerp(0.10f, 0.92f, core);
+                        alb = new Color(housing, housing, housing);
+                        rough = Mathf.Lerp(0.55f, 0.18f, core);
+                        metal = Mathf.Lerp(0.35f, 0.0f, core);
+                        ao = 0.9f;
+                        if (emission != null)
+                            emission[i] = new Color(1f, 1f, 1f, 1f) *
+                                          (core * segment);
                         break;
                     default: // DesertSand
                         float ripple = Mathf.Sin((u * 3f + patch * 2f) * Mathf.PI * 14f) * 0.5f + 0.5f;
@@ -162,12 +250,18 @@ namespace Afareet.Rendering.AdvancedGraphics
                         float sandLum = Mathf.Lerp(0.82f, 1.0f, patch) *
                             (0.88f + ripple * 0.22f);
                         alb = new Color(sandLum, sandLum * 0.96f, sandLum * 0.88f);
-                        rough = 0.95f; metal = 0f; ao = 0.8f + ripple * 0.2f;
+                        rough = 0.86f + patch * 0.10f + grain * 0.04f;
+                        metal = 0f; ao = 0.8f + ripple * 0.2f;
                         break;
                 }
                 height[i] = h;
-                albedo[i] = new Color(alb.r, alb.g, alb.b, 1f);
-                mask[i] = new Color(metal, ao, rough, 1f);
+                // RGBA32 storage clamps anyway; clamp explicitly so the
+                // authored ranges above are the stored ranges (no
+                // pretend-HDR albedo/mask values).
+                albedo[i] = new Color(Mathf.Clamp01(alb.r),
+                    Mathf.Clamp01(alb.g), Mathf.Clamp01(alb.b), 1f);
+                mask[i] = new Color(Mathf.Clamp01(metal),
+                    Mathf.Clamp01(ao), Mathf.Clamp01(rough), 1f);
             }
 
             // Tangent-space normals from height (wrapped for tiling).
@@ -206,7 +300,7 @@ namespace Afareet.Rendering.AdvancedGraphics
                 mipMapBias = s.MipBias
             };
             tex.SetPixels(pixels);
-            tex.Apply(true, true);
+            tex.Apply(true, !KeepReadableForTests);
             return tex;
         }
 
@@ -221,24 +315,41 @@ namespace Afareet.Rendering.AdvancedGraphics
             n = (n << 13) ^ n;
             return 1f - ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff) / 1073741824f;
         }
-        private static float Noise(float x, float y, int seed)
+        // Toroidal value noise: lattice coordinates wrap modulo the
+        // integer period, so f(0,v) == f(1,v) and f(u,0) == f(u,1)
+        // exactly and generated maps tile without seams. Octaves
+        // double the period (staying integer), never scale by a
+        // non-integer factor.
+        private static float PeriodicNoise(float u, float v,
+            int periodX, int periodY, int seed)
         {
+            float x = u * periodX, y = v * periodY;
             int xi = Mathf.FloorToInt(x), yi = Mathf.FloorToInt(y);
             float xf = x - xi, yf = y - yi;
-            float u = xf * xf * (3f - 2f * xf), v = yf * yf * (3f - 2f * yf);
-            float a = Hash(xi * 374761393 + yi * 668265263 + seed);
-            float b = Hash((xi + 1) * 374761393 + yi * 668265263 + seed);
-            float c = Hash(xi * 374761393 + (yi + 1) * 668265263 + seed);
-            float d = Hash((xi + 1) * 374761393 + (yi + 1) * 668265263 + seed);
-            return Mathf.Lerp(Mathf.Lerp(a, b, u), Mathf.Lerp(c, d, u), v) * 0.5f + 0.5f;
+            float su = xf * xf * (3f - 2f * xf);
+            float sv = yf * yf * (3f - 2f * yf);
+            float a = Hash(Wrap(xi, periodX) * 374761393 +
+                           Wrap(yi, periodY) * 668265263 + seed);
+            float b = Hash(Wrap(xi + 1, periodX) * 374761393 +
+                           Wrap(yi, periodY) * 668265263 + seed);
+            float c = Hash(Wrap(xi, periodX) * 374761393 +
+                           Wrap(yi + 1, periodY) * 668265263 + seed);
+            float d = Hash(Wrap(xi + 1, periodX) * 374761393 +
+                           Wrap(yi + 1, periodY) * 668265263 + seed);
+            return Mathf.Lerp(Mathf.Lerp(a, b, su),
+                Mathf.Lerp(c, d, su), sv) * 0.5f + 0.5f;
         }
-        private static float Fbm(float x, float y, int seed)
+        private static int Wrap(int value, int period) =>
+            ((value % period) + period) % period;
+        private static float PeriodicFbm(float u, float v,
+            int periodX, int periodY, int seed)
         {
-            float sum = 0f, amp = 0.55f, freq = 1f;
+            float sum = 0f, amp = 0.55f;
+            int px = periodX, py = periodY;
             for (int o = 0; o < 4; o++)
             {
-                sum += Noise(x * freq, y * freq, seed + o * 101) * amp;
-                freq *= 2.03f; amp *= 0.5f;
+                sum += PeriodicNoise(u, v, px, py, seed + o * 101) * amp;
+                px *= 2; py *= 2; amp *= 0.5f;
             }
             return Mathf.Clamp01(sum);
         }

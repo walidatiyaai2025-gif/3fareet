@@ -17,16 +17,24 @@ namespace Afareet.Vehicle
         public ProductionInputMap()
         {
             Driving = new InputActionMap("Driving");
+            // Raw bindings only: dead zones, expo curves, sensitivity
+            // and speed-sensitive scaling are applied by
+            // DriveInputCurvePolicy so every device shares one tuning
+            // path (NFS doc section 3). Do not add processors here.
             Steer = Driving.AddAction("Steer", InputActionType.Value);
             Steer.AddCompositeBinding("1DAxis").With("Negative", "<Keyboard>/a").With("Positive", "<Keyboard>/d");
+            Steer.AddCompositeBinding("1DAxis").With("Negative", "<Keyboard>/leftArrow").With("Positive", "<Keyboard>/rightArrow");
             Steer.AddBinding("<Gamepad>/leftStick/x");
+            Steer.AddCompositeBinding("1DAxis").With("Negative", "<Gamepad>/dpad/left").With("Positive", "<Gamepad>/dpad/right");
 
             Throttle = Driving.AddAction("Throttle", InputActionType.Value);
             Throttle.AddBinding("<Keyboard>/w");
+            Throttle.AddBinding("<Keyboard>/upArrow");
             Throttle.AddBinding("<Gamepad>/rightTrigger");
 
             Brake = Driving.AddAction("Brake", InputActionType.Value);
             Brake.AddBinding("<Keyboard>/s");
+            Brake.AddBinding("<Keyboard>/downArrow");
             Brake.AddBinding("<Gamepad>/leftTrigger");
 
             Drift = Button("Drift", "<Keyboard>/space", "<Gamepad>/buttonWest");

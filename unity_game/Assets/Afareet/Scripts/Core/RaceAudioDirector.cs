@@ -89,16 +89,19 @@ namespace Afareet.Core
                 detailSources[slot] = CreateLoopSource("Ambience Detail " + slot, 92);
             }
             crowdSource = CreateLoopSource("Crowd", 88);
-            crowdSource.clip = SoundBank.ClipOr(SoundBank.Id.CrowdLoop,
-                ProceduralAudioSynth.CrowdLoop());
+            // Lazy synth fallback (Q5): never build a placeholder
+            // loop behind a shipped bank clip.
+            crowdSource.clip = SoundBank.Load(SoundBank.Id.CrowdLoop) ??
+                ProceduralAudioSynth.CrowdLoop();
             crowdSource.Play();
             surfaceSource = CreateLoopSource("Surface Loop", 70);
             for (var i = 0; i < whooshSources.Length; i++)
             {
                 whooshSources[i] = CreateLoopSource("Rival Pass By " + i, 48);
                 whooshSources[i].loop = false;
-                whooshSources[i].clip = SoundBank.ClipOr(
-                    SoundBank.Id.NearMiss, ProceduralAudioSynth.Whoosh());
+                whooshSources[i].clip =
+                    SoundBank.Load(SoundBank.Id.NearMiss) ??
+                    ProceduralAudioSynth.Whoosh();
                 whooshStartTime[i] = -10f;
             }
         }
@@ -146,7 +149,10 @@ namespace Afareet.Core
 
             UpdateAmbience(dt, racing);
             UpdateCrowd(dt, racing, phase == RaceRoundPhase.Results, progress);
-            UpdatePassBys();
+            // Near-miss whoosh only while actually racing: a rival
+            // crossing the plane on the grid/results must not whoosh.
+            if (racing) UpdatePassBys();
+            else rivalLongitudinal.Clear();
             UpdateWhooshPans();
             UpdateRaceEvents(racing);
             UpdateSurfaceLoop(dt, racing);
@@ -188,6 +194,9 @@ namespace Afareet.Core
             else driftChainSeconds = 0f;
 
             // Rival tailgating the player honks (throttled, sparse).
+            // AudioMixPolicy.Horn owns the lane/distance/closing
+            // decision and the distance-attenuated gain + music duck,
+            // so a rival in the next lane never honks at full volume.
             if (player != null && now >= nextHornTime)
             {
                 foreach (var rival in rivals)
@@ -195,13 +204,15 @@ namespace Afareet.Core
                     if (rival == null) continue;
                     var offset = rival.transform.position -
                         player.transform.position;
-                    var behind = Vector3.Dot(offset, player.transform.forward);
-                    if (behind < -4f && behind > -16f &&
-                        offset.magnitude < 18f &&
-                        rival.SpeedKph > player.SpeedKph + 8f)
+                    var horn = AudioMixPolicy.Horn(
+                        Vector3.Dot(offset, player.transform.forward),
+                        Vector3.Dot(offset, player.transform.right),
+                        rival.SpeedKph - player.SpeedKph);
+                    if (horn.Trigger)
                     {
                         nextHornTime = now + 7f;
-                        SoundBank.Play(SoundBank.Id.CarHorn, .5f);
+                        if (SoundBank.Play(SoundBank.Id.CarHorn, horn.Gain))
+                            AudioSettings.RequestMusicDuck(horn.Duck01, .3f);
                         break;
                     }
                 }
@@ -248,12 +259,21 @@ namespace Afareet.Core
             race = FindFirstObjectByType<RaceDirector>();
             checkpointTotal = FindObjectsByType<RaceCheckpointTrigger>(FindObjectsSortMode.None).Length;
 
+            var previousPlayer = player;
             player = null;
             rivals.Clear();
             foreach (var car in FindObjectsByType<ArcadeCarController>(FindObjectsSortMode.None))
             {
                 if (car.gameObject.name.Contains("PLAYER HERO")) player = car;
                 else rivals.Add(car);
+            }
+
+            // A new player car invalidates every rival's longitudinal
+            // history: stale crossings must not fire a whoosh.
+            if (player != previousPlayer)
+            {
+                rivalLongitudinal.Clear();
+                rivalWhooshCooldown.Clear();
             }
 
             var tracker = player != null ? player.GetComponent<RacerCheckpointTracker>() : null;
@@ -297,9 +317,10 @@ namespace Afareet.Core
         {
             // Generated per-stage bed when present; the synth detail
             // layer (birds/horns/gusts) stays on top either way.
-            bedSources[slot].clip = SoundBank.ClipOr(
-                SoundBank.Id.AmbienceForStage(StageCareerStore.SelectedStage.Id),
-                ProceduralAudioSynth.AmbienceBed(kind));
+            bedSources[slot].clip = SoundBank.Load(
+                    SoundBank.Id.AmbienceForStage(
+                        StageCareerStore.SelectedStage.Id)) ??
+                ProceduralAudioSynth.AmbienceBed(kind);
             detailSources[slot].clip = ProceduralAudioSynth.AmbienceDetail(kind);
             bedSources[slot].volume = 0f;
             detailSources[slot].volume = 0f;

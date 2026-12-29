@@ -21,6 +21,19 @@ namespace Afareet.Vehicle
         [Range(0f, 1f)] public float driftGripMinimumSteer = 0.2f;
         [Min(0.01f)] public float driftGripFullSlipMetersPerSecond = 5f;
 
+        [Header("Driver Assists (Q2)")]
+        [Tooltip("Max steer damping at full slip when steering assist is on.")]
+        [Range(0f, 1f)] public float steeringAssistStrength = 0.35f;
+        [Min(0.01f)] public float steeringAssistFullSlipMetersPerSecond = 6f;
+        [Tooltip("Extra braking deceleration fraction when brake assist is on and slip is low.")]
+        [Range(0f, 1f)] public float brakeAssistBoost = 0.25f;
+        [Min(0.01f)] public float brakeAssistFullSlipMetersPerSecond = 6f;
+        [Tooltip("Traction-control drive-limit strength per level. Medium reuses tractionStrength above.")]
+        [Range(0f, 1f)] public float tractionStrengthLow = 0.30f;
+        [Range(0f, 1f)] public float tractionStrengthHigh = 0.80f;
+        [Tooltip("Throttle held by the auto-accelerate option when enabled.")]
+        [Range(0f, 1f)] public float autoAccelerateThrottle = 0.85f;
+
         [Header("Surface - Off Road")]
         [Range(0.05f, 2f)] public float offRoadGripMultiplier = 0.58f;
         [Range(0.05f, 2f)] public float offRoadAccelerationMultiplier = 0.72f;
@@ -88,6 +101,19 @@ namespace Afareet.Vehicle
             }
         }
 
+        /// <summary>Data-driven assist tuning for VehicleHandlingPolicy.
+        /// Medium traction reuses the pre-Q2 tractionStrength field so the
+        /// existing asset value keeps its meaning.</summary>
+        public DriverAssistsTuning AssistsTuning => new(
+            steeringAssistStrength,
+            steeringAssistFullSlipMetersPerSecond,
+            brakeAssistBoost,
+            brakeAssistFullSlipMetersPerSecond,
+            tractionStrengthLow,
+            tractionStrength,
+            tractionStrengthHigh,
+            autoAccelerateThrottle);
+
         public bool IsValid(out string error)
         {
             if (acceleration <= 0f || reverseAcceleration <= 0f)
@@ -100,6 +126,8 @@ namespace Afareet.Vehicle
                 return Fail("Traction tuning is invalid.", out error);
             if (driftGripMinimumSteer < 0f || driftGripMinimumSteer > 1f || driftGripFullSlipMetersPerSecond <= 0f)
                 return Fail("Drift grip blend tuning is invalid.", out error);
+            if (!AssistsTuningValid())
+                return Fail("Driver assists tuning is invalid.", out error);
             if (!SurfaceTuningValid(offRoadGripMultiplier, offRoadAccelerationMultiplier, offRoadMaxSpeedMultiplier) ||
                 !SurfaceTuningValid(boostGripMultiplier, boostAccelerationMultiplier, boostMaxSpeedMultiplier) ||
                 !SurfaceTuningValid(slipperyGripMultiplier, slipperyAccelerationMultiplier, slipperyMaxSpeedMultiplier))
@@ -132,6 +160,31 @@ namespace Afareet.Vehicle
 
             error = string.Empty;
             return true;
+        }
+
+        private bool AssistsTuningValid()
+        {
+            // Explicit finite checks: NaN comparisons are all false, so a
+            // NaN assist value would otherwise pass every range test.
+            return IsFiniteInRange(steeringAssistStrength, 0f, 1f) &&
+                   IsFinitePositive(steeringAssistFullSlipMetersPerSecond) &&
+                   IsFiniteInRange(brakeAssistBoost, 0f, 1f) &&
+                   IsFinitePositive(brakeAssistFullSlipMetersPerSecond) &&
+                   IsFiniteInRange(tractionStrengthLow, 0f, 1f) &&
+                   IsFiniteInRange(tractionStrengthHigh, 0f, 1f) &&
+                   tractionStrengthLow <= tractionStrength &&
+                   tractionStrength <= tractionStrengthHigh &&
+                   IsFiniteInRange(autoAccelerateThrottle, 0f, 1f);
+        }
+
+        private static bool IsFiniteInRange(float value, float min, float max)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value) && value >= min && value <= max;
+        }
+
+        private static bool IsFinitePositive(float value)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value) && value > 0f;
         }
 
         private static bool SurfaceTuningValid(float gripMultiplier, float accelerationMultiplier, float maxSpeedMultiplier)

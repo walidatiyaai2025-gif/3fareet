@@ -17,12 +17,12 @@ class GroundSurfaceSensorHotPathContractTests(unittest.TestCase):
             "Physics.RaycastNonAlloc(",
             "var previousGroundCollider = GroundCollider;",
             "GroundCollider = found ? best.collider : null;",
-            "if (found && previousGroundCollider != GroundCollider)",
-            "CurrentSurface = Classify(GroundCollider);",
+            "else if (previousGroundCollider != GroundCollider ||",
+            "ClassifyInto(GroundCollider);",
         ):
             self.assertIn(required, probe)
 
-        self.assertEqual(probe.count("Classify("), 1)
+        self.assertEqual(probe.count("ClassifyInto(GroundCollider);"), 1)
         self.assertNotIn("Physics.RaycastAll", source)
 
     def test_surface_classification_stays_marker_first_and_fail_conservative(self):
@@ -35,7 +35,7 @@ class GroundSurfaceSensorHotPathContractTests(unittest.TestCase):
         self.assertIn("return marker.SurfaceKind;", classify)
         self.assertIn('Contains(objectName, "boost")', classify)
         self.assertIn('Contains(objectName, "road")', classify)
-        self.assertIn("return ArcadeSurfaceKind.OffRoad;", classify)
+        self.assertIn("return HandlingSurface.Dirt;", classify) # unknown ground: dirt, not sand bog (Q2)
 
 
 if __name__ == "__main__":

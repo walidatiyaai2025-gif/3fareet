@@ -24,6 +24,7 @@ namespace Afareet.Rendering
 
             // Hard floors: below these, no GPU name rescues the tier.
             if ((systemMemoryMb > 0 && systemMemoryMb < selection.lowBelowSystemMemoryMb) ||
+                (graphicsMemoryMb > 0 && graphicsMemoryMb < selection.lowBelowGraphicsMemoryMb) ||
                 (shaderLevel > 0 && shaderLevel < selection.lowBelowShaderLevel))
                 return MobileRenderTier.Low;
 
@@ -74,8 +75,17 @@ namespace Afareet.Rendering
                     return MobileRenderTier.Mid;
                 return MobileRenderTier.Low;
             }
-            if (name.Contains("xclipse")) return MobileRenderTier.High;
-            if (name.Contains("powervr") || name.Contains("img")) return MobileRenderTier.Low;
+            if (name.Contains("xclipse"))
+            {
+                var model = FirstNumberAfter(name, "xclipse");
+                if (model == null) return MobileRenderTier.High;
+                if (model >= 940) return MobileRenderTier.Ultra;
+                if (model >= 920) return MobileRenderTier.High;
+                return MobileRenderTier.Mid;
+            }
+            // PowerVR/IMG spans weak to modern parts: unknown, so the
+            // memory/shader fallback decides instead of a blanket Low.
+            if (name.Contains("powervr") || name.Contains("img")) return null;
             return null;
         }
 

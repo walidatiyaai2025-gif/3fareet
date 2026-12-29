@@ -25,6 +25,8 @@ namespace Afareet.Vehicle
         private float recoveryInputLockRemaining;
         private ArcadeDriveModifier externalDriveModifier = ArcadeDriveModifier.Neutral();
         private ArcadeHandlingAdapter handlingAdapter;
+        private DriverAssistsSettings assistsSettings = DriverAssistsSettings.Default;
+        private float assistsRefreshRemaining;
 
         /// <summary>
         /// AAA handling adapter on this car, if any (player only today).
@@ -61,6 +63,7 @@ namespace Afareet.Vehicle
             : DriftChargeActive;
         public bool IsGrounded => surfaceSensor != null && surfaceSensor.IsGrounded;
         public ArcadeSurfaceKind CurrentSurface => surfaceSensor == null ? ArcadeSurfaceKind.Asphalt : surfaceSensor.CurrentSurface;
+        public HandlingSurface CurrentHandlingSurface => surfaceSensor == null ? HandlingSurface.Asphalt : surfaceSensor.CurrentHandlingSurface;
         public bool NitroActive => HandlingAuthorityActive
             ? handlingAdapter.NitroActive
             : config != null &&
@@ -222,9 +225,21 @@ namespace Afareet.Vehicle
                 config.driftEnergyMinimumSlipMetersPerSecond,
                 config.driftEnergyFullGainSlipMetersPerSecond);
 
+            if (AcceptsPlayerInput)
+            {
+                assistsRefreshRemaining -= Time.fixedDeltaTime;
+                if (assistsRefreshRemaining <= 0f)
+                {
+                    assistsRefreshRemaining = 1f;
+                    assistsSettings = HandlingActivation.AssistsSettings;
+                }
+            }
             if (grounded && brakeInput && forwardSpeed > .25f)
             {
-                localVelocity.z = Mathf.MoveTowards(localVelocity.z, 0f, 34f * Time.fixedDeltaTime);
+                var brakeDeceleration = AcceptsPlayerInput
+                    ? VehicleHandlingPolicy.EffectiveBrakeDeceleration(34f, lateralSlip, assistsSettings, config.AssistsTuning)
+                    : 34f;
+                localVelocity.z = Mathf.MoveTowards(localVelocity.z, 0f, brakeDeceleration * Time.fixedDeltaTime);
                 body.linearVelocity = transform.TransformDirection(localVelocity);
                 forwardSpeed = localVelocity.z;
             }
@@ -233,7 +248,9 @@ namespace Afareet.Vehicle
                 throttleInput,
                 lateralSlip,
                 config.tractionSlipThresholdMetersPerSecond,
-                config.tractionStrength);
+                AcceptsPlayerInput
+                    ? VehicleHandlingPolicy.TractionStrengthForLevel(assistsSettings.TractionControl, config.AssistsTuning)
+                    : config.tractionStrength);
             var accelerating = (tractionDrive >= 0f ? config.acceleration : config.reverseAcceleration) *
                                surfaceResponse.AccelerationMultiplier *
                                (float)driveModifier.AccelerationMultiplier;
@@ -260,7 +277,7 @@ namespace Afareet.Vehicle
                     config.maxSpeedMetersPerSecond,
                     config.nitroLowSpeedForceScale,
                     config.nitroFullForceSpeedRatio);
-                body.AddForce(transform.forward * (config.nitroForce * forceScale), ForceMode.Acceleration);
+                body.AddForce(transform.forward * (config.nitroForce * forceScale * (float)driveModifier.NitroForceMultiplier), ForceMode.Acceleration);
                 LegacyNitroEnergy = VehicleSpiritPolicy.StepNitroEnergy(
                     LegacyNitroEnergy,
                     true,
@@ -291,7 +308,10 @@ namespace Afareet.Vehicle
             // physics step. AI steering is already continuous, so only the
             // player's input is slew-limited.
             smoothedSteerInput = AcceptsPlayerInput
-                ? VehicleHandlingPolicy.SmoothSteer(smoothedSteerInput, steerInput, Time.fixedDeltaTime)
+                ? VehicleHandlingPolicy.SmoothSteer(
+                    smoothedSteerInput,
+                    VehicleHandlingPolicy.ConditionSteerInput(steerInput, lateralSlip, assistsSettings, config.AssistsTuning),
+                    Time.fixedDeltaTime)
                 : steerInput;
 
             if (grounded)
@@ -346,7 +366,10 @@ namespace Afareet.Vehicle
                 return;
             }
 
-            throttleInput = Mathf.Clamp(throttle, -1f, 1f);
+            throttleInput = config == null
+                ? Mathf.Clamp(throttle, -1f, 1f)
+                : VehicleHandlingPolicy.ResolveThrottleInput(
+                    Mathf.Clamp(throttle, -1f, 1f), brake, assistsSettings, config.AssistsTuning);
             steerInput = Mathf.Clamp(steer, -1f, 1f);
             driftInput = drift;
             nitroInput = nitro;

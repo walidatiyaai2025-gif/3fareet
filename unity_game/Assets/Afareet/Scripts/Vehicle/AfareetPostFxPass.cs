@@ -89,6 +89,15 @@ namespace Afareet.Vehicle
         private Camera racingCamera;
         private Material material;
         private ArcadeCarController car;
+        private Transform boundTarget;
+        private CrashResponseRelay crash;
+        private float impactPulse;
+        // PlayerPrefs hooks cached at the 1 Hz resolve instead of being
+        // re-read (GetInt) every OnRenderImage.
+        private bool cachedEnabled = true;
+        private bool cachedBloomEnabled = true;
+        private bool cachedSpeedLinesEnabled = true;
+        private bool cachedReducedMotion;
         private float nitroBlend;
         private float resolveTimer;
         private float nextCarScan;
@@ -122,6 +131,7 @@ namespace Afareet.Vehicle
 
         private void OnDestroy()
         {
+            if (crash != null) crash.Impacted -= OnImpact;
             if (material != null) Destroy(material);
             if (lut != null) Destroy(lut);
         }
@@ -137,13 +147,28 @@ namespace Afareet.Vehicle
                 ResolveStageAndBudget();
             }
 
-            if (car == null && Time.unscaledTime >= nextCarScan)
+            if (Time.unscaledTime >= nextCarScan)
             {
                 nextCarScan = Time.unscaledTime + 0.25f;
                 var chase = GetComponent<ChaseCamera>();
-                if (chase != null && chase.Target != null)
-                    car = chase.Target.GetComponent<ArcadeCarController>();
+                var target = chase != null ? chase.Target : null;
+                if (target != boundTarget || (car == null && target != null) ||
+                    (car != null && crash == null))
+                {
+                    // Hero swapped (respawn/stage rebuild) or relay spawned
+                    // late: move the impact binding, never pulse for the
+                    // old car. Impact pulse drives impact-only CA (§10).
+                    if (crash != null) crash.Impacted -= OnImpact;
+                    boundTarget = target;
+                    car = target != null
+                        ? target.GetComponent<ArcadeCarController>() : null;
+                    crash = car != null
+                        ? car.GetComponent<CrashResponseRelay>() : null;
+                    if (crash != null) crash.Impacted += OnImpact;
+                }
             }
+            impactPulse = Mathf.MoveTowards(impactPulse, 0f,
+                Time.unscaledDeltaTime * 2.2f);
 
             var nitro = car != null && car.NitroActive && car.NitroEnergy > 0f;
             nitroBlend = Mathf.MoveTowards(nitroBlend, nitro ? 1f : 0f,
@@ -164,15 +189,19 @@ namespace Afareet.Vehicle
 
             // Tier truth is the quality controller (auto-detect +
             // pause settings), via QualityTierBridge.
-            budget = PostFxPolicy.BudgetForTier(QualityTierBridge.VfxTier, ReducedMotion);
+            cachedEnabled = AfareetPostFxQualityHooks.Enabled;
+            cachedBloomEnabled = AfareetPostFxQualityHooks.BloomEnabled;
+            cachedSpeedLinesEnabled = AfareetPostFxQualityHooks.SpeedLinesEnabled;
+            cachedReducedMotion = ReducedMotion;
+            budget = PostFxPolicy.BudgetForTier(
+                QualityTierBridge.VfxTier, cachedReducedMotion);
 
             if (racingCamera != null)
             {
                 // HDR lets emissive lamps/neon (emission up to ~3.4) bloom
                 // properly; Low stays LDR single-pass. MSAA stays on so the
                 // quality controller's antiAliasing still applies.
-                racingCamera.allowHDR = budget.Hdr &&
-                    AfareetPostFxQualityHooks.Enabled &&
+                racingCamera.allowHDR = budget.Hdr && cachedEnabled &&
                     QualityTierBridge.PostEnabledByTier;
                 racingCamera.allowMSAA = true;
             }
@@ -189,11 +218,15 @@ namespace Afareet.Vehicle
             }
         }
 
+        private void OnImpact(float impactSpeed, Vector3 point) =>
+            impactPulse = Mathf.Max(impactPulse,
+                PostFxPolicy.TraumaForImpact(impactSpeed));
+
         private static bool ReducedMotion => PlayerPrefs.GetInt(ReducedMotionKey, 0) == 1;
 
         private void OnRenderImage(RenderTexture source, RenderTexture destination)
         {
-            if (material == null || !AfareetPostFxQualityHooks.Enabled ||
+            if (material == null || !cachedEnabled ||
                 !QualityTierBridge.PostEnabledByTier)
             {
                 Graphics.Blit(source, destination);
@@ -207,15 +240,17 @@ namespace Afareet.Vehicle
                 out var bloomScale, out var thresholdOffset, out var blueTint);
 
             RenderTexture bloom = null;
-            if (budget.BloomEnabled && AfareetPostFxQualityHooks.BloomEnabled)
+            if (budget.BloomEnabled && cachedBloomEnabled)
                 bloom = RenderBloom(source,
                     thresholdOffset + advancedMerge.BloomThresholdOffset);
 
             material.SetTexture("_BloomTex", bloom != null ? bloom : Texture2D.blackTexture);
             material.SetFloat("_BloomIntensity",
                 bloom != null
-                    ? grade.BloomIntensity * bloomScale *
-                      advancedMerge.BloomIntensityScale * (1f + nitroBlend * 0.35f)
+                    ? PostFxPolicy.ControlledBloomIntensity(
+                        grade.BloomIntensity * bloomScale *
+                        advancedMerge.BloomIntensityScale *
+                        (1f + nitroBlend * 0.35f))
                     : 0f);
             material.SetColor("_BloomTint", new Color(grade.BloomR, grade.BloomG, grade.BloomB, 1f));
             material.SetFloat("_Exposure", grade.Exposure * exposureScale);
@@ -227,13 +262,23 @@ namespace Afareet.Vehicle
             material.SetColor("_HighlightTint", new Color(
                 grade.HighlightR, grade.HighlightG, grade.HighlightB, 1f));
             material.SetVector("_Vignette", new Vector4(
-                grade.VignetteIntensity + nitroBlend * 0.10f, grade.VignetteSmoothness, 0f, 0f));
+                PostFxPolicy.VignetteIntensity(grade.VignetteIntensity, nitroBlend),
+                grade.VignetteSmoothness, 0f, 0f));
+            // §10: CA only on nitro/impact — no constant High fringe.
             material.SetFloat("_ChromaticAberration",
-                budget.ChromaticAberration ? 0.0016f + nitroBlend * 0.0042f : 0f);
-            var speedLines = budget.SpeedLines && AfareetPostFxQualityHooks.SpeedLinesEnabled
-                ? PostFxPolicy.SpeedLineIntensity(speedKph, nitro, ReducedMotion, speedLineBurst)
+                PostFxPolicy.ChromaticAberrationAmount(
+                    budget.ChromaticAberration, cachedReducedMotion,
+                    nitroBlend, impactPulse));
+            var speedLines = budget.SpeedLines && cachedSpeedLinesEnabled
+                ? PostFxPolicy.SpeedLineIntensity(
+                    speedKph, nitro, cachedReducedMotion, speedLineBurst)
                 : 0f;
             material.SetFloat("_SpeedLines", speedLines);
+            // §4/§10: radial (motion) blur at nitro, tier-scaled, RM-gated.
+            material.SetFloat("_RadialBlur",
+                PostFxPolicy.RadialBlurAmount(
+                    budget.RadialBlurScale, cachedReducedMotion,
+                    cachedSpeedLinesEnabled, nitroBlend));
             material.SetColor("_SpeedLineColor", Color.Lerp(
                 new Color(0.65f, 0.85f, 1f), new Color(0.35f, 0.95f, 1f), nitroBlend));
             material.SetFloat("_Grain",
@@ -293,11 +338,21 @@ namespace Afareet.Vehicle
         private sealed class Installer : MonoBehaviour
         {
             private float nextScan;
+            private Camera installedCamera;
 
             private void Update()
             {
+                // Cached main camera: once installed, no scene scan until
+                // that camera dies / loses the tag (menu -> race swap).
+                if (installedCamera != null && installedCamera.enabled &&
+                    installedCamera.CompareTag("MainCamera") &&
+                    installedCamera.GetComponent<AfareetPostFxPass>() != null &&
+                    (installedCamera.GetComponent<ChaseCamera>() == null ||
+                     installedCamera.GetComponent<CameraFeelPass>() != null))
+                    return;
                 if (Time.unscaledTime < nextScan) return;
                 nextScan = Time.unscaledTime + 0.5f;
+                installedCamera = null;
                 foreach (var camera in FindObjectsByType<Camera>(FindObjectsSortMode.None))
                 {
                     if (!camera.CompareTag("MainCamera")) continue;
@@ -306,6 +361,7 @@ namespace Afareet.Vehicle
                     if (camera.GetComponent<ChaseCamera>() != null &&
                         camera.GetComponent<CameraFeelPass>() == null)
                         camera.gameObject.AddComponent<CameraFeelPass>();
+                    installedCamera = camera;
                 }
             }
         }

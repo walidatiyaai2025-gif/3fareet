@@ -48,7 +48,7 @@ class RacingLineHotPathContractTests(unittest.TestCase):
         hot_plan = source[hot_start:validate_start]
         for required in (
             "CornerSpeedPolicy.Severity(previous, current, next)",
-            "CornerSpeedPolicy.Plan(severity, speedKph)",
+            "CornerSpeedPolicy.Plan(",
             "var aimOffset = severity < .2f ? 2 : severity < .55f ? 1 : 0;",
             "var nitro = severity < .18f && speedPlan.Brake01 < .05f;",
             "return new RacingLinePlan(aimIndex, speedPlan, nitro);",

@@ -41,6 +41,35 @@ namespace Afareet.Vehicle
             PlayerPrefs.Save();
         }
 
+        /// <summary>Current named tier over the persisted intensity.</summary>
+        public static HapticsPolicy.HapticTier Tier =>
+            Enabled
+                ? HapticsPolicy.TierForIntensity(Intensity)
+                : HapticsPolicy.HapticTier.Off;
+
+        /// <summary>
+        /// Apply a tier preset: Off disables (and cancels any live
+        /// pattern), any other tier enables at its preset intensity.
+        /// Both halves persist through the existing keys.
+        /// </summary>
+        public static void SetTier(HapticsPolicy.HapticTier tier)
+        {
+            if (tier == HapticsPolicy.HapticTier.Off)
+            {
+                SetEnabled(false);
+                return;
+            }
+            SetIntensity(HapticsPolicy.IntensityForTier(tier));
+            SetEnabled(true);
+        }
+
+        /// <summary>Re-read persisted values (settings reset, tests).</summary>
+        public static void Reload()
+        {
+            loaded = false;
+            EnsureLoaded();
+        }
+
         private static void EnsureLoaded()
         {
             if (loaded) return;

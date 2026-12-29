@@ -14,5 +14,7 @@ namespace Afareet.Rendering
         public static readonly ProfilerMarker QualityTick = new("Afareet.Quality.DrsTick");
         public static readonly ProfilerMarker QualityTierStep = new("Afareet.Quality.TierStep");
         public static readonly ProfilerMarker QaOverlay = new("Afareet.Quality.QaOverlay");
+        public static readonly ProfilerMarker InstancedProps = new("Afareet.Rendering.InstancedProps");
+        public static readonly ProfilerMarker PerfBaseline = new("Afareet.Quality.PerfBaseline");
     }
 }

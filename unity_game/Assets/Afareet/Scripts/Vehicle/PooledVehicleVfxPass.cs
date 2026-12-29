@@ -3,9 +3,10 @@ using UnityEngine;
 namespace Afareet.Vehicle
 {
     /// <summary>
-    /// U3D-VFX-001/002/003 + AAA uplift: pooled tire smoke + bounded skid
-    /// marks, continuous nitro exhaust flames, wet-road spray, collision
-    /// sparks/dust and sustained scrape sparks. Self-installing (same
+    /// U3D-VFX-001/002/003 + AAA uplift + Q4-GRAPHICS-001: pooled tire
+    /// smoke + bounded skid marks (drift/burnout/braking), continuous nitro
+    /// exhaust flames + heat shimmer, wet-road spray, off-road dust,
+    /// vehicle speed streaks, collision sparks/dust, scrape sparks. Self-installing (same
     /// pattern as ImpactBoostFeedbackPass); existing drift-glow trails,
     /// nitro trail/light, and impact/boost flashes are left untouched.
     /// All counts come from VehicleVfxBudgetPolicy (documented budget,
@@ -47,6 +48,9 @@ namespace Afareet.Vehicle
                 Debug.Log(
                     "AFAREET_U3D_VFX_ACTIVE smokeMax=" + budget.SmokeMaxParticles +
                     " skidSegments=" + budget.SkidMaxSegments +
+                    " dust=" + budget.DustParticles +
+                    " heat=" + budget.NitroHeatParticles +
+                    " streaks=" + budget.SpeedStreakParticles +
                     " worstCaseParticles=" + budget.WorstCaseParticles +
                     " verified=false");
             }
@@ -71,6 +75,14 @@ namespace Afareet.Vehicle
         private ParticleSystem sparks;
         private ParticleSystem scrapeSparks;
         private ParticleSystem dust;
+        private ParticleSystem dustLeft;
+        private ParticleSystem dustRight;
+        private ParticleSystem heatLeft;
+        private ParticleSystem heatRight;
+        private ParticleSystem streakLeft;
+        private ParticleSystem streakRight;
+        private bool reducedMotion;
+        private float nextCrashBind;
         private float scrapeAccumulator;
         private float flameFlickerSeed;
         private SkidMarkPool skidMarks;
@@ -84,18 +96,23 @@ namespace Afareet.Vehicle
         private Vector3 rearLeftContact = new Vector3(-.92f, .03f, -1.32f);
         private Vector3 rearRightContact = new Vector3(.92f, .03f, -1.32f);
 
-        public static VehicleVfxBudget CurrentBudget()
+        public static VehicleVfxBudget CurrentBudget() => CurrentBudget(out _);
+
+        /// <summary>Budget + reduced-motion flag (read once at Awake; the
+        /// per-frame path must never touch PlayerPrefs).</summary>
+        public static VehicleVfxBudget CurrentBudget(out bool reducedMotion)
         {
             var tier = VehicleVfxBudgetPolicy.TierFromOverride(
                 PlayerPrefs.GetString(RenderQualityOverrideKey, string.Empty),
                 VehicleVfxBudgetPolicy.TierFromSystemMemoryMb(SystemInfo.systemMemorySize));
-            return VehicleVfxBudgetPolicy.ForTier(tier, PlayerPrefs.GetInt(ReducedMotionKey, 0) == 1);
+            reducedMotion = PlayerPrefs.GetInt(ReducedMotionKey, 0) == 1;
+            return VehicleVfxBudgetPolicy.ForTier(tier, reducedMotion);
         }
 
         private void Awake()
         {
             car = GetComponent<ArcadeCarController>();
-            budget = CurrentBudget();
+            budget = CurrentBudget(out reducedMotion);
 
             rearLeftContact = RearContactOffset("WheelPivot RL", rearLeftContact);
             rearRightContact = RearContactOffset("WheelPivot RR", rearRightContact);
@@ -118,6 +135,25 @@ namespace Afareet.Vehicle
                 size: .055f,
                 lifetime: .38f,
                 gravity: 1.9f);
+            // Q4 systems: created only when the tier budgets them, so Low
+            // pays no GameObject/ParticleSystem cost for heat/streaks.
+            if (budget.DustParticles > 0)
+            {
+                dustLeft = CreateDust("OffRoad Dust Left",
+                    rearLeftContact + Vector3.up * .12f);
+                dustRight = CreateDust("OffRoad Dust Right",
+                    rearRightContact + Vector3.up * .12f);
+            }
+            if (budget.NitroHeatParticles > 0)
+            {
+                heatLeft = CreateHeat("Nitro Heat Left", new Vector3(-.42f, .46f, -2.18f));
+                heatRight = CreateHeat("Nitro Heat Right", new Vector3(.42f, .46f, -2.18f));
+            }
+            if (budget.SpeedStreakParticles > 0)
+            {
+                streakLeft = CreateStreak("Speed Streak Left", new Vector3(-1.15f, .5f, -.4f));
+                streakRight = CreateStreak("Speed Streak Right", new Vector3(1.15f, .5f, -.4f));
+            }
             flameFlickerSeed = Random.Range(0f, 100f);
             nitroBurst = CreateBurst(
                 "Nitro Spirit Burst",
@@ -167,13 +203,21 @@ namespace Afareet.Vehicle
 
         private void OnDisable()
         {
-            if (crash != null) crash.Impacted -= OnImpact;
+            if (crash != null) { crash.Impacted -= OnImpact; crash.Scraped -= OnImpact; }
             crash = null; // allow TryBindCrash to resubscribe on re-enable
             SetSmokeEmitting(false, 0f);
             ApplySmokeRate(flameLeft, 0f);
             ApplySmokeRate(flameRight, 0f);
             ApplySmokeRate(sprayLeft, 0f);
             ApplySmokeRate(sprayRight, 0f);
+            ApplySmokeRate(dustLeft, 0f);
+            ApplySmokeRate(dustRight, 0f);
+            ApplySmokeRate(heatLeft, 0f);
+            ApplySmokeRate(heatRight, 0f);
+            ApplySmokeRate(streakLeft, 0f);
+            ApplySmokeRate(streakRight, 0f);
+            scrapeAccumulator = 0f;
+            nitroWasActive = true; // no spurious burst on re-enable
             skidAnchored = false;
         }
 
@@ -188,10 +232,16 @@ namespace Afareet.Vehicle
             if (car == null) return;
 
             var emitting = VehicleVfxBudgetPolicy.ShouldEmitSmoke(
-                car.IsDrifting, car.IsGrounded, car.SpeedKph);
-            var intensity = VehicleVfxBudgetPolicy.DriftIntensity(car.SpeedKph);
+                car.IsDrifting, car.IsGrounded, car.SpeedKph,
+                car.CurrentThrottleInput, car.CurrentBrakeInput);
+            // Burnout smoke is dense even at ~0 kph; drift intensity alone
+            // would make it near-invisible.
+            var intensity = car.IsDrifting
+                ? VehicleVfxBudgetPolicy.DriftIntensity(car.SpeedKph)
+                : 0.8f;
             SetSmokeEmitting(emitting, intensity);
             UpdateSkidMarks(emitting);
+            UpdateDust();
 
             var nitroActive = car.NitroActive && car.NitroEnergy > 0f;
             if (nitroActive && !nitroWasActive && nitroBurst != null)
@@ -199,6 +249,7 @@ namespace Afareet.Vehicle
             nitroWasActive = nitroActive;
             UpdateFlames(nitroActive);
             UpdateSpray();
+            UpdateStreaks(nitroActive);
             if (skidMarks != null)
                 skidMarks.SetWet(AfareetPostFxPass.CurrentWeather != AfareetWeather.Dry);
         }
@@ -211,10 +262,15 @@ namespace Afareet.Vehicle
                         + .10f * Mathf.Sin(Time.time * 83f + flameFlickerSeed * 2f);
             var speed01 = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 170f);
             var rate = nitroActive
-                ? budget.NitroFlameParticles * 2.4f * flicker * (.7f + .5f * speed01)
+                ? VehicleVfxBudgetPolicy.FlameRate(budget, speed01, flicker)
                 : 0f;
             ApplyFlame(flameLeft, rate * .5f, speed01);
             ApplyFlame(flameRight, rate * .5f, speed01);
+            // Heat shimmer tail: faint, large, rising — reads as hot gas
+            // behind the flame without a distortion pass. Nitro-gated.
+            var heatRate = nitroActive ? budget.NitroHeatParticles * 0.55f * flicker : 0f;
+            ApplySmokeRate(heatLeft, heatRate * .5f);
+            ApplySmokeRate(heatRight, heatRate * .5f);
         }
 
         private static void ApplyFlame(ParticleSystem system, float rate, float speed01)
@@ -226,6 +282,32 @@ namespace Afareet.Vehicle
             main.startLifetime = new ParticleSystem.MinMaxCurve(
                 .16f + speed01 * .10f, .26f + speed01 * .16f);
             if (rate > 0f && !system.isPlaying) system.Play();
+        }
+
+        private void UpdateDust()
+        {
+            if (dustLeft == null && dustRight == null) return;
+            var emitting = VehicleVfxBudgetPolicy.ShouldEmitDust(
+                car.CurrentSurface == ArcadeSurfaceKind.OffRoad,
+                car.IsGrounded, car.SpeedKph);
+            var intensity = Mathf.Clamp01(
+                (Mathf.Abs(car.SpeedKph) - VehicleVfxBudgetPolicy.DustMinimumSpeedKph) / 85f);
+            var rate = emitting
+                ? VehicleVfxBudgetPolicy.DustRate(budget, intensity) * .5f
+                : 0f;
+            ApplySmokeRate(dustLeft, rate);
+            ApplySmokeRate(dustRight, rate);
+        }
+
+        private void UpdateStreaks(bool nitroActive)
+        {
+            if (streakLeft == null && streakRight == null) return;
+            var intensity = VehicleVfxBudgetPolicy.SpeedStreakIntensity(
+                car.SpeedKph, nitroActive, reducedMotion);
+            // Rate x lifetime (.3s avg) stays under the streak cap.
+            var rate = budget.SpeedStreakParticles * 1.6f * intensity * .5f;
+            ApplySmokeRate(streakLeft, rate);
+            ApplySmokeRate(streakRight, rate);
         }
 
         private void UpdateSpray()
@@ -244,14 +326,25 @@ namespace Afareet.Vehicle
         private void OnCollisionStay(Collision collision)
         {
             if (scrapeSparks == null || collision.contactCount == 0) return;
-            var tangential = collision.relativeVelocity.magnitude;
+            var contact = collision.GetContact(0);
+            // True tangential speed: relativeVelocity magnitude includes the
+            // normal impact component, which showered sparks on a head-on
+            // stop with no grinding at all.
+            var relative = collision.relativeVelocity;
+            var tangential = (relative - contact.normal *
+                Vector3.Dot(relative, contact.normal)).magnitude;
             var rate = PostFxPolicy.ScrapeSparkRate(tangential, budget.ScrapeSparkParticles);
-            if (rate <= 0f) return;
+            if (rate <= 0f)
+            {
+                scrapeAccumulator = 0f; // no stale fraction on next contact
+                return;
+            }
             scrapeAccumulator += rate * Time.fixedDeltaTime;
-            var count = Mathf.FloorToInt(scrapeAccumulator);
+            var count = Mathf.Min(Mathf.FloorToInt(scrapeAccumulator),
+                budget.ScrapeSparkParticles);
             if (count <= 0) return;
             scrapeAccumulator -= count;
-            EmitAt(scrapeSparks, collision.GetContact(0).point, count);
+            EmitAt(scrapeSparks, contact.point, count);
         }
 
         private void SetSmokeEmitting(bool emitting, float intensity)
@@ -315,8 +408,12 @@ namespace Afareet.Vehicle
         private void TryBindCrash()
         {
             if (crash != null) return;
+            // Throttled: a car without a relay must not pay GetComponent
+            // every frame for the whole race (zero-alloc hot loop, §14).
+            if (Time.unscaledTime < nextCrashBind) return;
+            nextCrashBind = Time.unscaledTime + 0.5f;
             crash = GetComponent<CrashResponseRelay>();
-            if (crash != null) crash.Impacted += OnImpact;
+            if (crash != null) { crash.Impacted += OnImpact; crash.Scraped += OnImpact; }
         }
 
         private ParticleSystem CreateSmoke(string name, Vector3 localPosition)
@@ -473,6 +570,107 @@ namespace Afareet.Vehicle
             return system;
         }
 
+        private ParticleSystem CreateDust(string name, Vector3 localPosition)
+        {
+            var system = CreateSystem(name, localPosition,
+                Mathf.Max(1, budget.DustParticles / 2), VfxMaterials.SmokeAlpha());
+            if (system == null) return null;
+            var main = system.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.7f, 1.3f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 3.2f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.45f, .85f);
+            main.startColor = new Color(.72f, .62f, .48f, .30f); // dry dirt/sand
+            main.gravityModifier = -0.12f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var shape = system.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 30f;
+            shape.radius = .18f;
+            shape.rotation = new Vector3(-55f, 0f, 0f); // kicked up/back
+            var colorOverLifetime = system.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(new Color(.72f, .62f, .48f), 0f),
+                    new GradientColorKey(new Color(.60f, .52f, .42f), 1f),
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0f, 0f),
+                    new GradientAlphaKey(.30f, .2f),
+                    new GradientAlphaKey(0f, 1f),
+                });
+            colorOverLifetime.color = gradient;
+            var emission = system.emission;
+            emission.rateOverTime = 0f;
+            return system;
+        }
+
+        private ParticleSystem CreateHeat(string name, Vector3 localPosition)
+        {
+            var system = CreateSystem(name, localPosition,
+                Mathf.Max(1, budget.NitroHeatParticles / 2), VfxMaterials.SoftAdditive());
+            if (system == null) return null;
+            var main = system.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.45f, .8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(3.5f, 6f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.5f, .85f);
+            main.startColor = new Color(.45f, .65f, 1f, .10f);
+            main.gravityModifier = -0.55f; // hot gas rises
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var shape = system.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 14f;
+            shape.radius = .09f;
+            system.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            var colorOverLifetime = system.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(new Color(.45f, .65f, 1f), 0f),
+                    new GradientColorKey(new Color(.30f, .45f, .9f), 1f),
+                },
+                new[]
+                {
+                    new GradientAlphaKey(.10f, 0f),
+                    new GradientAlphaKey(0f, 1f),
+                });
+            colorOverLifetime.color = gradient;
+            var emission = system.emission;
+            emission.rateOverTime = 0f;
+            return system;
+        }
+
+        private ParticleSystem CreateStreak(string name, Vector3 localPosition)
+        {
+            var system = CreateSystem(name, localPosition,
+                Mathf.Max(1, budget.SpeedStreakParticles / 2), VfxMaterials.SoftAdditive());
+            if (system == null) return null;
+            var main = system.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.22f, .38f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(16f, 24f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.05f, .09f);
+            main.startColor = new Color(.65f, .85f, 1f, .55f);
+            main.gravityModifier = 0f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var shape = system.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(.35f, .7f, 1.6f);
+            // Box shape emits along +Z; point the stream past the car (-Z).
+            system.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            var renderer = system.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.velocityScale = .06f;
+            renderer.lengthScale = 2.2f;
+            var emission = system.emission;
+            emission.rateOverTime = 0f;
+            return system;
+        }
+
         private ParticleSystem CreateBurst(
             string name,
             Vector3 localPosition,
@@ -552,7 +750,9 @@ namespace Afareet.Vehicle
         private float[] bornAt;
         private int cursor;
         private Mesh mesh;
-        private bool dirty;
+        private bool verticesDirty;
+        private bool colorsDirty;
+        private float lastExpiry;
 
         public void SetWet(bool wet) => peakAlpha = wet ? .68f : .52f;
 
@@ -599,9 +799,9 @@ namespace Afareet.Vehicle
                 }
             }
 
-            mesh.vertices = vertices;
-            mesh.colors = colors;
-            mesh.uv = uvs;
+            mesh.SetVertices(vertices);
+            mesh.SetColors(colors);
+            mesh.SetUVs(0, uvs);
             mesh.SetIndices(indices, MeshTopology.Triangles, 0);
             mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 10000f);
 
@@ -632,13 +832,22 @@ namespace Afareet.Vehicle
                 vertices[row1] = to + offset * ColumnOffsets[col] + lift;
             }
             bornAt[cursor] = Time.time;
+            lastExpiry = Mathf.Max(lastExpiry, Time.time + lifetime);
             cursor = (cursor + 1) % capacity;
-            dirty = true;
+            verticesDirty = true;
+        }
+
+        private void OnDestroy()
+        {
+            if (mesh != null) Destroy(mesh); // runtime mesh, not an asset
         }
 
         private void LateUpdate()
         {
             if (mesh == null) return;
+            // Idle pool (no live marks, nothing pending): skip the full
+            // capacity scan + uploads entirely.
+            if (!verticesDirty && !colorsDirty && Time.time >= lastExpiry) return;
             for (var segment = 0; segment < capacity; segment++)
             {
                 var alpha = VehicleVfxBudgetPolicy.SkidAlpha(
@@ -652,16 +861,25 @@ namespace Afareet.Vehicle
                         if (Mathf.Abs(colors[v].a - target) > .004f)
                         {
                             colors[v] = new Color(.03f, .03f, .04f, target);
-                            dirty = true;
+                            colorsDirty = true;
                         }
                     }
                 }
             }
 
-            if (!dirty) return;
-            dirty = false;
-            mesh.vertices = vertices;
-            mesh.colors = colors;
+            // SetVertices/SetColors upload the preallocated arrays without
+            // the managed copy mesh.vertices/colors setters make, and a
+            // fade-only frame no longer re-uploads vertices.
+            if (verticesDirty)
+            {
+                verticesDirty = false;
+                mesh.SetVertices(vertices);
+            }
+            if (colorsDirty)
+            {
+                colorsDirty = false;
+                mesh.SetColors(colors);
+            }
         }
     }
 

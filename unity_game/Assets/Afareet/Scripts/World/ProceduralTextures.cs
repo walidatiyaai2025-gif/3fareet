@@ -20,6 +20,16 @@ namespace Afareet.World
 
         public static int CachedTextureCount => Cache.Count;
 
+        /// <summary>Test hook: keep generated textures CPU-readable so
+        /// EditMode tests can assert pixel ranges. Set before the first
+        /// request for a map (or ClearCacheForTests after toggling);
+        /// production leaves it false (GPU-only textures).</summary>
+        public static bool KeepReadableForTests;
+
+        /// <summary>Test hook: drop cached textures (does not destroy
+        /// them) so a readable regeneration can be observed.</summary>
+        public static void ClearCacheForTests() => Cache.Clear();
+
         /// <summary>Asphalt aggregate: fine stone speckle over patched,
         /// slightly blotchy bitumen. Near-white luminance variation.</summary>
         public static Texture2D Asphalt(int size = 256) => Get($"asphalt{size}", () =>
@@ -85,7 +95,10 @@ namespace Afareet.World
             {
                 var flake = HashNoise(u, v, size, 79);
                 var lum = .94f + Fbm(u, v, 6, 83) * .06f;
-                if (flake > .985f) lum = 1.35f; // HDR-ish sparkle, clamped by format
+                // Sparkle texels saturate to 1.0: RGBA32 albedo cannot
+                // store HDR, so the glint comes from the clearcoat lobe
+                // over a white flake, not from an >1 albedo value.
+                if (flake > .985f) lum = 1f;
                 return Gray(Mathf.Clamp01(lum));
             }));
 
@@ -105,6 +118,26 @@ namespace Afareet.World
                 Build(size, (u, v) => FacadePixel(u, v, seed, true)));
         }
 
+        /// <summary>Emissive edge-strip mask: bright central core with
+        /// segment gaps along U, black housing. White so the material
+        /// emission colour owns hue and HDR intensity. Lit-shader
+        /// fallback twin of the PBR NeonStrip set.</summary>
+        public static Texture2D EdgeStripEmission(int size = 128) =>
+            Get($"edgestrip{size}", () =>
+            Build(size, (u, v) =>
+            {
+                var core = 1f - Smooth01((Mathf.Abs(v - .5f) - .16f) / .14f);
+                var seg = u * 8f % 1f;
+                var segment = seg < .03f || seg > .97f ? .2f : 1f;
+                return Gray(core * segment);
+            }));
+
+        private static float Smooth01(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
+        }
+
         private static Color FacadePixel(float u, float v, int seed, bool emissionPass)
         {
             const int cols = 6, rows = 8;
@@ -118,6 +151,8 @@ namespace Afareet.World
             var lit = litRoll > .45f;
             if (emissionPass)
             {
+                // LDR map (0..1); HDR window intensity is the material
+                // emission colour multiplier (Facade windowGlow).
                 if (!inWindow || mullion || !lit) return Color.black;
                 var warm = Hash01(col + seed, row * 3 + seed) > .3f;
                 var strength = .55f + Hash01(col * 7 + seed, row + seed) * .45f;
@@ -165,7 +200,7 @@ namespace Afareet.World
             for (var x = 0; x < size; x++)
                 pixels[y * size + x] = pixel(x / (float)size, y / (float)size);
             texture.SetPixels32(pixels);
-            texture.Apply(true, true);
+            texture.Apply(true, !KeepReadableForTests);
             return texture;
         }
 

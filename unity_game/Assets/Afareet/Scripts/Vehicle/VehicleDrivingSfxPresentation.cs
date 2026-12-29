@@ -12,6 +12,10 @@ namespace Afareet.Vehicle
     /// AudioMixPolicy, synthesized by ProceduralAudioSynth (no samples),
     /// with persisted volumes, shared pause truth, rival voice culling
     /// and music ducking on impacts and nitro bursts.
+    /// Q5-AUDIO-001: skid/handbrake need tyre contact (grounded),
+    /// scrape follows tangential slide only, culled rivals cannot
+    /// fire collision one-shots past the voice budget, and the nitro
+    /// burst has a re-arm cooldown against active-flag flicker.
     /// </summary>
     [RequireComponent(typeof(ArcadeCarController))]
     public sealed class VehicleDrivingSfxPresentation : MonoBehaviour
@@ -30,6 +34,7 @@ namespace Afareet.Vehicle
         private float scrapeTargetGain;
         private float scrapeTargetPitch = 1f;
         private bool driftWasActive;
+        private float nextNitroBurstTime;
         private ArcadeSurfaceKind previousSurface = ArcadeSurfaceKind.Asphalt;
 
         private void Awake()
@@ -55,17 +60,26 @@ namespace Afareet.Vehicle
             if (AudioSettings.IsPaused)
             {
                 SetSourcesPaused(true);
+                SyncEdgeState();
                 return;
             }
             SetSourcesPaused(false);
             UpdateVoiceBudget();
-            if (voicesCulled) return;
+            if (voicesCulled)
+            {
+                SyncEdgeState();
+                return;
+            }
 
             var settingsGain = AudioSettings.SfxGain;
             var dt = Time.unscaledDeltaTime;
-            var skidTarget = AudioMixPolicy.SkidGain(
-                car.IsDrifting, car.SpeedKph, car.CurrentSteerInput,
-                car.CurrentBrakeInput, isPlayer) * settingsGain;
+            // No tyre contact, no tyre noise: airborne drift/brake
+            // states must not skid through the air.
+            var skidTarget = car.IsGrounded
+                ? AudioMixPolicy.SkidGain(
+                    car.IsDrifting, car.SpeedKph, car.CurrentSteerInput,
+                    car.CurrentBrakeInput, isPlayer) * settingsGain
+                : 0f;
             var nitroActive = car.NitroActive && car.NitroEnergy > .01f;
             var nitroTarget = AudioMixPolicy.NitroGain(nitroActive, car.SpeedKph, isPlayer) * settingsGain;
 
@@ -73,7 +87,10 @@ namespace Afareet.Vehicle
             nitroSource.volume = AudioMixPolicy.Smooth(nitroSource.volume, nitroTarget, dt, 6f);
             skidSource.pitch = AudioMixPolicy.Smooth(
                 skidSource.pitch, AudioMixPolicy.DriftPitch(car.SpeedKph), dt, 5f);
-            nitroSource.pitch = Mathf.Clamp(.92f + Mathf.Abs(car.SpeedKph) / 360f, .92f, 1.35f);
+            nitroSource.pitch = AudioMixPolicy.Smooth(
+                nitroSource.pitch,
+                Mathf.Clamp(.92f + Mathf.Abs(car.SpeedKph) / 360f, .92f, 1.35f),
+                dt, 6f);
 
             // Scrape contact feeds scrapeTargetGain from OnCollisionStay;
             // it decays fast when contact ends so the loop tracks the
@@ -84,8 +101,13 @@ namespace Afareet.Vehicle
                 scrapeSource.pitch, scrapeTargetPitch, dt, 8f);
             scrapeTargetGain = AudioMixPolicy.Smooth(scrapeTargetGain, 0f, dt, 7f);
 
-            if (nitroActive && !nitroWasActive)
+            if (nitroActive && !nitroWasActive &&
+                SoundEventPolicy.NitroBurstReady(
+                    Time.unscaledTime - (nextNitroBurstTime -
+                        SoundEventPolicy.NitroBurstCooldownSeconds)))
             {
+                nextNitroBurstTime = Time.unscaledTime +
+                    SoundEventPolicy.NitroBurstCooldownSeconds;
                 oneShotSource.pitch = 1f;
                 oneShotSource.PlayOneShot(
                     SoundBank.ClipOr(SoundBank.Id.NitroBoost,
@@ -97,7 +119,7 @@ namespace Afareet.Vehicle
 
             // Handbrake/drift scrub on drift-input edge at speed
             // (the skid loop then sustains it).
-            var driftActive = car.CurrentDriftInput &&
+            var driftActive = car.CurrentDriftInput && car.IsGrounded &&
                 Mathf.Abs(car.SpeedKph) > 25f;
             if (driftActive && !driftWasActive)
             {
@@ -121,7 +143,12 @@ namespace Afareet.Vehicle
 
         private void OnCollisionEnter(Collision collision)
         {
-            if (oneShotSource == null || collision == null || AudioSettings.IsPaused) return;
+            // Culled rivals are outside the voice budget: their loops
+            // are paused, so their crash one-shots must not bypass
+            // the cull (logarithmic rolloff stays faintly audible
+            // past maxDistance).
+            if (oneShotSource == null || collision == null ||
+                AudioSettings.IsPaused || voicesCulled) return;
             if (Time.unscaledTime < nextImpactTime) return;
 
             var impactSpeed = collision.relativeVelocity.magnitude;
@@ -169,8 +196,20 @@ namespace Afareet.Vehicle
         {
             // Sustained scrape: feed the continuous loop a severity
             // target while actually sliding along contact.
-            if (collision == null || AudioSettings.IsPaused) return;
-            var mix = AudioMixPolicy.Scrape(collision.relativeVelocity.magnitude, isPlayer);
+            if (collision == null || AudioSettings.IsPaused ||
+                voicesCulled) return;
+            // Scrape is sliding along the surface, not pressing into
+            // it: feed only the tangential component (GetContact is
+            // the non-allocating contact read).
+            var slideSpeed = collision.relativeVelocity.magnitude;
+            if (collision.contactCount > 0)
+            {
+                var normal = collision.GetContact(0).normal;
+                slideSpeed = SoundEventPolicy.TangentialSlideSpeed(
+                    slideSpeed,
+                    Vector3.Dot(collision.relativeVelocity, normal));
+            }
+            var mix = AudioMixPolicy.Scrape(slideSpeed, isPlayer);
             if (mix.Gain > scrapeTargetGain)
             {
                 scrapeTargetGain = mix.Gain;
@@ -206,6 +245,10 @@ namespace Afareet.Vehicle
                 skidSource.Pause();
                 nitroSource.Pause();
                 scrapeSource.Pause();
+                // A crash tail must not resume when the rival comes
+                // back into range; stop it instead of pausing.
+                oneShotSource.Stop();
+                scrapeTargetGain = 0f;
             }
             else if (!sourcesPaused)
             {
@@ -224,13 +267,30 @@ namespace Afareet.Vehicle
                 skidSource.Pause();
                 nitroSource.Pause();
                 scrapeSource.Pause();
+                oneShotSource.Pause();
             }
             else if (!voicesCulled)
             {
                 skidSource.UnPause();
                 nitroSource.UnPause();
                 scrapeSource.UnPause();
+                oneShotSource.UnPause();
             }
+        }
+
+        /// <summary>
+        /// While paused/culled, keep edge detectors in sync with the
+        /// car and drop any scrape target, so the first audible
+        /// frame back cannot fire a stale nitro/handbrake/boost-pad
+        /// edge or drone a scrape that ended silently.
+        /// </summary>
+        private void SyncEdgeState()
+        {
+            nitroWasActive = car.NitroActive && car.NitroEnergy > .01f;
+            driftWasActive = car.CurrentDriftInput && car.IsGrounded &&
+                Mathf.Abs(car.SpeedKph) > 25f;
+            previousSurface = car.CurrentSurface;
+            scrapeTargetGain = 0f;
         }
 
         private AudioSource CreateLoop(string sourceName, AudioClip clip)
