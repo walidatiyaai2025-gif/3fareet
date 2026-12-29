@@ -1,6 +1,11 @@
 name: Unity Personal activation request
 
 on:
+  push:
+    branches:
+      - feature/closure-integration-professional-pass
+    paths:
+      - '.github/workflows/unity-personal-activation-request.yml'
   workflow_dispatch:
 
 permissions:
