@@ -42,7 +42,7 @@ namespace Afareet.Tests.Rendering
                 candidates, CairoNightLightingPolicy.BudgetFor(MobileRenderTier.Low));
 
             Assert.That(selected.Count, Is.EqualTo(6));
-            Assert.That(selected, Does.Not.Contain(99UL));
+            Assert.That(selected.Contains(99UL), Is.False);
             Assert.That(selected[0], Is.EqualTo(0UL));
         }
 
