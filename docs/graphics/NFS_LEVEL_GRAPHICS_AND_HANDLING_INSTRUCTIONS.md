@@ -194,3 +194,18 @@ before/after video; no unreviewable full rewrite.
 Leaving wood in road and tuning around it; narrowing FOV/slowing car to hide
 problems; bloom/blur overload; dummy systems; parked-screenshot quality
 claims; copying NFS assets/branding/UI/car designs; fake multiplayer UI.
+
+## 17. Missing-content audit additions (2026-12-29)
+- Police/pursuit mode: heat levels, roadblocks outside racing line, escape/cooldown, bust meter, pursuit rewards; never unavoidable stops.
+- Dynamic weather/time: rain grip/spray/reflections, dust storm visibility, day-dusk-night transitions, wet/dry tuning tables.
+- Damage & repair: visual + performance tiers, repair cost/time, no paywall; pit/reset rules per mode.
+- Deep tuning: dyno/test track, gear ratios, suspension, aero, tire compound, nitro tuning, presets, stat verification.
+- Replay/photo/share: race replay, highlights, photo mode export, share cards, ghost share codes.
+- Crews/clubs, ranked seasons, tournaments, friends, invites, notifications (opt-in), live-ops calendar, season pass, limited events.
+- Monetization: rewarded ads optional, IAP catalog/pricing/restore, no loot-box/pay-to-win core block, age rating, parental controls, store policy compliance.
+- Account/privacy/legal: guest + optional sign-in, account deletion, privacy/terms, consent, data export, anti-cheat, music/asset licensing log, trademark-safe naming.
+- Accessibility/localization: colorblind, remappable controls, subtitles, reduced motion/flash, Arabic RTL + English first, expansion-ready strings, notch/safe-area, tablet/foldable, gamepad.
+- FTUE/onboarding: first 60 seconds to driving, progressive tutorials, skip/replay, no account wall before first race.
+- Analytics/crash/QA: funnel, race completion, FPS, crash-free, device matrix, automated smoke/regression, save migration/conflict tests, offline mode, download-size/addressables budget, battery/thermal, iOS build readiness.
+- Store readiness: icon, screenshots/video from real gameplay, ASO ar/en, release notes, staged rollout, rollback, support/FAQ.
+- Asset budgets: poly/texture/material limits per tier, naming, LOD distances, addressables groups, build-size ceiling, no unlicensed assets.
