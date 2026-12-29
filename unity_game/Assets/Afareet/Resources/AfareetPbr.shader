@@ -14,6 +14,11 @@ Shader "Afareet/Pbr"
         _Smoothness ("Smoothness Scale", Range(0,1)) = 1
         _ReflectionStrength ("Planar Reflection Strength", Range(0,1)) = 0.5
         _Wetness ("Wetness (reflection + darkening)", Range(0,1)) = 0
+        // Default for non-instanced draws (road/water/glass meshes);
+        // DrawMeshInstanced overrides it per instance via property block.
+        // Without this the instanced-prop uniform defaults to black and
+        // every non-instanced PBR surface renders black.
+        _InstanceColor ("Instance Color", Color) = (1,1,1,1)
     }
     SubShader
     {

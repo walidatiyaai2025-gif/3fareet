@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 
 namespace Afareet.Rendering.AdvancedGraphics
@@ -5,10 +6,15 @@ namespace Afareet.Rendering.AdvancedGraphics
     /// <summary>
     /// Self-installing advanced-graphics stack. Reads the tier contract
     /// (MobileRenderQualityController) and re-configures on TierChanged.
-    /// Stage grade defaults to cairo_night; merge point: call
-    /// SetStage(stageId) from stage select / race start.
-    /// Post chain installs only if no AfareetPostFxPass exists on the
-    /// camera (checked by type name to avoid an asmdef cycle).
+    /// Race start calls ClearStageProps() before the stage build (so the
+    /// builders' InstancedPropCollector registers into an empty set) and
+    /// SetStage(stageId) after it (reflection plane + grade + volumetric
+    /// cones around the spawned lamps).
+    /// Post has ONE owner: AfareetPostFxPass, which folds in the
+    /// advanced bloom scale / ACES / LUT via
+    /// StageGraphicsProfiles.PostMergeFor. This bootstrap never installs
+    /// AdvancedPostFxPass and disables any stray instance, so the two
+    /// chains can never stack.
     /// </summary>
     public sealed class AdvancedGraphicsBootstrap : MonoBehaviour
     {
@@ -16,7 +22,6 @@ namespace Afareet.Rendering.AdvancedGraphics
         private InstancedPropRenderer instancing;
         private PlanarReflectionPass reflections;
         private VolumetricLightPass volumetrics;
-        private AdvancedPostFxPass post;
         private string stageId = "cairo_night";
 
         public static AdvancedGraphicsBootstrap Instance => instance;
@@ -50,11 +55,37 @@ namespace Afareet.Rendering.AdvancedGraphics
 
         private void OnTierChanged(QualityTierBudget budget) => Apply(budget.Tier);
 
+        /// <summary>Call before a stage build: drops the previous
+        /// stage's instanced props so builders register into a clean set.</summary>
+        public void ClearStageProps() => instancing.Clear();
+
+        /// <summary>Call at race start, after the stage (and its lamps)
+        /// has built: per-stage reflection plane + grade, then volumetric
+        /// cones around the practical lights now in the scene.</summary>
         public void SetStage(string id)
         {
             stageId = string.IsNullOrEmpty(id) ? "cairo_night" : id;
+            var profile = StageGraphicsProfiles.ForStage(stageId);
+            reflections.PlaneY = profile.ReflectionPlaneY;
             Apply(MobileRenderQualityController.CurrentTier);
             volumetrics.Refresh();
+            // Some practical lights spawn on a delayed scan (Cairo night
+            // lighting); refresh once more so their cones appear too.
+            StopAllCoroutines();
+            StartCoroutine(RefreshVolumetricsDelayed(stageId));
+            Debug.Log(
+                "AFAREET_ADVANCED_GRAPHICS_ACTIVE stage=" + stageId +
+                " tier=" + MobileRenderQualityController.CurrentTier +
+                " planeY=" + profile.ReflectionPlaneY.ToString("0.0") +
+                " roadWetness=" + profile.RoadWetness.ToString("0.00") +
+                " instancedProps=" + instancing.RegisteredInstances +
+                " postOwner=AfareetPostFxPass verified=false");
+        }
+
+        private IEnumerator RefreshVolumetricsDelayed(string forStage)
+        {
+            yield return new WaitForSecondsRealtime(1.2f);
+            if (stageId == forStage) volumetrics.Refresh();
         }
 
         public void Apply(MobileRenderTier tier)
@@ -74,26 +105,31 @@ namespace Afareet.Rendering.AdvancedGraphics
                 settings.VolumetricIntensity * grade.VolumetricIntensity,
                 settings.ColorGrading, settings.Exposure, settings.Saturation,
                 settings.Contrast, settings.FilmGrain));
-            volumetrics.Configure(settings);
-            EnsurePost(settings, grade);
+            volumetrics.Configure(new AdvancedGraphicsSettings(
+                settings.Instancing, settings.MaxInstancesPerBatch,
+                settings.InstanceCullMeters, settings.PbrTextureSize,
+                settings.Anisotropy, settings.MipBias,
+                settings.PlanarReflections, settings.ReflectionResolutionScale,
+                settings.ReflectionStrength,
+                settings.Bloom, settings.BloomThreshold, settings.BloomSoftKnee,
+                settings.BloomIntensity, settings.BloomMips,
+                settings.Volumetrics, settings.MaxVolumetricCones,
+                settings.VolumetricIntensity * grade.VolumetricIntensity,
+                settings.ColorGrading, settings.Exposure, settings.Saturation,
+                settings.Contrast, settings.FilmGrain));
+            DisableLegacyPost();
         }
 
-        private void EnsurePost(AdvancedGraphicsSettings settings, StageGrade grade)
+        /// <summary>Single-owner post: AfareetPostFxPass owns the chain
+        /// and folds in ACES/LUT/bloom scaling. AdvancedPostFxPass is
+        /// superseded; disable any stray instance so it cannot stack a
+        /// second grade/bloom pass on the camera.</summary>
+        private static void DisableLegacyPost()
         {
             var cam = Camera.main;
             if (cam == null) return;
-            foreach (var component in cam.GetComponents<MonoBehaviour>())
-            {
-                if (component != null &&
-                    component.GetType().Name == "AfareetPostFxPass")
-                {
-                    // Existing chain owns post; do not stack a second one.
-                    if (post != null) post.enabled = false;
-                    return;
-                }
-            }
-            if (post == null) post = cam.gameObject.AddComponent<AdvancedPostFxPass>();
-            post.Configure(settings, grade);
+            var legacy = cam.GetComponent<AdvancedPostFxPass>();
+            if (legacy != null) legacy.enabled = false;
         }
     }
 }

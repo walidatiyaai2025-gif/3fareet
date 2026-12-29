@@ -11,8 +11,10 @@ import math
 import os
 import sys
 
+# water/glass appended so existing surfaces keep their seeds. Albedo
+# sets are near-neutral luminance; material _Color owns the tint.
 SURFACES = ["asphalt", "wet_road", "concrete", "building_facade",
-            "car_paint", "desert_sand"]
+            "car_paint", "desert_sand", "water", "glass"]
 
 
 def hash1(n):
@@ -56,19 +58,19 @@ def generate(surface, size):
             emi = (0.0, 0.0, 0.0)
             if surface == "asphalt":
                 h = grain * .7 + detail * .3
-                alb = tuple(c * (0.8 + detail * .45) for c in
-                            lerp3((.055, .055, .065), (.16, .16, .18), patch))
+                lum = (.62 + .36 * patch) * (.85 + detail * .3)
+                alb = (lum, lum, lum * 1.04)
                 rough, metal, ao = .82 + grain * .15, 0.0, .75 + patch * .25
             elif surface == "wet_road":
                 h = grain * .5 + detail * .2
                 puddle = max(0.0, min(1.0, (patch - .55) / .2))
-                alb = tuple(c * (0.85 + detail * .3) for c in
-                            lerp3((.04, .04, .05), (.10, .11, .13), patch))
+                lum = (.5 + .35 * patch) * (.85 + detail * .3) * (1 - .28 * puddle)
+                alb = (lum, lum, lum * 1.06)
                 rough, metal, ao = .55 + (.08 - .55) * puddle, 0.0, .8 + patch * .2
             elif surface == "concrete":
                 h = grain * .6 + detail * .4
-                alb = tuple(c * (0.85 + detail * .3) for c in
-                            lerp3((.32, .31, .29), (.48, .47, .44), patch))
+                lum = (.78 + .22 * patch) * (.88 + detail * .24)
+                alb = (lum, lum * .99, lum * .96)
                 rough, metal, ao = .9, 0.0, .7 + patch * .3
             elif surface == "building_facade":
                 h = detail * .25
@@ -87,11 +89,23 @@ def generate(surface, size):
                 flake = .25 if detail > .92 else 0.0
                 alb = tuple(c * (0.95 + flake) for c in (.9, .9, .92))
                 rough, metal, ao = .18 + grain * .08, .35, 1.0
+            elif surface == "water":
+                swell = math.sin((u * 2 + patch * 1.5) * math.pi * 6) * .5 + .5
+                h = swell * .55 + detail * .45
+                lum = (.55 + .35 * patch) * (.9 + detail * .2)
+                alb = (lum * .92, lum, lum * 1.05)
+                rough, metal, ao = .06 + grain * .08, 0.0, .9 + patch * .1
+            elif surface == "glass":
+                h = detail * .06
+                streak = fbm(u * 48, v * 3, seed + 47)
+                lum = .7 + .25 * streak
+                alb = (lum * .94, lum, lum * 1.05)
+                rough, metal, ao = .07 + streak * .06, .1, 1.0
             else:  # desert_sand
                 ripple = math.sin((u * 3 + patch * 2) * math.pi * 14) * .5 + .5
                 h = ripple * .6 + detail * .4
-                alb = tuple(c * (0.85 + ripple * .25) for c in
-                            lerp3((.55, .42, .26), (.76, .62, .4), patch))
+                lum = (.82 + .18 * patch) * (.88 + ripple * .22)
+                alb = (lum, lum * .96, lum * .88)
                 rough, metal, ao = .95, 0.0, .8 + ripple * .2
             height.append(h)
             albedo.append(alb)

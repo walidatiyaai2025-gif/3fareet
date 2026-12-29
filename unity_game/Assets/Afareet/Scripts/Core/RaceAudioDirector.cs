@@ -22,7 +22,10 @@ namespace Afareet.Core
     /// - Dynamic music intensity published to AudioSettings
     ///   (menu calm -> countdown -> race -> final push -> results).
     /// - Spatial rival pass-by whoosh with stereo pan sweep.
-    /// All clips are original synthesis from ProceduralAudioSynth.
+    /// Sound-wiring wave: beds/crowd/pass-by take generated SoundBank
+    /// clips (synth fallback); also wrong-way buzz, overtake riser,
+    /// drift score ticks, traffic horn and the player surface loop
+    /// (sand/gravel/wet). All clips are original synthesis.
     /// </summary>
     public sealed class RaceAudioDirector : MonoBehaviour
     {
@@ -46,6 +49,14 @@ namespace Afareet.Core
         private RacerCheckpointTracker playerTracker;
         private int checkpointTotal;
         private float nextScan;
+
+        private AudioSource surfaceSource;
+        private string surfaceLoopId;
+        private int lastPosition = 1;
+        private float nextWrongWayTime;
+        private float nextDriftTickTime;
+        private float driftChainSeconds;
+        private float nextHornTime;
 
         private AudioMixPolicy.StageAmbienceKind currentKind =
             AudioMixPolicy.StageAmbienceKind.Generic;
@@ -78,13 +89,16 @@ namespace Afareet.Core
                 detailSources[slot] = CreateLoopSource("Ambience Detail " + slot, 92);
             }
             crowdSource = CreateLoopSource("Crowd", 88);
-            crowdSource.clip = ProceduralAudioSynth.CrowdLoop();
+            crowdSource.clip = SoundBank.ClipOr(SoundBank.Id.CrowdLoop,
+                ProceduralAudioSynth.CrowdLoop());
             crowdSource.Play();
+            surfaceSource = CreateLoopSource("Surface Loop", 70);
             for (var i = 0; i < whooshSources.Length; i++)
             {
                 whooshSources[i] = CreateLoopSource("Rival Pass By " + i, 48);
                 whooshSources[i].loop = false;
-                whooshSources[i].clip = ProceduralAudioSynth.Whoosh();
+                whooshSources[i].clip = SoundBank.ClipOr(
+                    SoundBank.Id.NearMiss, ProceduralAudioSynth.Whoosh());
                 whooshStartTime[i] = -10f;
             }
         }
@@ -134,6 +148,93 @@ namespace Afareet.Core
             UpdateCrowd(dt, racing, phase == RaceRoundPhase.Results, progress);
             UpdatePassBys();
             UpdateWhooshPans();
+            UpdateRaceEvents(racing);
+            UpdateSurfaceLoop(dt, racing);
+        }
+
+        /// <summary>Wrong-way buzz, overtake riser, drift ticks, horn.</summary>
+        private void UpdateRaceEvents(bool racing)
+        {
+            if (!racing || race == null)
+            {
+                lastPosition = race != null ? race.Position : 1;
+                driftChainSeconds = 0f;
+                return;
+            }
+            var now = Time.unscaledTime;
+
+            if (race.IsPlayerWrongWay && now >= nextWrongWayTime)
+            {
+                nextWrongWayTime = now + 1.2f;
+                SoundBank.Play(SoundBank.Id.WrongWay, .85f);
+            }
+
+            var position = race.Position;
+            if (position < lastPosition)
+                SoundBank.Play(SoundBank.Id.Overtake, .7f);
+            lastPosition = position;
+
+            if (player != null && player.IsDrifting &&
+                Mathf.Abs(player.SpeedKph) > 30f)
+            {
+                driftChainSeconds += Time.unscaledDeltaTime;
+                if (now >= nextDriftTickTime)
+                {
+                    nextDriftTickTime = now + .5f;
+                    SoundBank.Play(SoundBank.Id.DriftTick, .45f,
+                        1f + Mathf.Min(.5f, driftChainSeconds * .08f));
+                }
+            }
+            else driftChainSeconds = 0f;
+
+            // Rival tailgating the player honks (throttled, sparse).
+            if (player != null && now >= nextHornTime)
+            {
+                foreach (var rival in rivals)
+                {
+                    if (rival == null) continue;
+                    var offset = rival.transform.position -
+                        player.transform.position;
+                    var behind = Vector3.Dot(offset, player.transform.forward);
+                    if (behind < -4f && behind > -16f &&
+                        offset.magnitude < 18f &&
+                        rival.SpeedKph > player.SpeedKph + 8f)
+                    {
+                        nextHornTime = now + 7f;
+                        SoundBank.Play(SoundBank.Id.CarHorn, .5f);
+                        break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>Player rolling surface loop (sand/gravel/wet).</summary>
+        private void UpdateSurfaceLoop(float dt, bool racing)
+        {
+            var wantedId = racing && player != null
+                ? SoundEventPolicy.SurfaceLoopId(
+                    player.CurrentSurface, StageCareerStore.SelectedStage.Id)
+                : null;
+            if (wantedId != surfaceLoopId)
+            {
+                surfaceLoopId = wantedId;
+                var clip = wantedId != null ? SoundBank.Load(wantedId) : null;
+                surfaceSource.clip = clip;
+                surfaceSource.volume = 0f;
+                if (clip != null && !sourcesPaused) surfaceSource.Play();
+                else surfaceSource.Stop();
+            }
+            var target = surfaceLoopId != null && player != null
+                ? SoundEventPolicy.SurfaceGain(player.SpeedKph) *
+                  AudioSettings.SfxGain
+                : 0f;
+            surfaceSource.volume = AudioMixPolicy.Smooth(
+                surfaceSource.volume, target, dt, 5f);
+            surfaceSource.pitch = AudioMixPolicy.Smooth(
+                surfaceSource.pitch,
+                .85f + Mathf.Clamp01(
+                    Mathf.Abs(player != null ? player.SpeedKph : 0f) / 200f) * .4f,
+                dt, 4f);
         }
 
         private float PlayerProgress01()
@@ -194,7 +295,11 @@ namespace Afareet.Core
 
         private void StartAmbienceSlot(int slot, AudioMixPolicy.StageAmbienceKind kind)
         {
-            bedSources[slot].clip = ProceduralAudioSynth.AmbienceBed(kind);
+            // Generated per-stage bed when present; the synth detail
+            // layer (birds/horns/gusts) stays on top either way.
+            bedSources[slot].clip = SoundBank.ClipOr(
+                SoundBank.Id.AmbienceForStage(StageCareerStore.SelectedStage.Id),
+                ProceduralAudioSynth.AmbienceBed(kind));
             detailSources[slot].clip = ProceduralAudioSynth.AmbienceDetail(kind);
             bedSources[slot].volume = 0f;
             detailSources[slot].volume = 0f;
@@ -310,6 +415,7 @@ namespace Afareet.Core
             foreach (var source in bedSources) ApplyPause(source, paused);
             foreach (var source in detailSources) ApplyPause(source, paused);
             ApplyPause(crowdSource, paused);
+            ApplyPause(surfaceSource, paused);
         }
 
         private static void ApplyPause(AudioSource source, bool paused)

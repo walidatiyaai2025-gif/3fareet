@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 
 namespace Afareet.World.Stages
@@ -283,6 +284,11 @@ namespace Afareet.World.Stages
             root.SetParent(parent, false);
 
             var batches = new BatchSet();
+            // Advanced graphics: lit windows, neon strips and guardrail
+            // barriers register as GPU instances on Mid+ tiers; Low /
+            // no-instancing keeps the merged batches (fallback).
+            var props = new InstancedPropCollector(StageId);
+            batches.EnableInstancing(props);
             var track = new TrackRuntime();
             var racingLine = new float[WaypointCount];
 
@@ -297,6 +303,7 @@ namespace Afareet.World.Stages
             BuildStreetLights(batches, points);
 
             var (drawCalls, triangles) = batches.Flush(root);
+            props.Flush();
             var length = RouteLength(points);
             Debug.Log(
                 $"AFAREET_RING_ROAD_BUILT id={StageId} waypoints={WaypointCount} " +
@@ -664,9 +671,22 @@ namespace Afareet.World.Stages
         private sealed class BatchSet
         {
             private readonly Dictionary<Batch, MeshBuilder> builders = new();
+            private InstancedPropCollector props;
+
+            public void EnableInstancing(InstancedPropCollector collector) =>
+                props = collector;
+
+            private static bool IsInstancedProp(Batch batch) =>
+                batch == Batch.WindowWarm || batch == Batch.WindowCool ||
+                batch == Batch.NeonCyan || batch == Batch.NeonMagenta ||
+                batch == Batch.NeonGold || batch == Batch.Concrete ||
+                batch == Batch.Steel;
 
             public void AddBox(Batch batch, Vector3 center, Quaternion rotation, Vector3 size)
             {
+                if (props != null && IsInstancedProp(batch) &&
+                    props.TryAddBox(MaterialFor(batch), center, size, rotation))
+                    return;
                 if (!builders.TryGetValue(batch, out var builder))
                     builders[batch] = builder = new MeshBuilder();
                 builder.AddBox(center, rotation, size);
@@ -694,7 +714,14 @@ namespace Afareet.World.Stages
 
             private static Material MaterialFor(Batch batch) => batch switch
             {
-                Batch.Asphalt => RuntimeMaterials.Lit(new Color(.13f, .14f, .18f), .1f, .5f),
+                // Rain stage: wet-road PBR set at full _Wetness with
+                // planar reflections; Lit fallback if shader missing.
+                Batch.Asphalt => PbrMaterialFactory.Create(
+                    "RingRoadDeckPbr", new Color(.13f, .14f, .18f),
+                    PbrSurface.WetRoad,
+                    StageGraphicsProfiles.ForStage(StageId).RoadWetness,
+                    .1f, .9f, Color.black, Vector2.one, 0.9f)
+                    ?? RuntimeMaterials.Lit(new Color(.13f, .14f, .18f), .1f, .5f),
                 Batch.DeckEdge => RuntimeMaterials.Lit(new Color(.3f, .28f, .3f), .05f, .35f),
                 Batch.Concrete => RuntimeMaterials.Lit(new Color(.42f, .4f, .42f), .05f, .4f),
                 Batch.Steel => RuntimeMaterials.Lit(new Color(.35f, .38f, .44f), .6f, .6f),
@@ -716,6 +743,7 @@ namespace Afareet.World.Stages
         {
             private readonly List<Vector3> vertices = new();
             private readonly List<Vector3> normals = new();
+            private readonly List<Vector2> uvs = new();
             private readonly List<int> indices = new();
 
             private static readonly Vector3[] FaceNormals =
@@ -749,8 +777,20 @@ namespace Afareet.World.Stages
 
             private void AddVertex(Vector3 center, Quaternion rotation, Vector3 local, Vector3 normal)
             {
-                vertices.Add(center + rotation * local);
-                normals.Add(rotation * normal);
+                var world = center + rotation * local;
+                vertices.Add(world);
+                var worldNormal = rotation * normal;
+                normals.Add(worldNormal);
+                // World-planar UVs so the PBR deck gets texture detail.
+                const float scale = 0.25f; // one texture tile per 4 m
+                var ax = Mathf.Abs(worldNormal.x);
+                var ay = Mathf.Abs(worldNormal.y);
+                var az = Mathf.Abs(worldNormal.z);
+                uvs.Add(ay >= ax && ay >= az
+                    ? new Vector2(world.x, world.z) * scale
+                    : az >= ax
+                        ? new Vector2(world.x, world.y) * scale
+                        : new Vector2(world.z, world.y) * scale);
             }
 
             public Mesh ToMesh(string name)
@@ -760,6 +800,8 @@ namespace Afareet.World.Stages
                     mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                 mesh.SetVertices(vertices);
                 mesh.SetNormals(normals);
+                mesh.SetUVs(0, uvs);
+                mesh.RecalculateTangents();
                 mesh.SetTriangles(indices, 0);
                 mesh.RecalculateBounds();
                 return mesh;

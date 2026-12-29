@@ -138,7 +138,7 @@ namespace Afareet.UI
 
         private void StartRace()
         {
-            AudioSettings.RequestUiClick();
+            AudioSettings.RequestUiSound(SoundBank.Id.UiConfirm);
             CalibrateMotionInput();
             ResetInput();
             race.StartRace();

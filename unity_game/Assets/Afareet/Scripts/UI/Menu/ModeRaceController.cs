@@ -35,6 +35,7 @@ namespace Afareet.UI.Menu
         private float driftHeldSeconds;
         private readonly List<bool> alive = new(); // 0 = player
         private float eliminationTimer;
+        private int lastEliminationWarningSecond = -1;
         private int? positionOverride;
         private bool recorded;
         private string bannerFlash = string.Empty;
@@ -98,6 +99,7 @@ namespace Afareet.UI.Menu
                     rivals[i].gameObject.SetActive(true);
             }
             eliminationTimer = RaceModeCatalog.EliminationIntervalSeconds;
+            lastEliminationWarningSecond = -1;
             positionOverride = null;
             recorded = false;
             bannerFlash = string.Empty;
@@ -145,9 +147,21 @@ namespace Afareet.UI.Menu
             if (AliveCount() < 2)
                 return;
             eliminationTimer -= deltaTime;
+            // Warning beeps over the final 5 seconds; sharper when the
+            // player is the one in last place.
+            var warningSecond =
+                SoundEventPolicy.EliminationWarningSecond(eliminationTimer);
+            if (warningSecond > 0 &&
+                warningSecond != lastEliminationWarningSecond)
+            {
+                lastEliminationWarningSecond = warningSecond;
+                SoundBank.Play(SoundBank.Id.EliminationWarning,
+                    race.Position >= AliveCount() ? .95f : .55f);
+            }
             if (eliminationTimer > 0f)
                 return;
             eliminationTimer = RaceModeCatalog.EliminationIntervalSeconds;
+            lastEliminationWarningSecond = -1;
 
             var positions = new List<int> { race.Position };
             for (var i = 0; i < rivals.Count; i++)
@@ -169,6 +183,7 @@ namespace Afareet.UI.Menu
                 // Player eliminated: placed among those still alive at
                 // the tick (alive count before this elimination).
                 positionOverride = AliveCount() + 1;
+                SoundBank.Play(SoundBank.Id.EliminationWarning, 1f);
                 Flash(MenuUiKit.L("خرجت من السباق!", "ELIMINATED!"));
                 race.ForceFinish();
                 return;
@@ -192,6 +207,7 @@ namespace Afareet.UI.Menu
                 }
                 rival.gameObject.SetActive(false);
             }
+            SoundBank.Play(SoundBank.Id.Overtake, .8f);
             Flash(MenuUiKit.L(
                 $"المنافس {victim} خرج! باقي {AliveCount()}",
                 $"RIVAL {victim} ELIMINATED! {AliveCount()} LEFT"));

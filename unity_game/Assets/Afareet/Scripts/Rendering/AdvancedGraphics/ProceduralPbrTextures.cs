@@ -4,7 +4,9 @@ using UnityEngine;
 
 namespace Afareet.Rendering.AdvancedGraphics
 {
-    public enum PbrSurface { Asphalt, WetRoad, Concrete, BuildingFacade, CarPaint, DesertSand }
+    // Water/Glass appended (not inserted) so existing surfaces keep their
+    // deterministic seeds.
+    public enum PbrSurface { Asphalt, WetRoad, Concrete, BuildingFacade, CarPaint, DesertSand, Water, Glass }
 
     /// <summary>One procedural PBR set. Mask packs metallic(R) AO(G) roughness(B).</summary>
     public sealed class PbrTextureSet
@@ -16,6 +18,11 @@ namespace Afareet.Rendering.AdvancedGraphics
     }
 
     /// <summary>
+    /// Albedo sets are near-neutral luminance variation (roughly
+    /// 0.55..1.0) rather than baked surface colour: the material _Color
+    /// carries the palette tint, so switching a palette material to
+    /// Afareet/Pbr does not double-darken it. BuildingFacade is the
+    /// exception (its window grid is coloured/emissive by design).
     /// Deterministic procedural PBR texture generation (value-noise fBm,
     /// seeded per surface): albedo / tangent-space normal (from height) /
     /// metallic-AO-roughness mask / emission for facades. Same seed = same
@@ -75,25 +82,26 @@ namespace Afareet.Rendering.AdvancedGraphics
                 {
                     case PbrSurface.Asphalt:
                         h = grain * 0.7f + detail * 0.3f;
-                        alb = Lerp(new Color(0.055f, 0.055f, 0.065f),
-                            new Color(0.16f, 0.16f, 0.18f), patch) *
-                            (0.8f + detail * 0.45f);
+                        float asphaltLum = Mathf.Lerp(0.62f, 0.98f, patch) *
+                            (0.85f + detail * 0.3f);
+                        alb = new Color(asphaltLum, asphaltLum, asphaltLum * 1.04f);
                         rough = 0.82f + grain * 0.15f; metal = 0f; ao = 0.75f + patch * 0.25f;
                         break;
                     case PbrSurface.WetRoad:
                         h = grain * 0.5f + detail * 0.2f;
                         float puddle = Smooth(0.55f, 0.75f, patch);
-                        alb = Lerp(new Color(0.04f, 0.04f, 0.05f),
-                            new Color(0.10f, 0.11f, 0.13f), patch) *
-                            (0.85f + detail * 0.3f);
+                        float wetLum = Mathf.Lerp(0.5f, 0.85f, patch) *
+                            (0.85f + detail * 0.3f) * Mathf.Lerp(1f, 0.72f, puddle);
+                        alb = new Color(wetLum, wetLum, wetLum * 1.06f);
                         rough = Mathf.Lerp(0.55f, 0.08f, puddle);
                         metal = 0f; ao = 0.8f + patch * 0.2f;
                         break;
                     case PbrSurface.Concrete:
                         h = grain * 0.6f + detail * 0.4f;
-                        alb = Lerp(new Color(0.32f, 0.31f, 0.29f),
-                            new Color(0.48f, 0.47f, 0.44f), patch) *
-                            (0.85f + detail * 0.3f);
+                        float concreteLum = Mathf.Lerp(0.78f, 1.0f, patch) *
+                            (0.88f + detail * 0.24f);
+                        alb = new Color(concreteLum, concreteLum * 0.99f,
+                            concreteLum * 0.96f);
                         // Expansion joints every quarter tile.
                         if (Mathf.Abs(u * 4f - Mathf.Round(u * 4f)) < 0.012f ||
                             Mathf.Abs(v * 4f - Mathf.Round(v * 4f)) < 0.012f)
@@ -127,12 +135,33 @@ namespace Afareet.Rendering.AdvancedGraphics
                         alb = new Color(0.9f, 0.9f, 0.92f) * (0.95f + flake);
                         rough = 0.18f + grain * 0.08f; metal = 0.35f; ao = 1f;
                         break;
+                    case PbrSurface.Water:
+                        // Long swell + chop in the height field drives the
+                        // normal map; albedo stays neutral so _Color owns
+                        // the river/fountain tint.
+                        float swell = Mathf.Sin((u * 2f + patch * 1.5f) * Mathf.PI * 6f) * 0.5f + 0.5f;
+                        h = swell * 0.55f + detail * 0.45f;
+                        float waterLum = Mathf.Lerp(0.55f, 0.9f, patch) *
+                            (0.9f + detail * 0.2f);
+                        alb = new Color(waterLum * 0.92f, waterLum, waterLum * 1.05f);
+                        rough = 0.06f + grain * 0.08f; metal = 0f;
+                        ao = 0.9f + patch * 0.1f;
+                        break;
+                    case PbrSurface.Glass:
+                        // Curtain glass: near-flat, very smooth, slight
+                        // vertical streaking; reflection does the work.
+                        h = detail * 0.06f;
+                        float streak = Fbm(u * 48f, v * 3f, seed + 47);
+                        float glassLum = Mathf.Lerp(0.7f, 0.95f, streak);
+                        alb = new Color(glassLum * 0.94f, glassLum, glassLum * 1.05f);
+                        rough = 0.07f + streak * 0.06f; metal = 0.1f; ao = 1f;
+                        break;
                     default: // DesertSand
                         float ripple = Mathf.Sin((u * 3f + patch * 2f) * Mathf.PI * 14f) * 0.5f + 0.5f;
                         h = ripple * 0.6f + detail * 0.4f;
-                        alb = Lerp(new Color(0.55f, 0.42f, 0.26f),
-                            new Color(0.76f, 0.62f, 0.4f), patch) *
-                            (0.85f + ripple * 0.25f);
+                        float sandLum = Mathf.Lerp(0.82f, 1.0f, patch) *
+                            (0.88f + ripple * 0.22f);
+                        alb = new Color(sandLum, sandLum * 0.96f, sandLum * 0.88f);
                         rough = 0.95f; metal = 0f; ao = 0.8f + ripple * 0.2f;
                         break;
                 }

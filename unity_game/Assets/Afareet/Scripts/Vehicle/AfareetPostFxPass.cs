@@ -1,3 +1,5 @@
+using Afareet.Rendering;
+using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 
 namespace Afareet.Vehicle
@@ -40,6 +42,10 @@ namespace Afareet.Vehicle
     /// Built-in-RP post-processing chain (bloom / split-tone grade / vignette
     /// / chromatic aberration / procedural speed lines / edge flash / grain),
     /// self-installing on the racing and menu cameras like the other passes.
+    /// SINGLE POST OWNER: the advanced-graphics bloom scaling, ACES
+    /// tonemapping and procedural LUT grade fold in here via
+    /// StageGraphicsProfiles.PostMergeFor (tier + stage); AdvancedPostFxPass
+    /// is superseded and disabled on sight so grades never stack.
     /// Stage grade + weather resolve from the selected stage id; speed and
     /// nitro state come from the chase target. Degrades to a straight blit
     /// (then to nothing) if the shader is unavailable, and never touches
@@ -88,6 +94,8 @@ namespace Afareet.Vehicle
         private float nextCarScan;
         private StageGrade grade;
         private PostFxBudget budget;
+        private AdvancedPostMerge advancedMerge;
+        private Texture2D lut;
         private bool logged;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -105,12 +113,17 @@ namespace Afareet.Vehicle
             var shader = Resources.Load<Shader>("AfareetPostFx");
             if (shader != null)
                 material = new Material(shader) { name = "AFAREET_POSTFX", hideFlags = HideFlags.HideAndDontSave };
+            // Single-owner guard: the superseded advanced chain must
+            // never run alongside this one.
+            var legacy = GetComponent<AdvancedPostFxPass>();
+            if (legacy != null) legacy.enabled = false;
             ResolveStageAndBudget();
         }
 
         private void OnDestroy()
         {
             if (material != null) Destroy(material);
+            if (lut != null) Destroy(lut);
         }
 
         private void Update()
@@ -146,6 +159,8 @@ namespace Afareet.Vehicle
             CurrentWeather = PostFxPolicy.ResolveWeather(
                 CurrentStageId, AfareetPostFxQualityHooks.WeatherOverride);
             grade = PostFxPolicy.GradeForStage(CurrentStageId);
+            advancedMerge = StageGraphicsProfiles.PostMergeFor(
+                MobileRenderQualityController.CurrentTier, CurrentStageId);
 
             // Tier truth is the quality controller (auto-detect +
             // pause settings), via QualityTierBridge.
@@ -193,11 +208,15 @@ namespace Afareet.Vehicle
 
             RenderTexture bloom = null;
             if (budget.BloomEnabled && AfareetPostFxQualityHooks.BloomEnabled)
-                bloom = RenderBloom(source, thresholdOffset);
+                bloom = RenderBloom(source,
+                    thresholdOffset + advancedMerge.BloomThresholdOffset);
 
             material.SetTexture("_BloomTex", bloom != null ? bloom : Texture2D.blackTexture);
             material.SetFloat("_BloomIntensity",
-                bloom != null ? grade.BloomIntensity * bloomScale * (1f + nitroBlend * 0.35f) : 0f);
+                bloom != null
+                    ? grade.BloomIntensity * bloomScale *
+                      advancedMerge.BloomIntensityScale * (1f + nitroBlend * 0.35f)
+                    : 0f);
             material.SetColor("_BloomTint", new Color(grade.BloomR, grade.BloomG, grade.BloomB, 1f));
             material.SetFloat("_Exposure", grade.Exposure * exposureScale);
             material.SetFloat("_Saturation", grade.Saturation * saturationScale);
@@ -217,7 +236,15 @@ namespace Afareet.Vehicle
             material.SetFloat("_SpeedLines", speedLines);
             material.SetColor("_SpeedLineColor", Color.Lerp(
                 new Color(0.65f, 0.85f, 1f), new Color(0.35f, 0.95f, 1f), nitroBlend));
-            material.SetFloat("_Grain", budget.Grain ? 0.016f : 0f);
+            material.SetFloat("_Grain",
+                budget.Grain ? Mathf.Max(0.016f, advancedMerge.FilmGrain) : 0f);
+            material.SetFloat("_AcesAmount", advancedMerge.AcesAmount);
+            material.SetFloat("_LutAmount", advancedMerge.LutAmount);
+            if (advancedMerge.LutAmount > 0.001f)
+            {
+                lut ??= AdvancedPostFxPass.CreateLut();
+                material.SetTexture("_LutTex", lut);
+            }
             material.SetColor("_Flash", new Color(flashColor.r, flashColor.g, flashColor.b, flashAmount));
             material.SetFloat("_Aspect",
                 source.height > 0 ? (float)source.width / source.height : 1.777f);

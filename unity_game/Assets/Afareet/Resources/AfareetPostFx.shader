@@ -22,6 +22,9 @@ Shader "Afareet/PostFx"
         _Grain ("Film Grain", Float) = 0
         _Flash ("Edge Flash (rgb, amount)", Color) = (0, 0, 0, 0)
         _Aspect ("Aspect", Float) = 1.777
+        _LutTex ("LUT 1024x32", 2D) = "black" {}
+        _LutAmount ("LUT Amount", Range(0,1)) = 0
+        _AcesAmount ("ACES Amount", Range(0,1)) = 0
     }
     SubShader
     {
@@ -95,8 +98,10 @@ Shader "Afareet/PostFx"
             ENDCG
         }
 
-        // Pass 2: composite — bloom, split-tone grade, vignette, chromatic
-        // aberration, procedural speed lines, edge flash, film grain.
+        // Pass 2: composite — bloom, split-tone grade, ACES tonemap +
+        // procedural LUT (folded in from the advanced-graphics stack;
+        // this shader/pass is the single post owner), vignette,
+        // chromatic aberration, procedural speed lines, edge flash, grain.
         Pass
         {
             CGPROGRAM
@@ -118,6 +123,29 @@ Shader "Afareet/PostFx"
             float _Grain;
             fixed4 _Flash;
             float _Aspect;
+            sampler2D _LutTex;
+            float _LutAmount;
+            float _AcesAmount;
+
+            float3 AcesFilm(float3 x)
+            {
+                return saturate((x * (2.51 * x + 0.03)) /
+                                (x * (2.43 * x + 0.59) + 0.14));
+            }
+
+            float3 ApplyLut(float3 c)
+            {
+                c = saturate(c);
+                float blue = c.b * 31.0;
+                float b0 = floor(blue);
+                float b1 = min(b0 + 1.0, 31.0);
+                float2 uv0 = float2((b0 * 32.0 + c.r * 31.0 + 0.5) / 1024.0,
+                                    (c.g * 31.0 + 0.5) / 32.0);
+                float2 uv1 = float2((b1 * 32.0 + c.r * 31.0 + 0.5) / 1024.0,
+                                    (c.g * 31.0 + 0.5) / 32.0);
+                return lerp(tex2D(_LutTex, uv0).rgb,
+                            tex2D(_LutTex, uv1).rgb, frac(blue));
+            }
 
             float hash12(float2 p)
             {
@@ -155,6 +183,15 @@ Shader "Afareet/PostFx"
                 color = (color - 0.5) * _Contrast + 0.5;
                 luma = dot(color, float3(0.2126, 0.7152, 0.0722));
                 color = lerp(luma.xxx, color, _Saturation);
+
+                // Advanced grade fold-in: ACES filmic roll-off for HDR
+                // emissives, then the procedural LUT. Amounts are
+                // tier-scaled in C# (Low blends less); at 0 the composite
+                // is exactly the pre-merge grade.
+                if (_AcesAmount > 0.001)
+                    color = lerp(color, AcesFilm(max(color, 0.0)), _AcesAmount);
+                if (_LutAmount > 0.001)
+                    color = lerp(color, ApplyLut(color), _LutAmount);
 
                 // Speed lines: angular streak cells rushing outward, masked
                 // to the periphery so the car and road centre stay clean.

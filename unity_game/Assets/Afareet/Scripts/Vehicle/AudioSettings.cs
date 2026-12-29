@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Afareet.Vehicle
@@ -46,24 +47,73 @@ namespace Afareet.Vehicle
         public static float SfxVolumeSetting { get { EnsureLoaded(); return sfxVolume; } }
         public static float AmbienceVolumeSetting { get { EnsureLoaded(); return ambienceVolume; } }
 
-        private static int pendingUiClicks;
+        private static readonly Queue<string> pendingUiSounds =
+            new Queue<string>();
+        private static int suppressedUiClicks;
 
         /// <summary>
         /// UI assemblies cannot reference the Core music lifecycle, so
-        /// clicks are requested here and consumed by CairoMusicLifecycle.
+        /// UI sounds are requested here (SoundBank ids) and consumed by
+        /// CairoMusicLifecycle, which plays them even while paused.
         /// </summary>
-        public static void RequestUiClick()
+        public static void RequestUiClick() => RequestUiSound(SoundBank.Id.UiClick);
+
+        /// <summary>
+        /// Queue a specific UI sound (confirm/back/error/purchase/
+        /// equip/hover...). With replaceClick, the generic click the
+        /// overlay already queued for this same tap is dropped, so a
+        /// specific sound never doubles with the plain click. Safe
+        /// because the click is queued and replaced synchronously in
+        /// the tap handler, before the lifecycle's next Update.
+        /// </summary>
+        public static void RequestUiSound(string soundId, bool replaceClick = false)
         {
-            if (pendingUiClicks < 4)
-                pendingUiClicks++;
+            if (string.IsNullOrEmpty(soundId)) return;
+            if (replaceClick) suppressedUiClicks++;
+            if (pendingUiSounds.Count < 8)
+                pendingUiSounds.Enqueue(soundId);
+            if (soundId != SoundBank.Id.UiHover)
+                Haptics.UiTap();
+        }
+
+        public static bool TryConsumeUiSound(out string soundId)
+        {
+            soundId = null;
+            while (pendingUiSounds.Count > 0)
+            {
+                var next = pendingUiSounds.Dequeue();
+                if (next == SoundBank.Id.UiClick && suppressedUiClicks > 0)
+                {
+                    suppressedUiClicks--;
+                    continue;
+                }
+                soundId = next;
+                return true;
+            }
+            suppressedUiClicks = 0;
+            return false;
         }
 
         public static bool TryConsumeUiClick()
         {
-            if (pendingUiClicks <= 0)
-                return false;
-            pendingUiClicks--;
-            return true;
+            string ignored;
+            return TryConsumeUiSound(out ignored);
+        }
+
+        // Menu music context (sound-wiring wave): the main menu tells
+        // the music lifecycle whether the garage/paint screens are up;
+        // a live race overrides this in CairoMusicLifecycle.
+        public const int MusicContextMenu = 0;
+        public const int MusicContextGarage = 1;
+        private static int musicContext = MusicContextMenu;
+
+        public static int MusicContext => musicContext;
+
+        public static void SetMusicContext(int context)
+        {
+            musicContext = context == MusicContextGarage
+                ? MusicContextGarage
+                : MusicContextMenu;
         }
 
         /// <summary>Master x SFX multiplier for engine and driving SFX.</summary>

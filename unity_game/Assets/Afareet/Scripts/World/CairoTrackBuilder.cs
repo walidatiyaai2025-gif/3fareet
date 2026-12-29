@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 
 namespace Afareet.World
@@ -14,6 +15,12 @@ namespace Afareet.World
 
     public static class CairoTrackBuilder
     {
+        // Advanced graphics: neon road runes / pyramid crowns register
+        // as GPU instances on Mid+ tiers; inactive collector (Low / no
+        // instancing support) keeps the Cube fallback meshes. Authored
+        // street-kit props (lamps, barriers, buildings) are untouched.
+        private static InstancedPropCollector props;
+
         private const int SegmentCount = 72;
         private const float EditorFallbackRadiusX = 92f;
         private const float EditorFallbackRadiusZ = 58f;
@@ -26,6 +33,7 @@ namespace Afareet.World
             var track = new TrackRuntime();
             var root = new GameObject("CAIRO NIGHT RUN // 3FAREET").transform;
             root.SetParent(parent);
+            props = new InstancedPropCollector("cairo_night");
             CreateGround(root);
 
             var route = ResolveRoute();
@@ -83,6 +91,8 @@ namespace Afareet.World
             Debug.Log("AFAREET_URAC011_MITER_JOINS_ACTIVE roadWidth=14 authoredSegments=72 railDirection=forward");
             CreatePyramids(root, purple, gold);
             CreateFinishGate(root, track.Waypoints[0], cyan, purple, gold);
+            props?.Flush();
+            props = null;
             return track;
         }
 
@@ -203,9 +213,17 @@ namespace Afareet.World
         private static void CreateRoadRune(Transform root, Vector3 position, Quaternion rotation, int seed, Material primary, Material secondary)
         {
             var mat = seed % 12 == 0 ? secondary : primary;
-            Cube(root, "Asphalt Spirit Rune", position, new Vector3(.22f, .035f, 4.2f), mat, rotation);
-            Cube(root, "Asphalt Spirit Rune Wing L", position - rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, -18f, 0f));
-            Cube(root, "Asphalt Spirit Rune Wing R", position + rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, 18f, 0f));
+            PropBox(root, "Asphalt Spirit Rune", position, new Vector3(.22f, .035f, 4.2f), mat, rotation);
+            PropBox(root, "Asphalt Spirit Rune Wing L", position - rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, -18f, 0f));
+            PropBox(root, "Asphalt Spirit Rune Wing R", position + rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, 18f, 0f));
+        }
+
+        private static void PropBox(Transform root, string name, Vector3 position,
+            Vector3 scale, Material material, Quaternion rotation)
+        {
+            if (props != null && props.TryAddBox(material, position, scale, rotation))
+                return;
+            Cube(root, name, position, scale, material, rotation);
         }
 
         private static void CreateLightTotem(Transform root, Vector3 position, Quaternion rotation, Material glow)
@@ -298,7 +316,7 @@ namespace Afareet.World
 
         private static void CreatePyramidCrown(Transform root, Vector3 position, float width, Material glow)
         {
-            Cube(root, "Pyramid Spirit Crown", position, new Vector3(width, .18f, width), glow, Quaternion.Euler(0f, 45f, 0f));
+            PropBox(root, "Pyramid Spirit Crown", position, new Vector3(width, .18f, width), glow, Quaternion.Euler(0f, 45f, 0f));
         }
 
         private static void CreatePyramid(Transform parent, Vector3 position, float size, Material material)

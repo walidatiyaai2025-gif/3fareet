@@ -4,6 +4,7 @@ using Afareet.CareerRuntime;
 using Afareet.CareerRuntime.Modes;
 using Afareet.Progression;
 using AudioSettings = Afareet.Vehicle.AudioSettings;
+using SoundBank = Afareet.Vehicle.SoundBank;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -64,6 +65,7 @@ namespace Afareet.UI.Menu
             overlay.screen = Screen.Home;
             overlay.status = string.Empty;
             overlay.panel.SetActive(true);
+            AudioSettings.SetMusicContext(AudioSettings.MusicContextMenu);
             overlay.Refresh();
         }
 
@@ -101,7 +103,25 @@ namespace Afareet.UI.Menu
 #if UNITY_EDITOR || UNITY_STANDALONE
             if (Input.GetMouseButtonDown(0))
                 HandlePoint(Input.mousePosition);
+            else
+                UpdateHover(Input.mousePosition);
 #endif
+        }
+
+        private int hoveredTarget = -1;
+
+        private void UpdateHover(Vector2 point)
+        {
+            var hovered = -1;
+            for (var i = 0; i < tapTargets.Count; i++)
+                if (MenuUiKit.Contains(tapTargets[i].rect, point))
+                {
+                    hovered = i;
+                    break;
+                }
+            if (hovered >= 0 && hovered != hoveredTarget)
+                AudioSettings.RequestUiSound(SoundBank.Id.UiHover);
+            hoveredTarget = hovered;
         }
 
         private void HandlePoint(Vector2 point)
@@ -199,6 +219,8 @@ namespace Afareet.UI.Menu
                     MenuUiKit.ButtonAltColor, 20,
                     MenuUiKit.L("رجوع", "BACK"), () =>
                     {
+                        AudioSettings.RequestUiSound(
+                            SoundBank.Id.UiBack, replaceClick: true);
                         screen = Screen.Home;
                         status = string.Empty;
                         Refresh();
@@ -220,6 +242,8 @@ namespace Afareet.UI.Menu
                 $"{mode.DisplayName(rtl)} — {StageCareerStore.SelectedStage.DisplayName(rtl)}",
                 MenuUiKit.ButtonColor, () =>
                 {
+                    AudioSettings.RequestUiSound(
+                        SoundBank.Id.UiConfirm, replaceClick: true);
                     CareerModesStore.ClearArmedContext();
                     Hide();
                     StageSelectOverlay.Show(canClose: true);
@@ -313,6 +337,8 @@ namespace Afareet.UI.Menu
                 var captured = mode;
                 tapTargets.Add((card.rectTransform, () =>
                 {
+                    AudioSettings.RequestUiSound(
+                        SoundBank.Id.UiConfirm, replaceClick: true);
                     CareerModesStore.SelectMode(captured.Key);
                     status = MenuUiKit.L(
                         $"اخترت {captured.DisplayName(true)} — دوس العب الآن من القائمة",
@@ -387,6 +413,8 @@ namespace Afareet.UI.Menu
                 var captured = cup;
                 tapTargets.Add((row.rectTransform, () =>
                 {
+                    AudioSettings.RequestUiSound(
+                        SoundBank.Id.UiConfirm, replaceClick: true);
                     var race = CareerModesStore.CupInProgressId == captured.Id
                         ? CareerModesStore.ContinueCup()
                         : CareerModesStore.StartCup(captured.Id);
@@ -443,7 +471,12 @@ namespace Afareet.UI.Menu
                         $"طوّر — {cost} عملة", $"UPGRADE — {cost}");
                     tapTargets.Add((button, () =>
                     {
-                        status = CareerModesStore.TryBuyUpgrade(captured)
+                        var bought = CareerModesStore.TryBuyUpgrade(captured);
+                        AudioSettings.RequestUiSound(
+                            bought ? SoundBank.Id.UiPurchase
+                                   : SoundBank.Id.UiError,
+                            replaceClick: true);
+                        status = bought
                             ? MenuUiKit.L("اتطوّر! هيبان في السباق الجاي",
                                           "UPGRADED! APPLIES NEXT RACE")
                             : MenuUiKit.L("عملات مش كفاية", "NOT ENOUGH COINS");
@@ -490,7 +523,15 @@ namespace Afareet.UI.Menu
                 var captured = paint;
                 tapTargets.Add((card.rectTransform, () =>
                 {
-                    status = CareerModesStore.TryBuyOrSelectPaint(captured.Id)
+                    var wasOwned = CareerModesStore.OwnsPaint(captured.Id);
+                    var applied =
+                        CareerModesStore.TryBuyOrSelectPaint(captured.Id);
+                    AudioSettings.RequestUiSound(
+                        !applied ? SoundBank.Id.UiError
+                        : wasOwned ? SoundBank.Id.UiEquip
+                        : SoundBank.Id.UiPurchase,
+                        replaceClick: true);
+                    status = applied
                         ? MenuUiKit.L("الدهان اتغيّر — هيبان في السباق الجاي",
                                       "PAINT APPLIED NEXT RACE")
                         : MenuUiKit.L("عملات مش كفاية", "NOT ENOUGH COINS");
@@ -504,6 +545,10 @@ namespace Afareet.UI.Menu
         private void Go(Screen next)
         {
             screen = next;
+            AudioSettings.SetMusicContext(
+                next == Screen.Garage || next == Screen.Paint
+                    ? AudioSettings.MusicContextGarage
+                    : AudioSettings.MusicContextMenu);
             status = string.Empty;
             Refresh();
         }

@@ -4,6 +4,7 @@ using Afareet.CareerRuntime;
 using Afareet.UI.Menu;
 using Afareet.Progression;
 using AudioSettings = Afareet.Vehicle.AudioSettings;
+using SoundBank = Afareet.Vehicle.SoundBank;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -457,7 +458,7 @@ namespace Afareet.UI
             }
             if (canClose && Contains(backButtonRect, screenPoint))
             {
-                AudioSettings.RequestUiClick();
+                AudioSettings.RequestUiSound(SoundBank.Id.UiBack);
                 Hide();
                 Closed?.Invoke();
                 return;
@@ -473,10 +474,10 @@ namespace Afareet.UI
 
         private void OnCardTapped(StageDefinition definition)
         {
-            AudioSettings.RequestUiClick();
             if (StageCareerStore.IsUnlocked(definition))
             {
                 armedPurchaseStageId = null;
+                AudioSettings.RequestUiSound(SoundBank.Id.UiConfirm);
                 if (StageCareerStore.TrySelectStage(definition.Id))
                 {
                     Hide();
@@ -487,6 +488,7 @@ namespace Afareet.UI
 
             if (!StageCareerStore.CanPurchase(definition))
             {
+                AudioSettings.RequestUiSound(SoundBank.Id.UiError);
                 armedPurchaseStageId = null;
                 statusLabel.text =
                     $"{RuntimeLocalization.Text("locked")}: " +
@@ -499,6 +501,7 @@ namespace Afareet.UI
 
             if (armedPurchaseStageId != definition.Id)
             {
+                AudioSettings.RequestUiSound(SoundBank.Id.UiConfirm);
                 armedPurchaseStageId = definition.Id;
                 statusLabel.text =
                     $"{definition.DisplayName(RuntimeLocalization.IsRtl)} — " +
@@ -510,11 +513,15 @@ namespace Afareet.UI
             armedPurchaseStageId = null;
             if (StageCareerStore.TryPurchaseStage(definition.Id))
             {
+                AudioSettings.RequestUiSound(SoundBank.Id.UiPurchase);
+                SoundBank.Play(SoundBank.Id.UnlockFanfare, .8f);
                 Refresh();
                 statusLabel.text =
                     $"{RuntimeLocalization.Text("unlocked")}: " +
                     definition.DisplayName(RuntimeLocalization.IsRtl);
             }
+            else
+                AudioSettings.RequestUiSound(SoundBank.Id.UiError);
         }
 
         private static Color AccentFor(StageDefinition definition)

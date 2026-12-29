@@ -3,12 +3,12 @@ using UnityEngine;
 namespace Afareet.Rendering.AdvancedGraphics
 {
     /// <summary>
-    /// Emissive bloom (threshold + soft knee, mip pyramid) + ACES
-    /// tonemapping + per-stage LUT colour grading + optional film grain.
-    /// Built-in pipeline OnRenderImage chain. The bootstrap only installs
-    /// this when the existing AfareetPostFxPass is absent, so the two
-    /// chains never stack; merge point is to fold these uniforms into
-    /// that pass if it becomes the single owner.
+    /// SUPERSEDED as a runtime chain: bloom/ACES/LUT grading is folded
+    /// into the single post owner, AfareetPostFxPass (see
+    /// StageGraphicsProfiles.PostMergeFor), and AdvancedGraphicsBootstrap
+    /// disables any instance of this component so the two chains never
+    /// stack. The class remains as the LUT generator the owner uses and
+    /// as a reference implementation of the advanced composite.
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public sealed class AdvancedPostFxPass : MonoBehaviour
@@ -86,12 +86,15 @@ namespace Afareet.Rendering.AdvancedGraphics
                 material = new Material(shader) { name = "AfareetAdvancedPost" };
         }
 
-        /// <summary>Procedural 32^3 LUT strip (1024x32), warm-neon identity grade.</summary>
-        private Texture2D EnsureLut()
+        private Texture2D EnsureLut() => lut ??= CreateLut();
+
+        /// <summary>Procedural 32^3 LUT strip (1024x32), warm-neon
+        /// identity grade. Shared with the single post owner
+        /// (AfareetPostFxPass), which caches its own instance.</summary>
+        public static Texture2D CreateLut()
         {
-            if (lut != null) return lut;
             const int size = 32;
-            lut = new Texture2D(size * size, size, TextureFormat.RGB24, false, true)
+            var lut = new Texture2D(size * size, size, TextureFormat.RGB24, false, true)
             {
                 name = "AfareetProceduralLut",
                 wrapMode = TextureWrapMode.Clamp,

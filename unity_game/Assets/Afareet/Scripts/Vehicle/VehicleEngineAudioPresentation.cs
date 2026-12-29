@@ -11,6 +11,9 @@ namespace Afareet.Vehicle
     /// culling/priority keep four cars inside the mix budget. The
     /// player also publishes the engine sidechain duck so music sits
     /// under a working engine between impact events.
+    /// Sound-wiring wave: layers/wind take generated SoundBank clips
+    /// when present (synth fallback, same crossfades); gear-shift and
+    /// throttle-lift backfire one-shots fire for the player.
     /// Voice budget: player 7 loops (6 engine + wind), each rival 5
     /// (idle and wind are listener-local and omitted for rivals).
     /// </summary>
@@ -24,6 +27,11 @@ namespace Afareet.Vehicle
         private AudioSource loadSource;
         private AudioSource nitroSource;
         private AudioSource windSource;
+        private AudioSource windHighSource;
+        private AudioSource oneShotSource;
+        private bool bankEngine;
+        private float previousThrottle;
+        private float nextBackfireTime;
         private bool isPlayer;
         private bool sourcesPaused;
         private bool voicesCulled;
@@ -50,18 +58,38 @@ namespace Afareet.Vehicle
             }
 
             isPlayer = gameObject.name.Contains("PLAYER HERO");
+            bankEngine = SoundBank.Has(SoundBank.Id.EngineLow);
             if (isPlayer)
-                idleSource = CreateLoopSource("Engine Idle Layer", ProceduralAudioSynth.EngineIdleLoop());
-            lowSource = CreateLoopSource("Engine Low Layer", ProceduralAudioSynth.EngineLowLoop());
-            midSource = CreateLoopSource("Engine Mid Layer", ProceduralAudioSynth.EngineMidLoop());
-            highSource = CreateLoopSource("Engine High Layer", ProceduralAudioSynth.EngineHighLoop());
-            loadSource = CreateLoopSource("Engine Load Layer", ProceduralAudioSynth.EngineLoadLoop());
-            nitroSource = CreateLoopSource("Engine Nitro Layer", ProceduralAudioSynth.EngineNitroLoop());
+                idleSource = CreateLoopSource("Engine Idle Layer",
+                    SoundBank.ClipOr(SoundBank.Id.EngineIdle, ProceduralAudioSynth.EngineIdleLoop()));
+            lowSource = CreateLoopSource("Engine Low Layer",
+                SoundBank.ClipOr(SoundBank.Id.EngineLow, ProceduralAudioSynth.EngineLowLoop()));
+            midSource = CreateLoopSource("Engine Mid Layer",
+                SoundBank.ClipOr(SoundBank.Id.EngineMid, ProceduralAudioSynth.EngineMidLoop()));
+            highSource = CreateLoopSource("Engine High Layer",
+                SoundBank.ClipOr(SoundBank.Id.EngineHigh, ProceduralAudioSynth.EngineHighLoop()));
+            loadSource = CreateLoopSource("Engine Load Layer",
+                SoundBank.ClipOr(SoundBank.Id.EngineLoad, ProceduralAudioSynth.EngineLoadLoop()));
+            nitroSource = CreateLoopSource("Engine Nitro Layer",
+                SoundBank.ClipOr(SoundBank.Id.EngineNitro, ProceduralAudioSynth.EngineNitroLoop()));
             if (isPlayer)
             {
-                windSource = CreateLoopSource("Wind Rush", ProceduralAudioSynth.WindLoop());
+                windSource = CreateLoopSource("Wind Rush",
+                    SoundBank.ClipOr(SoundBank.Id.WindLow, ProceduralAudioSynth.WindLoop()));
                 windSource.spatialBlend = 0f;
                 windSource.priority = 40;
+                // High-speed wind layer; null clip = low layer covers.
+                var windHighClip = SoundBank.Load(SoundBank.Id.WindHigh);
+                if (windHighClip != null)
+                {
+                    windHighSource = CreateLoopSource("Wind Rush High", windHighClip);
+                    windHighSource.spatialBlend = 0f;
+                    windHighSource.priority = 40;
+                }
+                oneShotSource = CreateLoopSource("Engine One Shots", null);
+                oneShotSource.loop = false;
+                oneShotSource.spatialBlend = 0f;
+                oneShotSource.priority = 24;
             }
             ForEachSource(source => source.Play());
         }
@@ -84,11 +112,35 @@ namespace Afareet.Vehicle
             var nitroActive = car.NitroActive && car.NitroEnergy > .01f;
             var mix = AudioMixPolicy.Engine(
                 car.SpeedKph, car.CurrentThrottleInput, nitroActive, isPlayer);
-            var settingsGain = AudioSettings.SfxGain;
+            // Generated engine loops run hot vs the synth mix.
+            var settingsGain = AudioSettings.SfxGain *
+                (bankEngine ? SoundBank.TrimFor(SoundBank.Id.EngineLow) : 1f);
             var dt = Time.unscaledDeltaTime;
 
             if (mix.Gear > lastGear && car.CurrentThrottleInput > .3f)
+            {
                 shiftDipRemaining = .12f;
+                if (isPlayer && oneShotSource != null)
+                {
+                    var shiftClip = SoundBank.Load(SoundBank.Id.GearShift);
+                    if (shiftClip != null)
+                        oneShotSource.PlayOneShot(
+                            shiftClip, .5f * AudioSettings.SfxGain);
+                }
+            }
+            if (isPlayer && oneShotSource != null &&
+                Time.unscaledTime >= nextBackfireTime &&
+                SoundEventPolicy.ShouldBackfire(
+                    previousThrottle, car.CurrentThrottleInput,
+                    car.SpeedKph, nitroActive))
+            {
+                nextBackfireTime = Time.unscaledTime + 1.2f;
+                var backfireClip = SoundBank.Load(SoundBank.Id.Backfire);
+                if (backfireClip != null)
+                    oneShotSource.PlayOneShot(
+                        backfireClip, .55f * AudioSettings.SfxGain);
+            }
+            previousThrottle = car.CurrentThrottleInput;
             lastGear = mix.Gear;
             shiftDipRemaining = Mathf.Max(0f, shiftDipRemaining - dt);
             var shiftPitchScale = shiftDipRemaining > 0f ? .92f : 1f;
@@ -104,12 +156,21 @@ namespace Afareet.Vehicle
 
             if (windSource != null)
             {
+                var windGain = AudioMixPolicy.WindGain(
+                    car.SpeedKph, nitroActive, true) * AudioSettings.SfxGain;
+                var highBlend = windHighSource != null
+                    ? SoundEventPolicy.WindHighBlend(car.SpeedKph)
+                    : 0f;
                 windSource.pitch = AudioMixPolicy.Smooth(
                     windSource.pitch, AudioMixPolicy.WindPitch(car.SpeedKph), dt, 2.5f);
                 windSource.volume = AudioMixPolicy.Smooth(
-                    windSource.volume,
-                    AudioMixPolicy.WindGain(car.SpeedKph, nitroActive, true) * settingsGain,
-                    dt, 3.5f);
+                    windSource.volume, windGain * (1f - highBlend), dt, 3.5f);
+                if (windHighSource != null)
+                {
+                    windHighSource.pitch = windSource.pitch;
+                    windHighSource.volume = AudioMixPolicy.Smooth(
+                        windHighSource.volume, windGain * highBlend, dt, 3.5f);
+                }
             }
 
             if (isPlayer)
@@ -173,6 +234,7 @@ namespace Afareet.Vehicle
             if (loadSource != null) action(loadSource);
             if (nitroSource != null) action(nitroSource);
             if (windSource != null) action(windSource);
+            if (windHighSource != null) action(windHighSource);
         }
 
         private AudioSource CreateLoopSource(string sourceName, AudioClip clip)

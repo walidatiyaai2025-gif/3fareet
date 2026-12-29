@@ -1,3 +1,4 @@
+using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 
 namespace Afareet.World
@@ -191,10 +192,19 @@ namespace Afareet.World
 
         // ---- environment ---------------------------------------------------
 
-        /// <summary>Road asphalt. Wet variant darkens and sharpens the
-        /// specular so streetlights streak (weather/post hook).</summary>
+        /// <summary>Road asphalt on Afareet/Pbr (procedural asphalt /
+        /// wet-road set, planar-reflection ready). Wet variant sets
+        /// _Wetness so streetlights streak. Falls back to the RuntimeLit
+        /// material below when the PBR shader is unavailable.</summary>
         public static Material Asphalt(bool wet = false)
         {
+            var pbr = PbrMaterialFactory.Create(
+                wet ? "EnvAsphaltWetPbr" : "EnvAsphaltPbr",
+                wet ? new Color(.10f, .11f, .15f) : new Color(.20f, .21f, .27f),
+                wet ? PbrSurface.WetRoad : PbrSurface.Asphalt,
+                wet ? 0.9f : 0.15f, .1f, wet ? .9f : .55f,
+                Color.black, new Vector2(3f, 6f), wet ? 0.85f : 0.4f);
+            if (pbr != null) return pbr;
             var p = RuntimeMaterials.LitParams.Create(
                 wet ? "EnvAsphaltWet" : "EnvAsphalt",
                 wet ? new Color(.07f, .08f, .11f) : new Color(.17f, .18f, .24f),
@@ -229,13 +239,23 @@ namespace Afareet.World
             return RuntimeMaterials.Lit(p);
         }
 
-        /// <summary>Building curtain glass (more opaque/reflective than
-        /// car glass; interiors are not modelled behind it).</summary>
-        public static Material BuildingGlass() => RuntimeMaterials.Glass(
-            "EnvBuildingGlass",
-            new Color(.03f, .09f, .16f, .62f),
-            new Color(.30f, .50f, .78f),
-            fresnelPower: 2.0f, smoothness: .98f);
+        /// <summary>Building curtain glass on Afareet/Pbr (glass set +
+        /// planar reflection; opaque, interiors are not modelled behind
+        /// it). Falls back to the transparent AfareetGlass material when
+        /// the PBR shader is unavailable.</summary>
+        public static Material BuildingGlass()
+        {
+            var pbr = PbrMaterialFactory.Create(
+                "EnvBuildingGlassPbr", new Color(.06f, .14f, .22f),
+                PbrSurface.Glass, 0.35f, .1f, .95f,
+                Color.black, Vector2.one, 0.9f);
+            if (pbr != null) return pbr;
+            return RuntimeMaterials.Glass(
+                "EnvBuildingGlass",
+                new Color(.03f, .09f, .16f, .62f),
+                new Color(.30f, .50f, .78f),
+                fresnelPower: 2.0f, smoothness: .98f);
+        }
 
         public static Material Sandstone(Color tint)
         {

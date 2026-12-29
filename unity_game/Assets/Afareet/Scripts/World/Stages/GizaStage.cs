@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -232,6 +233,14 @@ namespace Afareet.World.Stages
             var frames = ComputeFrames(route);
             var palette = new Palette();
             var batches = new BatchSet();
+            // Advanced graphics: palm fronds/trunks, reflector glow,
+            // rocks and scrub register as GPU instances on Mid+ tiers;
+            // Low / no-instancing keeps the merged batches (fallback).
+            var props = new InstancedPropCollector(StageId);
+            batches.EnableInstancing(props,
+                new[] { palette.PalmFrond, palette.PalmFrondDry, palette.AmberGlow },
+                new[] { palette.PalmTrunk, palette.Scrub },
+                new[] { palette.Rock, palette.AmberGlow });
 
             BuildGroundAndSky(batches, palette);
             BuildRoad(batches, palette, route, frames);
@@ -256,6 +265,7 @@ namespace Afareet.World.Stages
             BuildStartGantry(batches, palette, route[0], frames[0]);
 
             var stats = batches.Flush(root);
+            props.Flush();
             Debug.Log(
                 $"AFAREET_GIZA_STAGE_ACTIVE id={StageId} difficulty={Difficulty} " +
                 $"waypoints={track.Waypoints.Count} length={RouteLength(route):0}m " +
@@ -345,8 +355,15 @@ namespace Afareet.World.Stages
 
         private sealed class Palette
         {
-            public readonly Material Asphalt = Lit(new Color(.23f, .20f, .19f), .05f, .35f);
-            public readonly Material SandShoulder = Lit(new Color(.76f, .58f, .36f), 0f, .12f);
+            public readonly Material Asphalt = Pbr("GizaRoadPbr",
+                new Color(.23f, .20f, .19f), PbrSurface.Asphalt,
+                StageGraphicsProfiles.ForStage(StageId).RoadWetness,
+                .05f, .4f, Color.black, Vector2.one, 0.25f)
+                ?? Lit(new Color(.23f, .20f, .19f), .05f, .35f);
+            public readonly Material SandShoulder = Pbr("GizaSandPbr",
+                new Color(.76f, .58f, .36f), PbrSurface.DesertSand,
+                0f, 0f, .12f, Color.black, Vector2.one, 0.1f)
+                ?? Lit(new Color(.76f, .58f, .36f), 0f, .12f);
             public readonly Material DesertFloor = Lit(new Color(.80f, .62f, .40f), 0f, .10f);
             public readonly Material Plateau = Lit(new Color(.70f, .53f, .34f), 0f, .14f);
             public readonly Material DuneLight = Lit(new Color(.85f, .66f, .42f), 0f, .10f);
@@ -383,6 +400,14 @@ namespace Afareet.World.Stages
 
             private static Material Glow(Color color, float strength) =>
                 RuntimeMaterials.Lit(color, .1f, .6f, strength);
+
+            // Afareet/Pbr + procedural set; null (shader missing) falls
+            // back to the Lit material at each call site.
+            private static Material Pbr(string name, Color color, PbrSurface surface,
+                float wetness, float metallic, float smoothness,
+                Color emission, Vector2 tiling, float reflection) =>
+                PbrMaterialFactory.Create(name, color, surface, wetness,
+                    metallic, smoothness, emission, tiling, reflection);
         }
 
         // ------------------------------------------------------------------
@@ -1222,12 +1247,29 @@ namespace Afareet.World.Stages
         {
             private readonly Dictionary<Material, MeshBatch> batches =
                 new Dictionary<Material, MeshBatch>();
+            private InstancedPropCollector props;
+            private HashSet<Material> instancedBoxes;
+            private HashSet<Material> instancedCylinders;
+            private HashSet<Material> instancedSpheres;
+
+            public void EnableInstancing(InstancedPropCollector collector,
+                Material[] boxMaterials, Material[] cylinderMaterials,
+                Material[] sphereMaterials)
+            {
+                props = collector;
+                instancedBoxes = new HashSet<Material>(boxMaterials);
+                instancedCylinders = new HashSet<Material>(cylinderMaterials);
+                instancedSpheres = new HashSet<Material>(sphereMaterials);
+            }
 
             public MeshBatch For(Material material)
             {
                 if (!batches.TryGetValue(material, out var batch))
                 {
-                    batch = new MeshBatch(material);
+                    batch = new MeshBatch(material, props,
+                        instancedBoxes != null && instancedBoxes.Contains(material),
+                        instancedCylinders != null && instancedCylinders.Contains(material),
+                        instancedSpheres != null && instancedSpheres.Contains(material));
                     batches.Add(material, batch);
                 }
                 return batch;
@@ -1249,11 +1291,25 @@ namespace Afareet.World.Stages
         private sealed class MeshBatch
         {
             private readonly Material material;
+            private readonly InstancedPropCollector props;
+            private readonly bool instanceBoxes;
+            private readonly bool instanceCylinders;
+            private readonly bool instanceSpheres;
             private readonly List<Vector3> vertices = new List<Vector3>(4096);
             private readonly List<Vector3> normals = new List<Vector3>(4096);
+            private readonly List<Vector2> uvs = new List<Vector2>(4096);
             private readonly List<int> triangles = new List<int>(8192);
 
-            public MeshBatch(Material material) => this.material = material;
+            public MeshBatch(Material material, InstancedPropCollector props = null,
+                bool instanceBoxes = false, bool instanceCylinders = false,
+                bool instanceSpheres = false)
+            {
+                this.material = material;
+                this.props = props;
+                this.instanceBoxes = instanceBoxes;
+                this.instanceCylinders = instanceCylinders;
+                this.instanceSpheres = instanceSpheres;
+            }
 
             public int Flush(Transform root)
             {
@@ -1263,6 +1319,8 @@ namespace Afareet.World.Stages
                     mesh.indexFormat = IndexFormat.UInt32;
                 mesh.SetVertices(vertices);
                 mesh.SetNormals(normals);
+                mesh.SetUVs(0, uvs);
+                mesh.RecalculateTangents();
                 mesh.SetTriangles(triangles, 0);
                 mesh.RecalculateBounds();
 
@@ -1282,6 +1340,9 @@ namespace Afareet.World.Stages
                 var start = vertices.Count;
                 vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
                 for (var i = 0; i < 4; i++) normals.Add(normal);
+                // World-planar UVs so PBR road/sand gets texture detail.
+                uvs.Add(PlanarUv(a, normal)); uvs.Add(PlanarUv(b, normal));
+                uvs.Add(PlanarUv(c, normal)); uvs.Add(PlanarUv(d, normal));
                 triangles.Add(start); triangles.Add(start + 1); triangles.Add(start + 2);
                 triangles.Add(start); triangles.Add(start + 2); triangles.Add(start + 3);
             }
@@ -1292,11 +1353,27 @@ namespace Afareet.World.Stages
                 var start = vertices.Count;
                 vertices.Add(a); vertices.Add(b); vertices.Add(c);
                 normals.Add(normal); normals.Add(normal); normals.Add(normal);
+                uvs.Add(PlanarUv(a, normal)); uvs.Add(PlanarUv(b, normal));
+                uvs.Add(PlanarUv(c, normal));
                 triangles.Add(start); triangles.Add(start + 1); triangles.Add(start + 2);
+            }
+
+            private static Vector2 PlanarUv(Vector3 p, Vector3 normal)
+            {
+                const float scale = 0.25f; // one texture tile per 4 m
+                var ax = Mathf.Abs(normal.x);
+                var ay = Mathf.Abs(normal.y);
+                var az = Mathf.Abs(normal.z);
+                if (ay >= ax && ay >= az) return new Vector2(p.x, p.z) * scale;
+                if (az >= ax) return new Vector2(p.x, p.y) * scale;
+                return new Vector2(p.z, p.y) * scale;
             }
 
             public void AddBox(Vector3 center, Vector3 size, Quaternion rotation)
             {
+                if (instanceBoxes && props != null &&
+                    props.TryAddBox(material, center, size, rotation))
+                    return;
                 var hx = size.x * .5f;
                 var hy = size.y * .5f;
                 var hz = size.z * .5f;
@@ -1401,6 +1478,10 @@ namespace Afareet.World.Stages
             public void AddCylinderBetween(
                 Vector3 from, Vector3 to, float radiusFrom, float radiusTo, int segments)
             {
+                if (instanceCylinders && props != null &&
+                    props.TryAddCylinder(material, from, to,
+                        (radiusFrom + radiusTo) * 0.5f))
+                    return;
                 var axis = (to - from).normalized;
                 var helper = Mathf.Abs(Vector3.Dot(axis, Vector3.up)) > .9f
                     ? Vector3.right
@@ -1420,6 +1501,9 @@ namespace Afareet.World.Stages
 
             public void AddSphere(Vector3 center, Vector3 radii, int segments, int rings)
             {
+                if (instanceSpheres && props != null &&
+                    props.TryAddSphere(material, center, radii))
+                    return;
                 for (var ring = 0; ring < rings; ring++)
                 {
                     var v0 = ring / (float)rings * Mathf.PI;

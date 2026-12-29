@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -221,6 +222,15 @@ namespace Afareet.World.Stages
             var frames = RouteFrames(route);
             var palette = new Palette();
             var batch = new MeshBatch();
+            // Advanced graphics: repeated props (lamp lanterns, windows,
+            // palm trunks...) register as GPU instances on Mid+ tiers;
+            // on Low / without instancing support the collector stays
+            // inactive and the merged batch below is the fallback.
+            var props = new InstancedPropCollector(StageId);
+            batch.EnableInstancing(props,
+                new[] { palette.LampGlow, palette.WindowWarm, palette.WindowDim, palette.WindowCyan, palette.ShopGlow, palette.DateFruit, palette.RailingIron },
+                new[] { palette.PalmTrunk, palette.PalmTrunkDark, palette.LampIron },
+                new[] { palette.LampIron });
 
             BuildGroundAndRiver(batch, palette);
             BuildRoad(batch, palette, route, frames);
@@ -231,6 +241,7 @@ namespace Afareet.World.Stages
             BuildFarBankAndIsland(batch, palette);
             BuildGatesAndGantry(batch, palette, route, frames);
             batch.Flush(root, "Nile Corniche Merged");
+            props.Flush();
 
             BuildWaypointsAndCollision(root, track, route, frames);
             BuildFeluccas(root, palette);
@@ -1124,7 +1135,11 @@ namespace Afareet.World.Stages
 
         private sealed class Palette
         {
-            public readonly Material Asphalt = Lit(new Color(0.16f, 0.17f, 0.22f), 0.10f, 0.55f);
+            public readonly Material Asphalt = Pbr("CornicheRoadPbr",
+                new Color(0.16f, 0.17f, 0.22f), PbrSurface.WetRoad,
+                StageGraphicsProfiles.ForStage(StageId).RoadWetness,
+                0.10f, 0.85f, Color.black, Vector2.one, 0.85f)
+                ?? Lit(new Color(0.16f, 0.17f, 0.22f), 0.10f, 0.55f);
             public readonly Material Gutter = Lit(new Color(0.10f, 0.11f, 0.15f), 0.05f, 0.40f);
             public readonly Material DrainDark = Lit(new Color(0.07f, 0.08f, 0.11f), 0.30f, 0.45f);
             public readonly Material EdgeLine = Lit(new Color(0.92f, 0.90f, 0.82f), 0f, 0.35f, 0.38f);
@@ -1138,7 +1153,11 @@ namespace Afareet.World.Stages
             public readonly Material ParkGreen = Lit(new Color(0.13f, 0.30f, 0.18f), 0f, 0.20f);
             public readonly Material IslandGreen = Lit(new Color(0.11f, 0.27f, 0.17f), 0f, 0.22f);
             public readonly Material QuayStone = Lit(new Color(0.46f, 0.40f, 0.36f), 0.03f, 0.36f);
-            public readonly Material Water = Lit(new Color(0.05f, 0.20f, 0.30f), 0.65f, 0.92f, 0.16f);
+            public readonly Material Water = Pbr("NileWaterPbr",
+                new Color(0.05f, 0.20f, 0.30f), PbrSurface.Water, 1f,
+                0f, 0.95f, new Color(0.05f, 0.20f, 0.30f) * 0.16f,
+                new Vector2(0.35f, 0.35f), 1f)
+                ?? Lit(new Color(0.05f, 0.20f, 0.30f), 0.65f, 0.92f, 0.16f);
             public readonly Material StreakGold = Lit(new Color(1f, 0.62f, 0.22f), 0.2f, 0.8f, 1.5f);
             public readonly Material StreakCyan = Lit(new Color(0.20f, 0.80f, 0.95f), 0.2f, 0.8f, 1.3f);
             public readonly Material StreakMagenta = Lit(new Color(0.95f, 0.30f, 0.65f), 0.2f, 0.8f, 1.2f);
@@ -1177,7 +1196,10 @@ namespace Afareet.World.Stages
             public readonly Material Sail = Lit(new Color(0.96f, 0.90f, 0.78f), 0f, 0.30f, 0.42f);
             public readonly Material SailShade = Lit(new Color(0.82f, 0.74f, 0.60f), 0f, 0.30f, 0.30f);
             public readonly Material Rigging = Lit(new Color(0.12f, 0.11f, 0.12f), 0f, 0.30f);
-            public readonly Material CarGlass = Lit(new Color(0.12f, 0.20f, 0.30f), 0.60f, 0.85f);
+            public readonly Material CarGlass = Pbr("CornicheGlassPbr",
+                new Color(0.12f, 0.20f, 0.30f), PbrSurface.Glass, 0.5f,
+                0.10f, 0.92f, Color.black, Vector2.one, 0.9f)
+                ?? Lit(new Color(0.12f, 0.20f, 0.30f), 0.60f, 0.85f);
 
             public readonly Material[] Facades =
             {
@@ -1198,6 +1220,14 @@ namespace Afareet.World.Stages
 
             private static Material Lit(Color color, float metallic, float smoothness, float emission = 0f) =>
                 RuntimeMaterials.Lit(color, metallic, smoothness, emission);
+
+            // Afareet/Pbr + procedural set; null (shader missing) falls
+            // back to the Lit material at each call site.
+            private static Material Pbr(string name, Color color, PbrSurface surface,
+                float wetness, float metallic, float smoothness,
+                Color emission, Vector2 tiling, float reflection) =>
+                PbrMaterialFactory.Create(name, color, surface, wetness,
+                    metallic, smoothness, emission, tiling, reflection);
         }
 
         // ------------------------------------------------------------------
@@ -1210,10 +1240,28 @@ namespace Afareet.World.Stages
             {
                 public readonly List<Vector3> Vertices = new();
                 public readonly List<Vector3> Normals = new();
+                public readonly List<Vector2> Uvs = new();
                 public readonly List<int> Triangles = new();
             }
 
             private readonly Dictionary<Material, Data> byMaterial = new();
+            private InstancedPropCollector props;
+            private HashSet<Material> instancedBoxes;
+            private HashSet<Material> instancedCylinders;
+            private HashSet<Material> instancedCones;
+
+            /// <summary>Route boxes/cylinders/cones in the given prop
+            /// materials through GPU instancing when the collector is
+            /// active; everything else keeps merging as before.</summary>
+            public void EnableInstancing(InstancedPropCollector collector,
+                Material[] boxMaterials, Material[] cylinderMaterials,
+                Material[] coneMaterials)
+            {
+                props = collector;
+                instancedBoxes = new HashSet<Material>(boxMaterials);
+                instancedCylinders = new HashSet<Material>(cylinderMaterials);
+                instancedCones = new HashSet<Material>(coneMaterials);
+            }
 
             private Data For(Material material)
             {
@@ -1238,6 +1286,12 @@ namespace Afareet.World.Stages
                 data.Normals.Add(normal);
                 data.Normals.Add(normal);
                 data.Normals.Add(normal);
+                // World-planar UVs (dominant axis) so PBR road/water/
+                // glass materials get real texture detail on merged
+                // geometry; unmapped Lit materials ignore them.
+                data.Uvs.Add(PlanarUv(a, normal));
+                data.Uvs.Add(PlanarUv(b, normal));
+                data.Uvs.Add(PlanarUv(c, normal));
                 data.Triangles.Add(start);
                 data.Triangles.Add(start + 1);
                 data.Triangles.Add(start + 2);
@@ -1249,6 +1303,9 @@ namespace Afareet.World.Stages
                 data.Normals.Add(-normal);
                 data.Normals.Add(-normal);
                 data.Normals.Add(-normal);
+                data.Uvs.Add(PlanarUv(a, normal));
+                data.Uvs.Add(PlanarUv(c, normal));
+                data.Uvs.Add(PlanarUv(b, normal));
                 data.Triangles.Add(back);
                 data.Triangles.Add(back + 1);
                 data.Triangles.Add(back + 2);
@@ -1269,8 +1326,22 @@ namespace Afareet.World.Stages
                 }
             }
 
+            private static Vector2 PlanarUv(Vector3 p, Vector3 normal)
+            {
+                const float scale = 0.25f; // one texture tile per 4 m
+                var ax = Mathf.Abs(normal.x);
+                var ay = Mathf.Abs(normal.y);
+                var az = Mathf.Abs(normal.z);
+                if (ay >= ax && ay >= az) return new Vector2(p.x, p.z) * scale;
+                if (az >= ax) return new Vector2(p.x, p.y) * scale;
+                return new Vector2(p.z, p.y) * scale;
+            }
+
             public void AddBox(Material material, Vector3 centre, Vector3 size, Quaternion rotation)
             {
+                if (props != null && instancedBoxes.Contains(material) &&
+                    props.TryAddBox(material, centre, size, rotation))
+                    return;
                 var h = size * 0.5f;
                 var corners = new Vector3[8];
                 for (var i = 0; i < 8; i++)
@@ -1310,6 +1381,9 @@ namespace Afareet.World.Stages
             public void AddCylinder(
                 Material material, Vector3 from, Vector3 to, float radius, int sides)
             {
+                if (props != null && instancedCylinders.Contains(material) &&
+                    props.TryAddCylinder(material, from, to, radius))
+                    return;
                 var axis = to - from;
                 if (axis.sqrMagnitude < 0.0001f) return;
                 axis.Normalize();
@@ -1332,6 +1406,9 @@ namespace Afareet.World.Stages
             public void AddCone(
                 Material material, Vector3 baseCentre, float radius, float height, int sides)
             {
+                if (props != null && instancedCones.Contains(material) &&
+                    props.TryAddCone(material, baseCentre, radius, height))
+                    return;
                 var apex = baseCentre + Vector3.up * height;
                 for (var s = 0; s < sides; s++)
                 {
@@ -1378,6 +1455,8 @@ namespace Afareet.World.Stages
                     };
                     mesh.SetVertices(data.Vertices);
                     mesh.SetNormals(data.Normals);
+                    mesh.SetUVs(0, data.Uvs);
+                    mesh.RecalculateTangents();
                     mesh.SetTriangles(data.Triangles, 0);
                     mesh.RecalculateBounds();
 

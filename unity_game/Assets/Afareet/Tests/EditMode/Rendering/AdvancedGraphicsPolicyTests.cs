@@ -86,6 +86,81 @@ namespace Afareet.Tests.Rendering
         }
 
         [Test]
+        public void StageProfilesPinReflectionPlaneAndWetness()
+        {
+            var corniche = StageGraphicsProfiles.ForStage("nile_corniche");
+            Assert.That(corniche.ReflectionPlaneY,
+                Is.EqualTo(StageGraphicsProfiles.NileWaterY));
+            Assert.That(corniche.RoadWetness, Is.GreaterThan(0.5f));
+            Assert.That(corniche.WetRoadSurface, Is.True);
+
+            var downtown = StageGraphicsProfiles.ForStage("downtown");
+            Assert.That(downtown.ReflectionPlaneY, Is.EqualTo(0f));
+            Assert.That(downtown.WetRoadSurface, Is.True);
+
+            var ring = StageGraphicsProfiles.ForStage("ring_road");
+            Assert.That(ring.RoadWetness, Is.EqualTo(1f));
+            Assert.That(ring.WetRoadSurface, Is.True);
+
+            var giza = StageGraphicsProfiles.ForStage("giza");
+            Assert.That(giza.RoadWetness, Is.EqualTo(0f));
+            Assert.That(giza.WetRoadSurface, Is.False);
+
+            var unknown = StageGraphicsProfiles.ForStage("nope");
+            Assert.That(unknown.StageId, Is.EqualTo("cairo_night"));
+            Assert.That(StageGraphicsProfiles.ForStage(null).StageId,
+                Is.EqualTo("cairo_night"));
+        }
+
+        [Test]
+        public void InstancingGateKeepsLowAndUnsupportedOnFallbackMeshes()
+        {
+            Assert.That(StageGraphicsProfiles.UseInstancing(
+                MobileRenderTier.Low, supportsInstancing: true), Is.False);
+            Assert.That(StageGraphicsProfiles.UseInstancing(
+                MobileRenderTier.High, supportsInstancing: false), Is.False);
+            foreach (var tier in new[]
+                     { MobileRenderTier.Mid, MobileRenderTier.High, MobileRenderTier.Ultra })
+                Assert.That(StageGraphicsProfiles.UseInstancing(
+                    tier, supportsInstancing: true), Is.True, tier.ToString());
+        }
+
+        [Test]
+        public void PostMergeScalesAcesLutAndBloomByTier()
+        {
+            var low = StageGraphicsProfiles.PostMergeFor(
+                MobileRenderTier.Low, "cairo_night");
+            Assert.That(low.BloomIntensityScale, Is.EqualTo(0f));
+            Assert.That(low.AcesAmount, Is.InRange(0.01f, 0.99f));
+            Assert.That(low.LutAmount, Is.InRange(0.01f, 0.99f));
+            Assert.That(low.FilmGrain, Is.EqualTo(0f));
+
+            var high = StageGraphicsProfiles.PostMergeFor(
+                MobileRenderTier.High, "cairo_night");
+            Assert.That(high.AcesAmount, Is.EqualTo(1f));
+            Assert.That(high.LutAmount, Is.EqualTo(1f));
+            // Normalised against the High/cairo baseline: owner bloom
+            // intensity survives roughly intact.
+            Assert.That(high.BloomIntensityScale, Is.InRange(0.9f, 1.1f));
+            Assert.That(high.BloomThresholdOffset, Is.EqualTo(0f).Within(0.001f));
+
+            var mid = StageGraphicsProfiles.PostMergeFor(
+                MobileRenderTier.Mid, "ring_road");
+            Assert.That(mid.BloomIntensityScale, Is.InRange(0.35f, 1.25f));
+            Assert.That(mid.BloomThresholdOffset, Is.GreaterThan(0f));
+
+            foreach (var stage in new[]
+                     { "cairo_night", "nile_corniche", "downtown", "giza", "ring_road" })
+            {
+                var merge = StageGraphicsProfiles.PostMergeFor(
+                    MobileRenderTier.Ultra, stage);
+                Assert.That(merge.BloomIntensityScale,
+                    Is.InRange(0.35f, 1.25f), stage);
+                Assert.That(merge.AcesAmount, Is.EqualTo(1f), stage);
+            }
+        }
+
+        [Test]
         public void UnknownStageFallsBackToCairoNight()
         {
             Assert.That(AdvancedGraphicsPolicy.GradeForStage("nope").StageId,

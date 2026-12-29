@@ -6,7 +6,9 @@ namespace Afareet.Vehicle
     /// AAA audio wave driving SFX: tire skid (drift / hard braking /
     /// loaded cornering), nitro rush + activation burst, continuous
     /// wall scrape that follows slide severity, and soft/hard collision
-    /// thuds selected by impact severity — all intensity-scaled by
+    /// thuds selected by impact severity (light/medium/heavy bank
+    /// tiers + metal/glass layers, kerb/bump thumps below crash
+    /// speed, handbrake scrub, boost-pad pickup) — intensity-scaled by
     /// AudioMixPolicy, synthesized by ProceduralAudioSynth (no samples),
     /// with persisted volumes, shared pause truth, rival voice culling
     /// and music ducking on impacts and nitro bursts.
@@ -27,14 +29,19 @@ namespace Afareet.Vehicle
         private float nextPriorityScan;
         private float scrapeTargetGain;
         private float scrapeTargetPitch = 1f;
+        private bool driftWasActive;
+        private ArcadeSurfaceKind previousSurface = ArcadeSurfaceKind.Asphalt;
 
         private void Awake()
         {
             car = GetComponent<ArcadeCarController>();
             isPlayer = gameObject.name.Contains("PLAYER HERO");
-            skidSource = CreateLoop("Tire Skid SFX", ProceduralAudioSynth.SkidLoop());
-            nitroSource = CreateLoop("Nitro SFX", ProceduralAudioSynth.NitroRushLoop());
-            scrapeSource = CreateLoop("Scrape SFX", ProceduralAudioSynth.ScrapeLoop());
+            skidSource = CreateLoop("Tire Skid SFX",
+                SoundBank.ClipOr(SoundBank.Id.SkidDrift, ProceduralAudioSynth.SkidLoop()));
+            nitroSource = CreateLoop("Nitro SFX",
+                SoundBank.ClipOr(SoundBank.Id.NitroLoop, ProceduralAudioSynth.NitroRushLoop()));
+            scrapeSource = CreateLoop("Scrape SFX",
+                SoundBank.ClipOr(SoundBank.Id.Scrape, ProceduralAudioSynth.ScrapeLoop()));
             oneShotSource = CreateSource("Driving One Shots");
             skidSource.Play();
             nitroSource.Play();
@@ -81,11 +88,35 @@ namespace Afareet.Vehicle
             {
                 oneShotSource.pitch = 1f;
                 oneShotSource.PlayOneShot(
-                    ProceduralAudioSynth.NitroBurst(),
+                    SoundBank.ClipOr(SoundBank.Id.NitroBoost,
+                        ProceduralAudioSynth.NitroBurst()),
                     .26f * settingsGain * (isPlayer ? 1f : .5f));
                 if (isPlayer) AudioSettings.RequestMusicDuck(.35f, .30f);
             }
             nitroWasActive = nitroActive;
+
+            // Handbrake/drift scrub on drift-input edge at speed
+            // (the skid loop then sustains it).
+            var driftActive = car.CurrentDriftInput &&
+                Mathf.Abs(car.SpeedKph) > 25f;
+            if (driftActive && !driftWasActive)
+            {
+                var handbrakeClip = SoundBank.Load(SoundBank.Id.Handbrake);
+                if (handbrakeClip != null)
+                {
+                    oneShotSource.pitch = 1f;
+                    oneShotSource.PlayOneShot(handbrakeClip,
+                        .5f * settingsGain * (isPlayer ? 1f : .5f));
+                }
+            }
+            driftWasActive = driftActive;
+
+            // Boost pad = the game's power-up pickup moment.
+            var surface = car.CurrentSurface;
+            if (surface == ArcadeSurfaceKind.Boost &&
+                previousSurface != ArcadeSurfaceKind.Boost && isPlayer)
+                SoundBank.Play(SoundBank.Id.PowerupPickup, .8f);
+            previousSurface = surface;
         }
 
         private void OnCollisionEnter(Collision collision)
@@ -94,17 +125,43 @@ namespace Afareet.Vehicle
             if (Time.unscaledTime < nextImpactTime) return;
 
             var impactSpeed = collision.relativeVelocity.magnitude;
-            if (impactSpeed < 3.5f) return;
+            if (impactSpeed < SoundEventPolicy.KerbMinSpeedMps) return;
 
             var mix = AudioMixPolicy.Impact(impactSpeed);
             nextImpactTime = Time.unscaledTime + mix.CooldownSeconds;
             oneShotSource.pitch = mix.Pitch;
-            // Severity picks the thud body: light knock vs deep crash.
-            var clip = mix.Severity01 >= .45f
-                ? ProceduralAudioSynth.ImpactHard()
-                : ProceduralAudioSynth.ImpactSoft();
-            oneShotSource.PlayOneShot(
-                clip, mix.Gain * AudioSettings.SfxGain * (isPlayer ? 1f : .55f));
+            var gain = mix.Gain * AudioSettings.SfxGain * (isPlayer ? 1f : .55f);
+
+            // Low-speed contact: kerb / speed-bump thump, no duck.
+            var crashId = SoundEventPolicy.CrashId(impactSpeed);
+            if (crashId == null)
+            {
+                var kerbClip = SoundBank.Load(
+                    SoundEventPolicy.KerbId(impactSpeed));
+                if (kerbClip != null)
+                    oneShotSource.PlayOneShot(kerbClip, gain * 1.4f);
+                return;
+            }
+
+            // Crash tier body (bank) with synth severity fallback,
+            // metal crunch layered on medium+, glass on heavy.
+            var clip = SoundBank.ClipOr(crashId,
+                mix.Severity01 >= .45f
+                    ? ProceduralAudioSynth.ImpactHard()
+                    : ProceduralAudioSynth.ImpactSoft());
+            oneShotSource.PlayOneShot(clip, gain);
+            if (SoundEventPolicy.LayerMetal(impactSpeed))
+            {
+                var metalClip = SoundBank.Load(SoundBank.Id.MetalCrunch);
+                if (metalClip != null)
+                    oneShotSource.PlayOneShot(metalClip, gain * .7f);
+            }
+            if (SoundEventPolicy.LayerGlass(impactSpeed))
+            {
+                var glassClip = SoundBank.Load(SoundBank.Id.Glass);
+                if (glassClip != null)
+                    oneShotSource.PlayOneShot(glassClip, gain * .8f);
+            }
             if (isPlayer) AudioSettings.RequestMusicDuck(mix.Duck01, mix.DuckSeconds);
         }
 

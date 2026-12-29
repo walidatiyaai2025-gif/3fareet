@@ -343,7 +343,7 @@ namespace Afareet.UI
 
             if (RaceUiPresentationPolicy.CanPause(race.Phase, race.IsPaused) && Contains(pauseButtonRect, screenPoint))
             {
-                AudioSettings.RequestUiClick();
+                // Pause sound fires from Bootstrap's PauseChanged hook.
                 race.SetPaused(true);
                 return;
             }
@@ -360,7 +360,7 @@ namespace Afareet.UI
                 // Garage equip: applies to the next race spawn; the car
                 // already on track keeps its livery until then.
                 PlayerProfileStore.EquipNextOwnedVehicle();
-                AudioSettings.RequestUiClick();
+                AudioSettings.RequestUiSound(SoundBank.Id.UiEquip);
                 return;
             }
 
@@ -388,21 +388,21 @@ namespace Afareet.UI
 
             if (RaceUiPresentationPolicy.CanResume(race.Phase, race.IsPaused) && Contains(resumeButtonRect, screenPoint))
             {
-                AudioSettings.RequestUiClick();
+                // Resume sound fires from Bootstrap's PauseChanged hook.
                 race.SetPaused(false);
                 return;
             }
 
             if (race.IsPaused && Contains(pauseRestartButtonRect, screenPoint))
             {
-                AudioSettings.RequestUiClick();
+                AudioSettings.RequestUiSound(SoundBank.Id.UiConfirm);
                 race.RestartRace();
                 return;
             }
 
             if (race.IsPaused && Contains(pauseStagesButtonRect, screenPoint))
             {
-                AudioSettings.RequestUiClick();
+                AudioSettings.RequestUiSound(SoundBank.Id.UiBack);
                 StageSelectOverlay.Show(canClose: true);
                 return;
             }
@@ -410,14 +410,14 @@ namespace Afareet.UI
             if (RaceUiPresentationPolicy.CanRestart(race.Phase) &&
                 Contains(resultsStagesButtonRect, screenPoint))
             {
-                AudioSettings.RequestUiClick();
+                AudioSettings.RequestUiSound(SoundBank.Id.UiBack);
                 StageSelectOverlay.Show(canClose: true);
                 return;
             }
 
             if (RaceUiPresentationPolicy.CanRestart(race.Phase) && Contains(restartButtonRect, screenPoint))
             {
-                AudioSettings.RequestUiClick();
+                AudioSettings.RequestUiSound(SoundBank.Id.UiConfirm);
                 race.RestartRace();
             }
         }

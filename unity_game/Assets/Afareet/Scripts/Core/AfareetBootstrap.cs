@@ -5,6 +5,7 @@ using Afareet.CareerRuntime;
 using Afareet.CareerRuntime.Modes;
 using Afareet.Progression;
 using Afareet.Rendering;
+using Afareet.Rendering.AdvancedGraphics;
 using Afareet.Race;
 using Afareet.Race.AI;
 using Afareet.Traffic;
@@ -206,6 +207,9 @@ namespace Afareet.Core
             // stage (not just the persisted selection, which can differ
             // after a fallback build).
             AfareetPostFxPass.SetStageId(definition.Id);
+            // Advanced graphics: drop the previous stage's instanced
+            // props before builders register this stage's.
+            AdvancedGraphicsBootstrap.Instance?.ClearStageProps();
             // Traffic: stage density x mode scale x quality tier budget
             // (Low 0.45x .. Ultra 1.0x) so weak devices shed traffic.
             var trafficScale = MobileRenderQualityController.HasAppliedTier
@@ -258,6 +262,10 @@ namespace Afareet.Core
             photoMode.Configure(race, player);
 
             CreateCamera(player.transform, cameraConfig);
+            // Advanced graphics at race start: per-stage reflection
+            // plane (Nile water level / road), grade, and volumetric
+            // cones around the lamps the stage just spawned.
+            AdvancedGraphicsBootstrap.Instance?.SetStage(definition.Id);
             hud = gameObject.AddComponent<PrototypeHud>();
             hud.Configure(player, race);
 
@@ -297,6 +305,9 @@ namespace Afareet.Core
         private void TeardownRace()
         {
             CairoMusicLifecycle.SetGamePaused(false);
+            // Instanced props are not scene objects; clear them with
+            // the race or they would keep drawing over the menu.
+            AdvancedGraphicsBootstrap.Instance?.ClearStageProps();
             if (modeController != null)
                 modeController.Teardown();
             if (photoMode != null)
@@ -339,13 +350,19 @@ namespace Afareet.Core
                 return;
             lastCountdownText = countdownText;
             if (!string.IsNullOrEmpty(countdownText))
-                CairoMusicLifecycle.PlayCountdown(countdownText == "GO!");
+                CairoMusicLifecycle.PlayCountdownStep(
+                    SoundEventPolicy.CountdownStep(countdownText));
         }
 
         private void OnRacePauseChanged(bool paused)
         {
             // One pause truth for music + engine + SFX (UAUD-003).
             CairoMusicLifecycle.SetGamePaused(paused);
+            // Single pause/resume sound source (all pause paths);
+            // pool one-shots sound while paused by design.
+            SoundBank.Play(paused
+                ? SoundBank.Id.UiPause
+                : SoundBank.Id.UiResume, .8f);
         }
 
         private void OnRaceResultsReady(float finishTime)
@@ -390,6 +407,15 @@ namespace Afareet.Core
                     (modeController?.Mode?.RivalCount ?? 3) + 1,
                     summary.CoinsGranted + (modeSummary?.BonusCoinsGranted ?? 0),
                     summary.SpiritGranted + (modeSummary?.BonusSpiritGranted ?? 0));
+                // Reward stingers after the finish stinger.
+                if (summary.CoinsGranted +
+                        (modeSummary?.BonusCoinsGranted ?? 0) > 0)
+                    SoundBank.Play(SoundBank.Id.CoinReward, .8f);
+                if (summary.StarsEarned > 0)
+                    SoundBank.Play(SoundBank.Id.StarReward, .8f);
+                if (stageSummary.NewBestStars > 0 ||
+                    !string.IsNullOrEmpty(summary.VehicleUnlockedId))
+                    SoundBank.Play(SoundBank.Id.UnlockFanfare, .85f);
                 Debug.Log(
                     $"AFAREET_RACE_SETTLED node={summary.NodeId} " +
                     $"stage={stageSummary.StageId} " +

@@ -34,6 +34,7 @@ namespace Afareet.Race
         private bool racersReleased;
         private bool powerUpRuntimeDirty = true;
         private double nextPowerUpDecisionRaceTime;
+        private float nextPowerUpSoundTime;
         private float paceFeedAccumulator;
         private IReadOnlyList<RankedRaceEntry> aiDecisionRankedSnapshot;
         private RaceRewardSettlementSnapshot playerFinishRewardSnapshot;
@@ -354,7 +355,19 @@ namespace Afareet.Race
                             ? driver.EvaluateBoundPowerUpDecision()
                             : ai.EvaluateBoundPowerUpDecision();
                         if (execution?.UseResult != null && execution.UseResult.Status == PowerUpRuntimeUseStatus.Used)
+                        {
                             driveProjectionDirty = true;
+                            // Rival power-up activation is audible
+                            // (throttled; player has no power-up input
+                            // yet — boost pads cover pickup).
+                            if (Time.unscaledTime >= nextPowerUpSoundTime)
+                            {
+                                nextPowerUpSoundTime =
+                                    Time.unscaledTime + 1.5f;
+                                SoundBank.Play(
+                                    SoundBank.Id.PowerupUse, .55f);
+                            }
+                        }
                     }
                 }
                 finally

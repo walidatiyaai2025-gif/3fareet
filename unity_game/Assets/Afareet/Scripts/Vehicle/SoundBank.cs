@@ -11,8 +11,12 @@ namespace Afareet.Vehicle
     /// music/* -> master x music, ambience/* -> AmbienceGain,
     /// everything else -> SfxGain. Missing clips fail silent so the
     /// older ProceduralAudioSynth paths remain a safe fallback.
-    /// Merge note: callers may migrate event-by-event via Play(id);
-    /// no existing call sites were changed by the audio slice.
+    /// Sound-wiring wave: every gameplay/UI event now routes here.
+    /// Presenters take ClipOr(id, synthFallback) into their existing
+    /// spatial/pause-managed sources (no double-play, synth remains
+    /// the fallback when a clip is missing); one-shots without a
+    /// presenter use Play(id). Loop sources owned here pause with the
+    /// application via the host component. See docs/audio/SOUND_WIRING.md.
     /// </summary>
     public static class SoundBank
     {
@@ -36,6 +40,38 @@ namespace Afareet.Vehicle
             return clip;
         }
 
+        /// <summary>
+        /// Bank clip for a presenter-owned source, or the caller's
+        /// ProceduralAudioSynth fallback when the clip is missing.
+        /// The fallback is only built when needed (pass a method group
+        /// result lazily via the Func overload in hot paths is overkill:
+        /// synth clips are cached statics).
+        /// </summary>
+        public static AudioClip ClipOr(string id, AudioClip fallback)
+        {
+            var clip = Load(id);
+            return clip != null ? clip : fallback;
+        }
+
+        /// <summary>True when the generated clip is present in the build.</summary>
+        public static bool Has(string id) => Load(id) != null;
+
+        /// <summary>
+        /// Per-category loudness trim vs the synth mix the gains were
+        /// tuned for (generated engine loops run hot at ~-7 dB RMS,
+        /// music ~-13 dB). Applied by Play; loop presenters multiply
+        /// it into their settings gain. Ear-check on device pending.
+        /// </summary>
+        public static float TrimFor(string id)
+        {
+            if (id == null) return 1f;
+            if (id.StartsWith("engine/")) return 0.55f;
+            if (id.StartsWith("music/")) return 0.8f;
+            if (id.StartsWith("ambience/")) return 1.15f;
+            if (id.StartsWith("ui/")) return 0.85f;
+            return 1f;
+        }
+
         public static float GainFor(string id)
         {
             if (id != null && id.StartsWith("music/"))
@@ -53,7 +89,7 @@ namespace Afareet.Vehicle
             var src = NextPoolSource();
             if (src == null) return false;
             src.pitch = Mathf.Clamp(pitch, 0.5f, 2f);
-            src.PlayOneShot(clip, Mathf.Clamp01(volumeScale) * GainFor(id));
+            src.PlayOneShot(clip, Mathf.Clamp01(volumeScale) * GainFor(id) * TrimFor(id));
             return true;
         }
 
@@ -71,7 +107,7 @@ namespace Afareet.Vehicle
                 src.loop = true;
                 Loops[id] = src;
             }
-            src.volume = Mathf.Clamp01(volumeScale) * GainFor(id);
+            src.volume = Mathf.Clamp01(volumeScale) * GainFor(id) * TrimFor(id);
             if (!src.isPlaying) src.Play();
             return true;
         }
@@ -80,7 +116,7 @@ namespace Afareet.Vehicle
         {
             AudioSource src;
             if (Loops.TryGetValue(id, out src) && src != null)
-                src.volume = Mathf.Clamp01(volumeScale) * GainFor(id);
+                src.volume = Mathf.Clamp01(volumeScale) * GainFor(id) * TrimFor(id);
         }
 
         public static void StopLoop(string id)
@@ -94,6 +130,44 @@ namespace Afareet.Vehicle
             foreach (var src in Loops.Values)
                 if (src != null) src.Stop();
         }
+
+        public static void SetLoopPitch(string id, float pitch)
+        {
+            AudioSource src;
+            if (Loops.TryGetValue(id, out src) && src != null)
+                src.pitch = Mathf.Clamp(pitch, 0.5f, 2f);
+        }
+
+        private static bool loopsPaused;
+
+        /// <summary>
+        /// Pause/unpause every bank-owned loop (music/ambience/surface
+        /// loops a presenter owns pause through that presenter instead).
+        /// Idempotent; directors may assert it every frame so an
+        /// application-pause unpause can never restart audio behind
+        /// the pause menu. Pool one-shots are never paused: UI
+        /// pause/resume/click feedback must sound while paused.
+        /// </summary>
+        public static void SetLoopsPaused(bool paused)
+        {
+            if (paused == loopsPaused) return;
+            loopsPaused = paused;
+            foreach (var src in Loops.Values)
+            {
+                if (src == null) continue;
+                if (paused)
+                {
+                    if (src.isPlaying) src.Pause();
+                }
+                else if (src.clip != null && src.volume > 0f)
+                {
+                    src.UnPause();
+                    if (!src.isPlaying) src.Play();
+                }
+            }
+        }
+
+        public static bool LoopsPaused => loopsPaused;
 
         private static AudioSource NextPoolSource()
         {
@@ -124,6 +198,7 @@ namespace Afareet.Vehicle
             {
                 host = new GameObject("AfareetSoundBank");
                 Object.DontDestroyOnLoad(host);
+                host.AddComponent<SoundBankHost>();
             }
             var src = host.AddComponent<AudioSource>();
             src.playOnAwake = false;
@@ -179,8 +254,57 @@ namespace Afareet.Vehicle
             public const string UiError = "ui/error";
             public const string UiPurchase = "ui/purchase";
             public const string UiEquip = "ui/equip";
+            public const string UiPause = "ui/pause";
+            public const string UiResume = "ui/resume";
+            public const string Countdown3 = "music/countdown_3";
+            public const string Countdown2 = "music/countdown_2";
+            public const string Countdown1 = "music/countdown_1";
+            public const string CountdownGo = "music/countdown_go";
+            public const string CrowdLoop = "ambience/crowd_loop";
+            public const string SurfaceSand = "driving/surface_sand";
+            public const string SurfaceGravel = "driving/surface_gravel";
+            public const string SurfaceWet = "driving/surface_wet";
             public const string CrowdCheer = "ambience/crowd_cheer";
             public const string CarHorn = "ambience/car_horn";
+
+            /// <summary>Every generated clip id (67); coverage tests
+            /// assert each is wired or listed unused with a reason in
+            /// docs/audio/SOUND_WIRING.md.</summary>
+            public static readonly string[] All =
+            {
+                "ambience/car_horn", "ambience/city_night",
+                "ambience/crowd_cheer", "ambience/crowd_loop",
+                "ambience/desert_wind", "ambience/downtown",
+                "ambience/highway", "ambience/nile",
+                "driving/bump_single", "driving/handbrake",
+                "driving/kerb_bump", "driving/nitro_boost",
+                "driving/nitro_loop", "driving/skid_drift",
+                "driving/surface_gravel", "driving/surface_sand",
+                "driving/surface_wet", "driving/wind_high",
+                "driving/wind_low",
+                "engine/backfire", "engine/gear_shift", "engine/high",
+                "engine/idle", "engine/load", "engine/low",
+                "engine/mid", "engine/nitro",
+                "gameplay/checkpoint", "gameplay/coin_reward",
+                "gameplay/drift_tick", "gameplay/elimination_warning",
+                "gameplay/near_miss", "gameplay/overtake",
+                "gameplay/powerup_pickup", "gameplay/powerup_use",
+                "gameplay/star_reward", "gameplay/unlock_fanfare",
+                "gameplay/wrong_way",
+                "impact/crash_heavy", "impact/crash_light",
+                "impact/crash_medium", "impact/glass",
+                "impact/metal_crunch", "impact/scrape",
+                "music/countdown_1", "music/countdown_2",
+                "music/countdown_3", "music/countdown_go",
+                "music/defeat", "music/final_lap", "music/garage",
+                "music/main_menu", "music/race_cairo_night",
+                "music/race_corniche", "music/race_downtown",
+                "music/race_giza", "music/race_ring_road",
+                "music/victory",
+                "ui/back", "ui/click", "ui/confirm", "ui/equip",
+                "ui/error", "ui/hover", "ui/pause", "ui/purchase",
+                "ui/resume",
+            };
 
             public static string RaceMusicForStage(string stageId)
             {
@@ -210,12 +334,34 @@ namespace Afareet.Vehicle
             {
                 switch (surface)
                 {
-                    case "sand": return "driving/surface_sand";
-                    case "gravel": return "driving/surface_gravel";
-                    case "wet": return "driving/surface_wet";
+                    case "sand": return SurfaceSand;
+                    case "gravel": return SurfaceGravel;
+                    case "wet": return SurfaceWet;
                     default: return null;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Application pause/focus truth for bank-owned loops. Game pause
+    /// is asserted separately by the directors (AudioSettings.IsPaused)
+    /// every frame, so resuming the app behind the pause menu stays
+    /// silent. CairoMusicLifecycle owns the shared application-pause
+    /// flag in AudioSettings; this only mirrors it onto bank loops.
+    /// </summary>
+    internal sealed class SoundBankHost : MonoBehaviour
+    {
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) SoundBank.SetLoopsPaused(true);
+            else if (!AudioSettings.IsPaused) SoundBank.SetLoopsPaused(false);
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) SoundBank.SetLoopsPaused(true);
+            else if (!AudioSettings.IsPaused) SoundBank.SetLoopsPaused(false);
         }
     }
 }
