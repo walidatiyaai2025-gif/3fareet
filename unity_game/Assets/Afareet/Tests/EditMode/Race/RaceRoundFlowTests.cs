@@ -95,6 +95,26 @@ namespace Afareet.Tests.Race
         }
 
         [Test]
+        public void ResetToReadyAbortsMidRaceAndCountdown()
+        {
+            // Pause-menu restart: aborting must not require Results
+            // and must leave a clean Ready state for the next grid.
+            var flow = new RaceRoundFlowState();
+            flow.BeginCountdown(3f);
+            flow.ResetToReady();
+            Assert.That(flow.Phase, Is.EqualTo(RaceRoundPhase.Ready));
+            Assert.That(flow.CountdownRemaining, Is.EqualTo(0f));
+
+            flow.BeginCountdown(3f);
+            flow.TickCountdown(3f);
+            Assert.That(flow.Phase, Is.EqualTo(RaceRoundPhase.Racing));
+            flow.ResetToReady();
+            Assert.That(flow.Phase, Is.EqualTo(RaceRoundPhase.Ready));
+            Assert.That(flow.FinishTime, Is.EqualTo(-1f));
+            Assert.That(flow.RoundNumber, Is.EqualTo(3));
+        }
+
+        [Test]
         public void InvalidCountdownDeltaIsRejected()
         {
             var flow = new RaceRoundFlowState();

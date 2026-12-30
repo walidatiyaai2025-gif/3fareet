@@ -19,6 +19,7 @@ TIER_BUDGETS = {
     "low": {"p95Ms": 33.3, "p99Ms": 40.0, "steadyPssMiB": 650.0, "restartGrowthPct": 5.0},
     "mid": {"p95Ms": 16.7, "p99Ms": 22.0, "steadyPssMiB": 900.0, "restartGrowthPct": 5.0},
     "high": {"p95Ms": 16.7, "p99Ms": 20.0, "steadyPssMiB": 1100.0, "restartGrowthPct": 5.0},
+    "ultra": {"p95Ms": 16.7, "p99Ms": 18.0, "steadyPssMiB": 1300.0, "restartGrowthPct": 5.0},
 }
 SEVERE_THERMAL_STATUS = 3
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$", flags=re.IGNORECASE)

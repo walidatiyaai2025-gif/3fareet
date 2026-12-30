@@ -54,13 +54,15 @@ class AiNavigationRecoveryContractTests(unittest.TestCase):
         bootstrap = BOOTSTRAP_PATH.read_text(encoding="utf-8")
         director = DIRECTOR_PATH.read_text(encoding="utf-8")
 
-        ai_create = bootstrap.index("ai.gameObject.AddComponent<AiRacer>().Configure(track.Waypoints, i);")
+        ai_create = bootstrap.index("ai.gameObject.AddComponent<AiOpponentDriver>()")
         register = bootstrap.index("race.RegisterRival(ai);")
         self.assertLess(ai_create, register)
 
         for required in (
+            "driver.enabled = false;",
+            "driver.enabled = true;",
+            "driver.NotifyGreenLight();",
             "if (ai != null) ai.enabled = false;",
-            "if (ai != null) ai.enabled = true;",
         ):
             self.assertIn(required, director)
 

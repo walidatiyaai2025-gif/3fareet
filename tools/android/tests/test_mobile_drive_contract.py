@@ -96,8 +96,8 @@ class MobileDriveContractTests(unittest.TestCase):
             'GUI.Box(ThrottleRect(), "GO"',
             'GUI.Box(BrakeReverseRect(), "BRAKE / REV"',
             'GUI.Box(RecoverRect(), "RECOVER"',
-            'GUI.Box(DriftRect(), "DRIFT"',
-            'GUI.Box(NitroRect(), "SPIRIT"',
+            'GUI.Box(DriftRect(), RuntimeLocalization.Text("drift")',
+            'GUI.Box(NitroRect(), RuntimeLocalization.Text("spirit")',
             '"HYBRID DRIVE • TILT + TOUCH"',
         ):
             self.assertIn(control, draw_body)

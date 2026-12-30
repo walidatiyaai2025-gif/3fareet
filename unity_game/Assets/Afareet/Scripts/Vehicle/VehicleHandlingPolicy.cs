@@ -101,6 +101,44 @@ namespace Afareet.Vehicle
             return baseGrip * surfaceGripMultiplier;
         }
 
+
+        /// <summary>
+        /// Acceleration curve: strong launch that tapers toward top speed,
+        /// instead of constant force slamming into the speed clamp.
+        /// speedRatio = |forward speed| / max speed.
+        /// </summary>
+        public static float AccelerationScale(float speedRatio)
+        {
+            var t = Clamp(speedRatio, 0f, 1f);
+            // 1.12 at standstill -> 0.40 at top speed (authority parity).
+            return 1.12f - 0.72f * t * t;
+        }
+
+        /// <summary>Player steering slew rates (input units per second).</summary>
+        // Attack slower than release: a binary button must not snap
+        // to full lock, and letting go must recentre promptly.
+        public const float SteerAttackPerSecond = 5.5f;
+        public const float SteerReleasePerSecond = 11f;
+
+        /// <summary>
+        /// Smooth binary touch steering so full lock arrives fast but not in
+        /// a single physics step (which snapped the car into walls).
+        /// </summary>
+        public static float SmoothSteer(float current, float target, float deltaTime)
+        {
+            if (deltaTime <= 0f)
+                return current;
+            var clampedTarget = Clamp(target, -1f, 1f);
+            var rate = Math.Abs(clampedTarget) > Math.Abs(current)
+                ? SteerAttackPerSecond
+                : SteerReleasePerSecond;
+            var maxDelta = rate * deltaTime;
+            var delta = clampedTarget - current;
+            if (delta > maxDelta) delta = maxDelta;
+            if (delta < -maxDelta) delta = -maxDelta;
+            return Clamp(current + delta, -1f, 1f);
+        }
+
         private static float Clamp(float value, float min, float max)
         {
             if (value < min) return min;

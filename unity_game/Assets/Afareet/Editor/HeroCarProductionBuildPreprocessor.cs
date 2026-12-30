@@ -12,8 +12,11 @@ namespace Afareet.Editor
     /// substitute the deterministic preview mesh. A real externally-authored production
     /// prefab must already exist and remain traceable to its source model asset.
     ///
-    /// The only exception is the explicit experimental APK build scope, and only when the
-    /// build is both Development and targets the dedicated experimental APK output path.
+    /// The only exception is the explicit experimental (trial) APK build scope, and only
+    /// when it targets the dedicated experimental APK output path. The trial build is
+    /// intentionally non-Development so players never see Unity's red on-screen error
+    /// console; the internal build-context scope (set only by
+    /// AfareetBuild.BuildAndroidExperimental) is the gate, not the Development flag.
     /// </summary>
     public sealed class HeroCarProductionBuildPreprocessor : IPreprocessBuildWithReport
     {
@@ -26,14 +29,12 @@ namespace Afareet.Editor
             if (report.summary.platform != BuildTarget.Android) return;
 
             var normalizedOutput = (report.summary.outputPath ?? string.Empty).Replace('\\', '/');
-            var isDevelopment = (report.summary.options & BuildOptions.Development) != 0;
             var isDedicatedExperimentalOutput = normalizedOutput.EndsWith(
                 ExperimentalOutput,
                 StringComparison.OrdinalIgnoreCase
             );
 
             if (AfareetBuildContext.IsExperimentalAndroidBuild &&
-                isDevelopment &&
                 isDedicatedExperimentalOutput)
             {
                 Debug.LogWarning(

@@ -4,6 +4,7 @@ namespace Afareet.World
 {
     public sealed class RoadsideArtPass : MonoBehaviour
     {
+        private Transform builtForAnchor;
         private static Material dark;
         private static Material gold;
         private static Material purple;
@@ -12,6 +13,7 @@ namespace Afareet.World
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<RoadsideArtPass>() != null) return;
             var host = new GameObject("AFAREET ROADSIDE ART PASS");
             DontDestroyOnLoad(host);
             host.AddComponent<RoadsideArtPass>();
@@ -28,11 +30,13 @@ namespace Afareet.World
 
         private void TryBuild()
         {
-            if (GameObject.Find("AFAREET ROADSIDE ART") != null) { CancelInvoke(); return; }
+            if (builtForAnchor != null) return;
             var first = GameObject.Find("Waypoint 00");
             if (first == null) return;
+            builtForAnchor = first.transform;
 
             var root = new GameObject("AFAREET ROADSIDE ART").transform;
+            root.SetParent(first.transform, false);
             for (var i = 0; i < 72; i += 6)
             {
                 var wp = GameObject.Find($"Waypoint {i:00}");
@@ -42,7 +46,9 @@ namespace Afareet.World
             }
             BuildRoadRunes(root);
             BuildFinishHero(root, first.transform);
-            CancelInvoke();
+            // Keep polling: when the anchor waypoint is destroyed on
+            // stage teardown (root dies with it), the next stage's
+            // route gets fresh art at its own coordinates.
         }
 
         private static void BuildMarker(Transform root, Transform wp, float side, int seed)

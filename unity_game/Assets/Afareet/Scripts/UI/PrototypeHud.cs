@@ -1,5 +1,9 @@
 using Afareet.Race;
+using Afareet.UI.Content;
+using Afareet.UI.Menu;
 using Afareet.Vehicle;
+using Afareet.Vehicle.Handling;
+using AudioSettings = Afareet.Vehicle.AudioSettings;
 using UnityEngine;
 
 namespace Afareet.UI
@@ -9,16 +13,24 @@ namespace Afareet.UI
         private ArcadeCarController player;
         private RaceDirector race;
         private GUIStyle title;
-        private GUIStyle chip;
         private GUIStyle button;
         private GUIStyle activeButton;
         private GUIStyle micro;
-        private GUIStyle speedUnit;
-        private Texture2D cyan;
         private Texture2D purple;
         private Texture2D gold;
-        private Texture2D panel;
+        private Texture2D white;
         private Texture2D darkOverlay;
+        // g95 glass: translucent dark fill + neon rim, drawn as two
+        // stacked quads (IMGUI has no rounded/rimmed box primitive).
+        private Texture2D glass;
+        private Texture2D glassActive;
+        // Dark backing behind touch-button labels: translucent glass
+        // alone washed white text out over bright road, leaving what
+        // read as unlabeled squares (playtest video defect).
+        private Texture2D labelBacking;
+        private Texture2D rim;
+        private Texture2D rimActive;
+        private bool recoverVisible;
         private float canvasScale;
         private float canvasWidth;
         private float canvasHeight;
@@ -37,6 +49,9 @@ namespace Afareet.UI
         private bool nitroInput;
         private bool brakeInput;
         private bool brakeReverseInput;
+        private bool leftTouchHeld;
+        private bool rightTouchHeld;
+        private RaceHudLayoutPolicy.TouchButtonLayout touchLayout;
 
         private bool MotionDrivingAvailable =>
             Application.isMobilePlatform && SystemInfo.supportsGyroscope;
@@ -52,11 +67,18 @@ namespace Afareet.UI
 
         private void Awake()
         {
-            cyan = Solid(new Color(.02f, .78f, 1f, .92f));
             purple = Solid(new Color(.48f, .035f, .9f, .94f));
             gold = Solid(new Color(1f, .55f, .05f, .96f));
-            panel = Solid(new Color(.018f, .012f, .045f, .82f));
+            white = Solid(Color.white);
             darkOverlay = Solid(new Color(0f, 0f, .02f, .72f));
+            glass = Solid(new Color(.02f, .015f, .06f,
+                RaceHudLayoutPolicy.GlassAlpha));
+            glassActive = Solid(new Color(1f, .45f, .05f,
+                RaceHudLayoutPolicy.GlassActiveAlpha));
+            rim = Solid(new Color(.35f, .75f, 1f,
+                RaceHudLayoutPolicy.RimAlpha));
+            rimActive = Solid(new Color(1f, .72f, .2f, .95f));
+            labelBacking = Solid(new Color(0f, 0f, .03f, .45f));
 
             if (Application.isMobilePlatform && SystemInfo.supportsGyroscope)
             {
@@ -73,7 +95,7 @@ namespace Afareet.UI
             if (!race.IsStarted)
             {
                 InvalidateMotionCalibration();
-                player.SetPlayerInput(0f, 0f, false, false, true);
+                ForwardPlayerInput(0f, 0f, false, false, true);
                 ReadStartInput();
                 return;
             }
@@ -81,18 +103,30 @@ namespace Afareet.UI
             if (race.IsPaused || race.Phase == RaceRoundPhase.Results)
             {
                 InvalidateMotionCalibration();
-                player.SetPlayerInput(0f, 0f, false, false, true);
+                ForwardPlayerInput(0f, 0f, false, false, true);
+                return;
+            }
+
+            // Frozen clock while unpaused = photo mode owns the screen:
+            // touch controls must neither draw under its panel nor take
+            // steering taps meant for CAPTURE/EXIT/orbit drags.
+            if (Time.timeScale == 0f)
+            {
+                ForwardPlayerInput(0f, 0f, false, false, true);
                 return;
             }
 
             ApplyMotionControls();
+            recoverVisible = RaceUiPresentationPolicy.RecoverVisible(
+                race.Phase, race.IsPaused, race.IsPlayerWrongWay,
+                race.RaceTime, player.SpeedKph);
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var touch = Input.GetTouch(i);
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
 
                 var point = ToCanvas(touch.position);
-                if (touch.phase == TouchPhase.Began && RecoverRect().Contains(point))
+                if (recoverVisible && touch.phase == TouchPhase.Began && RecoverRect().Contains(point))
                 {
                     RecoverPlayer();
                     continue;
@@ -102,19 +136,30 @@ namespace Afareet.UI
             }
 #if UNITY_EDITOR || UNITY_STANDALONE
             var mousePoint = ToCanvas(Input.mousePosition);
-            if (Input.GetMouseButtonDown(0) && RecoverRect().Contains(mousePoint))
+            if (recoverVisible && Input.GetMouseButtonDown(0) && RecoverRect().Contains(mousePoint))
                 RecoverPlayer();
             else if (Input.GetMouseButton(0))
                 ApplyPointer(mousePoint);
 #endif
+            // Holding both steer buttons cancels steering instead of
+            // depending on touch-report order (multi-touch hardening).
+            if (RaceHudLayoutPolicy.ResolveSteerDirection(leftTouchHeld, rightTouchHeld) == 0 &&
+                (leftTouchHeld || rightTouchHeld))
+                steerInput = 0f;
+
             if (brakeReverseInput)
                 MobileDriveInputPolicy.ResolveBrakeReverse(player.SpeedKph, out throttleInput, out brakeInput);
 
-            player.SetPlayerInput(throttleInput, steerInput, driftInput, nitroInput, brakeInput);
+            ForwardPlayerInput(throttleInput, steerInput, driftInput, nitroInput, brakeInput);
         }
 
         private void ReadStartInput()
         {
+            // Stage select covers the start button; its taps must not
+            // launch the race underneath.
+            if (StageSelectOverlay.IsShowing || UnitySplashOverlay.IsShowing ||
+                MainMenuOverlay.IsShowing)
+                return;
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var touch = Input.GetTouch(i);
@@ -127,6 +172,7 @@ namespace Afareet.UI
 
         private void StartRace()
         {
+            AudioSettings.RequestUiSound(SoundBank.Id.UiConfirm);
             CalibrateMotionInput();
             ResetInput();
             race.StartRace();
@@ -134,6 +180,12 @@ namespace Afareet.UI
 
         private void ApplyMotionControls()
         {
+            // Content settings: TouchOnly ignores gyro steering entirely.
+            if (!ControlSettings.TiltSteeringAllowed)
+            {
+                InvalidateMotionCalibration();
+                return;
+            }
             if (!MotionDrivingAvailable)
             {
                 InvalidateMotionCalibration();
@@ -157,13 +209,25 @@ namespace Afareet.UI
                 motionBaselineAttitude,
                 currentAttitude);
 
-            var tiltSteerTarget = MobileDriveInputPolicy.ResolveSteeringWheelInput(
-                steeringWheelDegrees);
+            var tiltSteerTarget = ControlSettings.ApplySensitivity(
+                MobileDriveInputPolicy.ResolveSteeringWheelInput(
+                    steeringWheelDegrees),
+                ControlSettings.TiltSensitivity);
 
-            // Motion controls steer only. Forward/back phone movement is intentionally not
-            // a throttle axis; neutral hands-free cruise remains available and GO is the
-            // explicit full-throttle override in hybrid mode.
-            var tiltThrottleTarget = MobileDriveInputPolicy.TiltCruiseThrottle;
+            // Motion controls steer only, and even then only when the
+            // player opted into a tilt mode. Throttle is ZERO unless
+            // auto-accelerate was explicitly enabled in settings: the
+            // old unconditional 0.92 cruise drove the car by itself.
+            var tiltThrottleTarget = MobileDriveInputPolicy
+                .ResolveCruiseThrottle(ControlSettings.AutoAccelerate);
+            // Wash out a crooked calibration / gyro drift so the car
+            // stops pulling to one fixed side; deliberate tilts beyond
+            // the recentre window are untouched. Touch-held frames are
+            // skipped by the caller ordering (buttons override after).
+            motionBaselineAttitude = MobileDriveInputPolicy
+                .RecentreBaseline(motionBaselineAttitude,
+                    currentAttitude, steeringWheelDegrees,
+                    Time.unscaledDeltaTime);
             smoothedTiltSteer = MobileDriveInputPolicy.SmoothTiltSteer(
                 smoothedTiltSteer,
                 tiltSteerTarget,
@@ -241,73 +305,70 @@ namespace Afareet.UI
             var centerX = left + (right - left) * .5f;
             var centerY = top + (bottom - top) * .5f;
 
-            GUI.Label(new Rect(centerX - 190, top + 17, 380, 24), "CAIRO NIGHT // SPIRIT CIRCUIT", micro);
-            GUI.DrawTexture(new Rect(centerX - 116, top + 45, 232, 3), purple);
-            GUI.DrawTexture(new Rect(centerX - 42, top + 45, 84, 3), gold);
-
-            DrawPanel(new Rect(left + 20, top + 16, 218, 62));
-            GUI.Label(new Rect(left + 30, top + 20, 198, 54), $"POS  {race.Position}/4", chip);
-            DrawPanel(new Rect(right - 242, top + 16, 222, 62));
-            GUI.Label(new Rect(right - 232, top + 20, 202, 54), $"{race.RaceTime:0.0} s", chip);
-
-            DrawPanel(new Rect(right - 258, bottom - 202, 238, 104));
-            GUI.Label(new Rect(right - 248, bottom - 196, 218, 58), $"{Mathf.Abs(player.SpeedKph):000}", title);
-            GUI.Label(new Rect(right - 248, bottom - 144, 218, 30), "KM/H", speedUnit);
-            GUI.DrawTexture(new Rect(right - 228, bottom - 110, 178, 3), player.NitroActive ? cyan : gold);
-
-            DrawPanel(new Rect(left + 20, bottom - 202, 272, 76));
-            GUI.Label(new Rect(left + 28, bottom - 196, 164, 26), "SPIRIT NITRO", micro);
-            GUI.Label(new Rect(left + 194, bottom - 196, 84, 26), $"{Mathf.RoundToInt(player.NitroEnergy * 100f)}%", micro);
-            GUI.DrawTexture(new Rect(left + 32, bottom - 156, 244, 18), panel);
-            GUI.DrawTexture(new Rect(left + 32, bottom - 156, 244 * player.NitroEnergy, 18), player.NitroEnergy > .78f ? gold : purple);
-            GUI.DrawTexture(new Rect(left + 32, bottom - 156, 4, 18), cyan);
+            // Telemetry (position/time/speed/spirit) is owned by the uGUI
+            // ProductionRaceHud. Drawing it here too stacked two HUDs and
+            // buried the touch row under duplicate panels (U3D-UI-001).
 
             if (!race.IsStarted)
             {
                 GUI.DrawTexture(new Rect(0f, 0f, w, h), darkOverlay);
                 GUI.DrawTexture(new Rect(centerX - 190, centerY - 174, 380, 4), purple);
                 GUI.DrawTexture(new Rect(centerX - 68, centerY - 174, 136, 4), gold);
-                GUI.Label(new Rect(centerX - 260, centerY - 148, 520, 54), "3FAREET // CAIRO NIGHT RUN", title);
-                GUI.Label(new Rect(centerX - 210, centerY - 102, 420, 28), "THE KING ENTERS THE SPIRIT CIRCUIT", micro);
-                GUI.Box(StartRect(), "START RACE", activeButton);
-                GUI.Label(new Rect(centerX - 280, centerY + 66, 560, 38), "HOLD PHONE COMFORTABLY, THEN START", micro);
+                DrawFittedLabel(new Rect(centerX - 260, centerY - 148, 520, 44), "3FAREET // CAIRO NIGHT RUN", title, 32);
+                DrawFittedLabel(new Rect(centerX - 210, centerY - 102, 420, 28), "THE KING ENTERS THE SPIRIT CIRCUIT", micro, 16);
+                GUI.Box(StartRect(), RuntimeLocalization.Text("start"), activeButton);
+                DrawFittedLabel(new Rect(centerX - 280, centerY + 66, 560, 38), "HOLD PHONE COMFORTABLY, THEN START", micro, 16);
                 return;
             }
 
             if (!string.IsNullOrEmpty(race.CountdownText))
-                GUI.Label(new Rect(centerX - 130, top + (bottom - top) * .25f, 260, 120), race.CountdownText, title);
+            {
+                title.fontSize = 30;
+                GUI.Label(new Rect(centerX - 130, top + (bottom - top) * .22f, 260, 64), race.CountdownText, title);
+            }
 
             if (race.IsPaused || race.Phase == RaceRoundPhase.Results) return;
+            if (Time.timeScale == 0f) return; // photo mode owns the screen
             DrawTouchControls();
-        }
-
-        private void DrawPanel(Rect rect)
-        {
-            GUI.DrawTexture(rect, panel);
-            GUI.DrawTexture(new Rect(rect.x, rect.y, 4, rect.height), purple);
-            GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, 3), gold);
-            GUI.DrawTexture(new Rect(rect.x + rect.width - 3, rect.y + 7, 3, rect.height - 14), cyan);
+            // Debug readout: Editor only (never a player/trial build).
+            if (RaceHudLayoutPolicy.DebugOverlayVisible(Application.isEditor, Debug.isDebugBuild, false))
+                GUI.Label(new Rect(left + 8, bottom - 24, 420, 20),
+                    $"dbg phase={race.Phase} spirit={player.NitroEnergy:0.00} speed={player.SpeedKph:0}", micro);
         }
 
         private void DrawTouchControls()
         {
-            var motionDriving = MotionDrivingActive;
+            // Explicit LEFT/RIGHT/GO controls are always available and
+            // override any opt-in tilt steering in the same frame.
+            // Drawn visuals are the small glass rects; input (ApplyPointer
+            // / recover check) uses the padded hit rects.
+            if (ControlSettings.SteeringButtonsVisible)
+            {
+                DrawSteerButton(Offset(touchLayout.LeftVisual), -1,
+                    RuntimeLocalization.Text("left"), steerInput < 0f);
+                DrawSteerButton(Offset(touchLayout.RightVisual), 1,
+                    RuntimeLocalization.Text("right"), steerInput > 0f);
+            }
+            // Two lines ("BRAKE" / "REV") so the label fits at full
+            // size instead of shrinking to illegibility on one line.
+            DrawTouchButton(Offset(touchLayout.BrakeReverseVisual),
+                RuntimeLocalization.Text("brake_rev").Replace(" / ", "\n"),
+                brakeReverseInput);
+            if (recoverVisible)
+                DrawTouchButton(Offset(touchLayout.RecoverVisual), RuntimeLocalization.Text("recover"), false);
+            DrawTouchButton(Offset(touchLayout.DriftVisual), RuntimeLocalization.Text("drift"), player.IsDrifting);
+            // Action label only: the spirit percent readout lives solely
+            // on the gauge (three SPIRIT readouts was playtest clutter).
+            // Gold only while nitro is actually firing, so a press that
+            // cannot activate is visibly different from a real drain.
+            // NOTE for Arabic shaping (worker3): label string unchanged.
+            DrawTouchButton(Offset(touchLayout.NitroVisual),
+                RuntimeLocalization.Text("spirit"),
+                player.NitroActive);
+            DrawTouchButton(Offset(touchLayout.ThrottleVisual), RuntimeLocalization.Text("go"), throttleInput > 0f);
 
-            // Hybrid mode: motion steering/auto-cruise remains available, but the driver
-            // always keeps explicit LEFT/RIGHT/GO controls. This avoids a hidden mode switch
-            // and lets touch input override the sensor in the same frame.
-            GUI.Box(LeftRect(), "<", steerInput < 0f ? activeButton : button);
-            GUI.Box(RightRect(), ">", steerInput > 0f ? activeButton : button);
-            GUI.Box(BrakeReverseRect(), "BRAKE / REV", brakeReverseInput ? activeButton : button);
-            GUI.Box(RecoverRect(), "RECOVER", button);
-            GUI.Box(DriftRect(), "DRIFT", driftInput ? activeButton : button);
-            GUI.Box(NitroRect(), "SPIRIT", nitroInput ? activeButton : button);
-            GUI.Box(ThrottleRect(), "GO", throttleInput > 0f ? activeButton : button);
-
-            GUI.Label(
-                new Rect(canvasWidth * .5f - 170f, canvasHeight - safeBottom - 42f, 340f, 24f),
-                motionDriving ? "HYBRID DRIVE • TILT + TOUCH" : "TOUCH DRIVE",
-                micro);
+            // No drive-mode caption: "HYBRID DRIVE" text was pure clutter
+            // over the road; the buttons themselves show the mode.
         }
 
         private void ApplyPointer(Vector2 point)
@@ -315,8 +376,8 @@ namespace Afareet.UI
             // ApplyMotionControls runs before pointer processing each frame. Therefore these
             // explicit touch controls are a deterministic immediate override while tilt keeps
             // working whenever the driver releases the buttons.
-            if (LeftRect().Contains(point)) steerInput = MobileDriveInputPolicy.ResolveTouchSteer(-1f);
-            if (RightRect().Contains(point)) steerInput = MobileDriveInputPolicy.ResolveTouchSteer(1f);
+            if (ControlSettings.SteeringButtonsVisible && LeftRect().Contains(point)) { leftTouchHeld = true; steerInput = ControlSettings.ApplySensitivity(MobileDriveInputPolicy.ResolveTouchSteer(-1f), ControlSettings.TouchSensitivity); }
+            if (ControlSettings.SteeringButtonsVisible && RightRect().Contains(point)) { rightTouchHeld = true; steerInput = ControlSettings.ApplySensitivity(MobileDriveInputPolicy.ResolveTouchSteer(1f), ControlSettings.TouchSensitivity); }
             if (ThrottleRect().Contains(point)) throttleInput = 1f;
 
             if (BrakeReverseRect().Contains(point)) brakeReverseInput = true;
@@ -324,11 +385,27 @@ namespace Afareet.UI
             if (NitroRect().Contains(point)) nitroInput = true;
         }
 
+        // One input funnel: controller + handling adapter always see the
+        // same held buttons (drift button = handbrake in the AAA model).
+        // The adapter also reads the controller's raw inputs as a
+        // fallback, so desktop keys work without this forwarding.
+        private void ForwardPlayerInput(
+            float throttle, float steer, bool drift, bool nitro, bool brake)
+        {
+            player.SetPlayerInput(throttle, steer, drift, nitro, brake);
+            var handling = player.HandlingAdapter;
+            if (handling != null)
+            {
+                handling.SetHandbrakeInput(drift);
+                handling.SetNitroInput(nitro);
+            }
+        }
+
         private void RecoverPlayer()
         {
             ResetInput();
             InvalidateMotionCalibration();
-            player.SetPlayerInput(0f, 0f, false, false, false);
+            ForwardPlayerInput(0f, 0f, false, false, false);
             player.ResetToSpawn();
         }
 
@@ -340,13 +417,15 @@ namespace Afareet.UI
             nitroInput = false;
             brakeInput = false;
             brakeReverseInput = false;
+            leftTouchHeld = false;
+            rightTouchHeld = false;
         }
 
         private Vector2 ToCanvas(Vector2 screenPoint) => new(screenPoint.x / canvasScale, (Screen.height - screenPoint.y) / canvasScale);
 
         private void UpdateCanvasMetrics()
         {
-            canvasScale = Mathf.Max(.65f, Mathf.Min(Screen.width / 1280f, Screen.height / 720f));
+            canvasScale = Mathf.Max(.5f, Mathf.Min(Screen.width / 1280f, Screen.height / 720f));
             canvasWidth = Screen.width / canvasScale;
             canvasHeight = Screen.height / canvasScale;
 
@@ -355,32 +434,109 @@ namespace Afareet.UI
             safeRight = (Screen.width - safe.xMax) / canvasScale;
             safeTop = (Screen.height - safe.yMax) / canvasScale;
             safeBottom = safe.yMin / canvasScale;
+
+            var usableWidth = canvasWidth - safeLeft - safeRight - RaceHudLayoutPolicy.EdgeMargin * 2f;
+            var rowY = canvasHeight - safeBottom
+                - RaceHudLayoutPolicy.TouchRowBottom - RaceHudLayoutPolicy.TouchRowHeight;
+            touchLayout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(usableWidth, rowY);
         }
 
-        private Rect LeftRect() => new(safeLeft + 24, canvasHeight - safeBottom - 96, 92, 76);
-        private Rect RightRect() => new(safeLeft + 128, canvasHeight - safeBottom - 96, 92, 76);
-        private Rect BrakeReverseRect() => new(safeLeft + 232, canvasHeight - safeBottom - 96, 132, 76);
-        private Rect RecoverRect() => new(safeLeft + 376, canvasHeight - safeBottom - 96, 132, 76);
-        private Rect DriftRect() => new(canvasWidth - safeRight - 420, canvasHeight - safeBottom - 96, 112, 76);
-        private Rect NitroRect() => new(canvasWidth - safeRight - 296, canvasHeight - safeBottom - 96, 112, 76);
-        private Rect ThrottleRect() => new(canvasWidth - safeRight - 172, canvasHeight - safeBottom - 96, 148, 76);
+        private Rect LeftRect() => Offset(touchLayout.Left);
+        private Rect RightRect() => Offset(touchLayout.Right);
+        private Rect BrakeReverseRect() => Offset(touchLayout.BrakeReverse);
+        private Rect RecoverRect() => Offset(touchLayout.Recover);
+        private Rect DriftRect() => Offset(touchLayout.Drift);
+        private Rect NitroRect() => Offset(touchLayout.Nitro);
+        private Rect ThrottleRect() => Offset(touchLayout.Throttle);
+
+        private Rect Offset(Rect rect) => new(rect.x + safeLeft + RaceHudLayoutPolicy.EdgeMargin, rect.y, rect.width, rect.height);
+
+        /// <summary>Steering button: drawn chevron icon PLUS a text
+        /// label (LEFT/RIGHT), so it never reads as an unlabeled square
+        /// even if one of the two fails to render. The chevron is
+        /// stepped quads along each arm — no GUIUtility.RotateAroundPivot,
+        /// whose pivot math under the scaled GUI.matrix could throw the
+        /// bars off the button on device. Direction is physical (left
+        /// button points left) in both locales.</summary>
+        private void DrawSteerButton(
+            Rect rect, int direction, string label, bool active)
+        {
+            DrawGlass(rect, active);
+            var center = new Vector2(rect.center.x, rect.y + rect.height * .38f);
+            var tip = new Vector2(center.x + direction * 18f, center.y);
+            var previousColor = GUI.color;
+            GUI.color = Color.white;
+            foreach (var sign in new[] { -1f, 1f })
+            {
+                var end = new Vector2(center.x - direction * 15f,
+                    center.y + sign * 20f);
+                const int steps = 9;
+                for (var i = 0; i <= steps; i++)
+                {
+                    var point = Vector2.Lerp(tip, end, i / (float)steps);
+                    GUI.DrawTexture(
+                        new Rect(point.x - 5f, point.y - 5f, 10f, 10f), white);
+                }
+            }
+            GUI.color = previousColor;
+            DrawButtonLabel(
+                new Rect(rect.x, rect.y + rect.height * .58f,
+                    rect.width, rect.height * .42f), label);
+        }
+
+        private void DrawGlass(Rect rect, bool active)
+        {
+            GUI.DrawTexture(rect, active ? rimActive : rim);
+            GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 2f,
+                rect.width - 4f, rect.height - 4f),
+                active ? glassActive : glass);
+            // Contrast backing so labels stay readable over bright road.
+            GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 2f,
+                rect.width - 4f, rect.height - 4f), labelBacking);
+        }
+
+        private void DrawTouchButton(Rect rect, string label, bool active)
+        {
+            DrawGlass(rect, active);
+            DrawButtonLabel(rect, label);
+        }
+
+        /// <summary>Touch-button text with a dark shadow pass: white on
+        /// translucent glass alone washes out over sunlit asphalt.</summary>
+        private void DrawButtonLabel(Rect rect, string label)
+        {
+            if (string.IsNullOrEmpty(label))
+                return;
+            button.fontSize = RaceHudLayoutPolicy.FitFontSize(
+                label, rect.width, RaceHudLayoutPolicy.TouchButtonBaseFontSize);
+            var previousColor = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, .85f);
+            GUI.Label(new Rect(rect.x + 2f, rect.y + 2f,
+                rect.width, rect.height), label, button);
+            GUI.color = previousColor;
+            GUI.Label(rect, label, button);
+        }
+
+        private static void DrawFittedLabel(Rect rect, string label, GUIStyle style, int baseFontSize)
+        {
+            style.fontSize = RaceHudLayoutPolicy.FitFontSize(label, rect.width, baseFontSize, 10);
+            GUI.Label(rect, label, style);
+        }
 
         private Rect StartRect()
         {
-            var usableWidth = canvasWidth - safeLeft - safeRight;
+            var usableWidth = canvasWidth - safeLeft - safeRight - RaceHudLayoutPolicy.EdgeMargin * 2f;
             var usableHeight = canvasHeight - safeTop - safeBottom;
-            return new Rect(safeLeft + usableWidth * .5f - 170, safeTop + usableHeight * .5f - 54, 340, 108);
+            return new Rect(safeLeft + usableWidth * .5f - 140, safeTop + usableHeight * .5f - 36, 280, 72);
         }
 
         private void EnsureStyles()
         {
             if (title != null) return;
-            title = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 38, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
-            chip = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 20, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
-            micro = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 16, fontStyle = FontStyle.Bold, normal = { textColor = new Color(.86f, .92f, 1f) } };
-            speedUnit = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 15, fontStyle = FontStyle.Bold, normal = { textColor = new Color(.08f, .82f, 1f) } };
-            button = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 21, fontStyle = FontStyle.Bold, normal = { textColor = Color.white, background = purple } };
-            activeButton = new GUIStyle(button) { normal = { textColor = Color.black, background = gold } };
+            title = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 38, wordWrap = false, clipping = TextClipping.Clip, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
+            micro = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 16, wordWrap = false, clipping = TextClipping.Clip, fontStyle = FontStyle.Bold, normal = { textColor = new Color(.86f, .92f, 1f) } };
+            button = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = RaceHudLayoutPolicy.TouchButtonBaseFontSize, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Clip, padding = new RectOffset(2, 2, 2, 2), normal = { textColor = Color.white } };
+            activeButton = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 22, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Clip, padding = new RectOffset(4, 4, 4, 4), normal = { textColor = Color.black, background = gold } };
         }
 
         private static Texture2D Solid(Color color)

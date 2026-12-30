@@ -42,6 +42,18 @@ namespace Afareet.Vehicle
         [Min(0f)] public float angularDamping = 3.5f;
         public Vector3 centerOfMass = new(0f, -0.45f, 0.15f);
 
+        [Header("Grounding Presentation")]
+        [Range(0f, 60f)] public float maxWheelSteerDegrees = 32f;
+        [Range(0f, 1f)] public float highSpeedWheelSteerScale = 0.45f;
+        [Min(0.05f)] public float wheelRadiusMeters = 0.36f;
+        [Min(0f)] public float bodyRollDegreesPerLateralAcceleration = 0.22f;
+        [Range(0f, 12f)] public float maxBodyRollDegrees = 4.5f;
+        [Min(0f)] public float bodyPitchDegreesPerLongitudinalAcceleration = 0.16f;
+        [Range(0f, 10f)] public float maxBodyPitchDegrees = 3f;
+        [Min(0f)] public float bodyHeaveMetersPerAcceleration = 0.0015f;
+        [Range(0f, 0.2f)] public float maxBodyHeaveMeters = 0.05f;
+        [Min(0.1f)] public float groundingPresentationSmoothingPerSecond = 8f;
+
         [Header("Spirit - Nitro")]
         [Range(0.05f, 1f)] public float nitroLowSpeedForceScale = 0.7f;
         [Range(0.05f, 1f)] public float nitroFullForceSpeedRatio = 0.72f;
@@ -94,6 +106,15 @@ namespace Afareet.Vehicle
                 return Fail("Surface response multipliers must be within (0, 2].", out error);
             if (massKilograms <= 0f)
                 return Fail("Vehicle mass must be positive.", out error);
+            if (maxWheelSteerDegrees < 0f || maxWheelSteerDegrees > 60f ||
+                highSpeedWheelSteerScale < 0f || highSpeedWheelSteerScale > 1f ||
+                wheelRadiusMeters <= 0f)
+                return Fail("Wheel grounding presentation tuning is invalid.", out error);
+            if (bodyRollDegreesPerLateralAcceleration < 0f || maxBodyRollDegrees < 0f ||
+                bodyPitchDegreesPerLongitudinalAcceleration < 0f || maxBodyPitchDegrees < 0f ||
+                bodyHeaveMetersPerAcceleration < 0f || maxBodyHeaveMeters < 0f ||
+                groundingPresentationSmoothingPerSecond <= 0f)
+                return Fail("Body grounding presentation tuning is invalid.", out error);
             if (nitroForce < 0f || nitroLowSpeedForceScale <= 0f || nitroLowSpeedForceScale > 1f)
                 return Fail("Nitro force tuning is invalid.", out error);
             if (nitroFullForceSpeedRatio <= 0f || nitroFullForceSpeedRatio > 1f)

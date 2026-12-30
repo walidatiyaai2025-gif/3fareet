@@ -34,6 +34,47 @@ namespace Afareet.Tests.Race
         }
 
         [Test]
+        public void StateIgnoresDuplicateSkippedAndEarlyFinishCheckpoints()
+        {
+            var state = new OneLapRaceState(4);
+            state.StartRace();
+            state.Tick(3f);
+
+            // Direct notifications bypassing OrderedCheckpointValidator must not
+            // count: early finish, a skip, and a duplicate are all inert, so
+            // they can neither finish the lap nor soft-lock the finish count.
+            Assert.That(state.NotifyAcceptedCheckpoint(0), Is.False);
+            Assert.That(state.NotifyAcceptedCheckpoint(2), Is.False);
+            Assert.That(state.AcceptedCheckpointsThisLap, Is.EqualTo(0));
+            Assert.That(state.ExpectedCheckpointIndex, Is.EqualTo(1));
+
+            Assert.That(state.NotifyAcceptedCheckpoint(1), Is.False);
+            Assert.That(state.NotifyAcceptedCheckpoint(1), Is.False);
+            Assert.That(state.NotifyAcceptedCheckpoint(3), Is.False);
+            Assert.That(state.AcceptedCheckpointsThisLap, Is.EqualTo(1));
+            Assert.That(state.ExpectedCheckpointIndex, Is.EqualTo(2));
+            Assert.That(state.IsFinished, Is.False);
+
+            Assert.That(state.NotifyAcceptedCheckpoint(2), Is.False);
+            Assert.That(state.NotifyAcceptedCheckpoint(3), Is.False);
+            Assert.That(state.NotifyAcceptedCheckpoint(0), Is.True);
+            Assert.That(state.IsFinished, Is.True);
+            Assert.That(state.CompletedLaps, Is.EqualTo(1));
+            Assert.That(state.FinishTime, Is.EqualTo(3f).Within(.0001f));
+        }
+
+        [Test]
+        public void NonFiniteTickIsRejected()
+        {
+            var state = new OneLapRaceState(3);
+            state.StartRace();
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => state.Tick(float.NaN));
+            Assert.Throws<ArgumentOutOfRangeException>(() => state.Tick(float.PositiveInfinity));
+            Assert.That(state.ElapsedTime, Is.EqualTo(0f));
+        }
+
+        [Test]
         public void RuntimeTrackerRejectsEarlyFinishGateAndFinishesAfterOrderedLap()
         {
             var racer = new GameObject("URAC-003 Racer");

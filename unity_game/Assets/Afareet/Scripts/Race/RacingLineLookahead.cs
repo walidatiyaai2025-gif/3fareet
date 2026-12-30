@@ -33,7 +33,8 @@ namespace Afareet.Race
             IReadOnlyList<Transform> waypoints,
             int targetIndex,
             float speedKph,
-            int lookAhead = 3)
+            int lookAhead = 3,
+            float pace = 1f)
         {
             if (waypoints == null) throw new ArgumentNullException(nameof(waypoints));
             if (waypoints.Count < 3) throw new ArgumentException("At least three waypoints are required.", nameof(waypoints));
@@ -52,7 +53,12 @@ namespace Afareet.Race
                 severity = Mathf.Max(severity, weighted);
             }
 
-            var speedPlan = CornerSpeedPolicy.Plan(severity, speedKph);
+            // Pace scales the target speeds themselves, so a slower rival is
+            // genuinely slower on straights and in corners (throttle caps
+            // alone were defeated by the shared top-speed clamp).
+            var paceScale = Mathf.Clamp(pace, .5f, 1.1f);
+            var speedPlan = CornerSpeedPolicy.Plan(
+                severity, speedKph, 125f * paceScale, 50f * paceScale);
             var aimOffset = severity < .2f ? 2 : severity < .55f ? 1 : 0;
             var aimIndex = Wrap(targetIndex + aimOffset, waypoints.Count);
             var nitro = severity < .18f && speedPlan.Brake01 < .05f;

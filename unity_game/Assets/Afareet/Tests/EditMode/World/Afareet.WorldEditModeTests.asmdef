@@ -1,0 +1,16 @@
+{
+  "name": "Afareet.WorldEditModeTests",
+  "rootNamespace": "Afareet.Tests.World",
+  "references": [
+    "Afareet.World",
+    "Afareet.Vehicle",
+    "Afareet.Rendering"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false
+}

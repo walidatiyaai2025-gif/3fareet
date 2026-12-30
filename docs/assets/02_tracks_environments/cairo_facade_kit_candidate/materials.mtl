@@ -1,0 +1,60 @@
+# candidate materials - map to shared Unity materials on import
+newmtl M_Env_CairoFacade
+Kd 0.62 0.52 0.4
+Ke 0 0 0
+d 1.0
+
+newmtl M_Env_CairoTrim
+Kd 0.78 0.7 0.56
+Ke 0 0 0
+d 1.0
+
+newmtl M_Env_CairoConcrete
+Kd 0.45 0.44 0.42
+Ke 0 0 0
+d 1.0
+
+newmtl M_Env_CairoGlassDark
+Kd 0.05 0.08 0.12
+Ke 0 0 0
+d 1.0
+
+newmtl M_Env_CairoGlassLit
+Kd 0.25 0.18 0.08
+Ke 0.85 0.55 0.22
+d 1.0
+
+newmtl M_Env_CairoShutter
+Kd 0.2 0.32 0.3
+Ke 0 0 0
+d 1.0
+
+newmtl M_Env_CairoSign
+Kd 0.1 0.1 0.12
+Ke 0.15 0.65 0.7
+d 1.0
+
+newmtl M_Env_CairoAwning
+Kd 0.55 0.16 0.12
+Ke 0 0 0
+d 1.0
+
+newmtl M_Env_CairoMetal
+Kd 0.35 0.37 0.4
+Ke 0 0 0
+d 1.0
+
+newmtl M_Vehicle_Carbon
+Kd 0.06 0.06 0.07
+Ke 0 0 0
+d 1.0
+
+newmtl M_Vehicle_Accent
+Kd 0.75 0.45 0.08
+Ke 0.25 0.12 0.02
+d 1.0
+
+newmtl M_Vehicle_Lamp
+Kd 0.8 0.85 0.9
+Ke 0.7 0.8 0.9
+d 1.0

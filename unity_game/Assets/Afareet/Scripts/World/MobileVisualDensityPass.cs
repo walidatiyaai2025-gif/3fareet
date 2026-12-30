@@ -4,12 +4,13 @@ namespace Afareet.World
 {
     public sealed class MobileVisualDensityPass : MonoBehaviour
     {
-        private bool applied;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
             if (!Application.isMobilePlatform) return;
+            if (FindFirstObjectByType<MobileVisualDensityPass>() != null) return;
             var host = new GameObject("AFAREET MOBILE VISUAL DENSITY PASS");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<MobileVisualDensityPass>();
@@ -17,18 +18,17 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (applied) return;
-            var transforms = FindObjectsByType<Transform>(FindObjectsSortMode.None);
-            var clusters = 0;
-            foreach (var t in transforms)
+            // Throttled rescan (DisablePair is idempotent): clusters are
+            // rebuilt per stage, and stages without them must not pay a
+            // full-scene Transform scan every frame.
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 1f;
+            foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
             {
                 if (t.name != "Cairo Skyline Cluster" || t.childCount < 10) continue;
                 DisablePair(t, 0);
                 DisablePair(t, t.childCount - 2);
-                clusters++;
             }
-
-            if (clusters >= 3) applied = true;
         }
 
         private static void DisablePair(Transform root, int index)

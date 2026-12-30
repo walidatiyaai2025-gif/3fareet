@@ -103,6 +103,18 @@ namespace Afareet.Tests.Race
         }
 
         [Test]
+        public void DuplicateStableOrdersAreRejected()
+        {
+            // Exact progress ties must resolve by a unique StableOrder, never
+            // by the unstable ordering of the underlying sort.
+            Assert.Throws<ArgumentException>(() => RaceRanking.Rank(new List<RaceProgressSnapshot>
+            {
+                Progress("first", checkpoints: 2, segment: .5f, stable: 0),
+                Progress("second", checkpoints: 2, segment: .5f, stable: 0)
+            }));
+        }
+
+        [Test]
         public void CaptureReadsValidatedCheckpointAndLapState()
         {
             var racer = new GameObject("URAC-004 Racer");

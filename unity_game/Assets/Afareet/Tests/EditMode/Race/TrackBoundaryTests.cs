@@ -79,6 +79,14 @@ namespace Afareet.Tests.Race
                 Assert.That(edge.isTrigger, Is.False);
                 Assert.That(edge.size.x, Is.EqualTo(.4f).Within(.001f));
                 Assert.That(edge.size.y, Is.EqualTo(1.2f).Within(.001f));
+                // Guide walls slide (low friction, Minimum combine) and
+                // overlap neighbours by their thickness: no corner gaps,
+                // no friction-lock wedge pockets.
+                Assert.That(edge.sharedMaterial, Is.Not.Null);
+                Assert.That(edge.sharedMaterial.dynamicFriction, Is.LessThan(.1f));
+                Assert.That(edge.sharedMaterial.frictionCombine,
+                    Is.EqualTo(PhysicsMaterialCombine.Minimum));
+                Assert.That(edge.size.z, Is.GreaterThan(10f));
             }
         }
 

@@ -63,6 +63,11 @@ namespace Afareet.Race
                 {
                     if (StringComparer.Ordinal.Equals(result[prior].Progress.RacerId, racer.RacerId))
                         throw new ArgumentException("Duplicate racer id.", nameof(racers));
+                    // StableOrder is the final tie-breaker (URAC-004). Duplicate
+                    // values would leave exact ties to List.Sort's unstable
+                    // ordering instead of a deterministic race position.
+                    if (result[prior].Progress.StableOrder == racer.StableOrder)
+                        throw new ArgumentException("Duplicate stable order.", nameof(racers));
                 }
 
                 result.Add(new RankedRaceEntry(0, racer));

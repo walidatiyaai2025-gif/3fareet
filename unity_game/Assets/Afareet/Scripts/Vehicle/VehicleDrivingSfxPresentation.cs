@@ -2,81 +2,247 @@ using UnityEngine;
 
 namespace Afareet.Vehicle
 {
+    /// <summary>
+    /// AAA audio wave driving SFX: tire skid (drift / hard braking /
+    /// loaded cornering), nitro rush + activation burst, continuous
+    /// wall scrape that follows slide severity, and soft/hard collision
+    /// thuds selected by impact severity (light/medium/heavy bank
+    /// tiers + metal/glass layers, kerb/bump thumps below crash
+    /// speed, handbrake scrub, boost-pad pickup) — intensity-scaled by
+    /// AudioMixPolicy, synthesized by ProceduralAudioSynth (no samples),
+    /// with persisted volumes, shared pause truth, rival voice culling
+    /// and music ducking on impacts and nitro bursts.
+    /// </summary>
     [RequireComponent(typeof(ArcadeCarController))]
     public sealed class VehicleDrivingSfxPresentation : MonoBehaviour
     {
-        private static AudioClip driftClip;
-        private static AudioClip nitroLoopClip;
-        private static AudioClip nitroBurstClip;
-        private static AudioClip impactClip;
-
         private ArcadeCarController car;
-        private AudioSource driftSource;
+        private AudioSource skidSource;
         private AudioSource nitroSource;
+        private AudioSource scrapeSource;
         private AudioSource oneShotSource;
+        private bool isPlayer;
         private bool nitroWasActive;
+        private bool sourcesPaused;
+        private bool voicesCulled;
         private float nextImpactTime;
+        private float nextPriorityScan;
+        private float scrapeTargetGain;
+        private float scrapeTargetPitch = 1f;
+        private bool driftWasActive;
+        private ArcadeSurfaceKind previousSurface = ArcadeSurfaceKind.Asphalt;
 
         private void Awake()
         {
             car = GetComponent<ArcadeCarController>();
-            driftClip ??= BuildNoiseLoop("3Fareet Drift Squeal", 1.0f, 980f, 1780f);
-            nitroLoopClip ??= BuildNoiseLoop("3Fareet Nitro Rush", 1.0f, 120f, 640f);
-            nitroBurstClip ??= BuildBurst("3Fareet Nitro Burst", .28f, 180f, 880f);
-            impactClip ??= BuildImpact();
-
-            var isPlayer = gameObject.name.Contains("PLAYER HERO");
-            driftSource = CreateLoop("Drift SFX", driftClip, isPlayer);
-            nitroSource = CreateLoop("Nitro SFX", nitroLoopClip, isPlayer);
-            oneShotSource = CreateSource("Driving One Shots", isPlayer);
-            driftSource.Play();
+            isPlayer = gameObject.name.Contains("PLAYER HERO");
+            skidSource = CreateLoop("Tire Skid SFX",
+                SoundBank.ClipOr(SoundBank.Id.SkidDrift, ProceduralAudioSynth.SkidLoop()));
+            nitroSource = CreateLoop("Nitro SFX",
+                SoundBank.ClipOr(SoundBank.Id.NitroLoop, ProceduralAudioSynth.NitroRushLoop()));
+            scrapeSource = CreateLoop("Scrape SFX",
+                SoundBank.ClipOr(SoundBank.Id.Scrape, ProceduralAudioSynth.ScrapeLoop()));
+            oneShotSource = CreateSource("Driving One Shots");
+            skidSource.Play();
             nitroSource.Play();
+            scrapeSource.Play();
         }
 
         private void Update()
         {
-            if (car == null) return;
+            if (car == null || skidSource == null) return;
 
-            var driftTarget = car.IsDrifting ? .16f : 0f;
+            if (AudioSettings.IsPaused)
+            {
+                SetSourcesPaused(true);
+                return;
+            }
+            SetSourcesPaused(false);
+            UpdateVoiceBudget();
+            if (voicesCulled) return;
+
+            var settingsGain = AudioSettings.SfxGain;
+            var dt = Time.unscaledDeltaTime;
+            var skidTarget = AudioMixPolicy.SkidGain(
+                car.IsDrifting, car.SpeedKph, car.CurrentSteerInput,
+                car.CurrentBrakeInput, isPlayer) * settingsGain;
             var nitroActive = car.NitroActive && car.NitroEnergy > .01f;
-            var nitroTarget = nitroActive ? .18f : 0f;
+            var nitroTarget = AudioMixPolicy.NitroGain(nitroActive, car.SpeedKph, isPlayer) * settingsGain;
 
-            driftSource.volume = Mathf.MoveTowards(driftSource.volume, driftTarget, Time.unscaledDeltaTime * .75f);
-            nitroSource.volume = Mathf.MoveTowards(nitroSource.volume, nitroTarget, Time.unscaledDeltaTime * 1.2f);
-            driftSource.pitch = Mathf.Clamp(.90f + Mathf.Abs(car.SpeedKph) / 300f, .90f, 1.35f);
+            skidSource.volume = AudioMixPolicy.Smooth(skidSource.volume, skidTarget, dt, 8f);
+            nitroSource.volume = AudioMixPolicy.Smooth(nitroSource.volume, nitroTarget, dt, 6f);
+            skidSource.pitch = AudioMixPolicy.Smooth(
+                skidSource.pitch, AudioMixPolicy.DriftPitch(car.SpeedKph), dt, 5f);
             nitroSource.pitch = Mathf.Clamp(.92f + Mathf.Abs(car.SpeedKph) / 360f, .92f, 1.35f);
+
+            // Scrape contact feeds scrapeTargetGain from OnCollisionStay;
+            // it decays fast when contact ends so the loop tracks the
+            // actual slide instead of droning after it.
+            scrapeSource.volume = AudioMixPolicy.Smooth(
+                scrapeSource.volume, scrapeTargetGain * settingsGain, dt, 10f);
+            scrapeSource.pitch = AudioMixPolicy.Smooth(
+                scrapeSource.pitch, scrapeTargetPitch, dt, 8f);
+            scrapeTargetGain = AudioMixPolicy.Smooth(scrapeTargetGain, 0f, dt, 7f);
 
             if (nitroActive && !nitroWasActive)
             {
                 oneShotSource.pitch = 1f;
-                oneShotSource.PlayOneShot(nitroBurstClip, .28f);
+                oneShotSource.PlayOneShot(
+                    SoundBank.ClipOr(SoundBank.Id.NitroBoost,
+                        ProceduralAudioSynth.NitroBurst()),
+                    .26f * settingsGain * (isPlayer ? 1f : .5f));
+                if (isPlayer) AudioSettings.RequestMusicDuck(.35f, .30f);
             }
             nitroWasActive = nitroActive;
+
+            // Handbrake/drift scrub on drift-input edge at speed
+            // (the skid loop then sustains it).
+            var driftActive = car.CurrentDriftInput &&
+                Mathf.Abs(car.SpeedKph) > 25f;
+            if (driftActive && !driftWasActive)
+            {
+                var handbrakeClip = SoundBank.Load(SoundBank.Id.Handbrake);
+                if (handbrakeClip != null)
+                {
+                    oneShotSource.pitch = 1f;
+                    oneShotSource.PlayOneShot(handbrakeClip,
+                        .5f * settingsGain * (isPlayer ? 1f : .5f));
+                }
+            }
+            driftWasActive = driftActive;
+
+            // Boost pad = the game's power-up pickup moment.
+            var surface = car.CurrentSurface;
+            if (surface == ArcadeSurfaceKind.Boost &&
+                previousSurface != ArcadeSurfaceKind.Boost && isPlayer)
+                SoundBank.Play(SoundBank.Id.PowerupPickup, .8f);
+            previousSurface = surface;
         }
 
         private void OnCollisionEnter(Collision collision)
         {
-            if (oneShotSource == null || collision == null || Time.unscaledTime < nextImpactTime) return;
+            if (oneShotSource == null || collision == null || AudioSettings.IsPaused) return;
+            if (Time.unscaledTime < nextImpactTime) return;
 
             var impactSpeed = collision.relativeVelocity.magnitude;
-            if (impactSpeed < 5.5f) return;
+            if (impactSpeed < SoundEventPolicy.KerbMinSpeedMps) return;
 
-            nextImpactTime = Time.unscaledTime + .12f;
-            var severity = Mathf.InverseLerp(5.5f, 28f, impactSpeed);
-            oneShotSource.pitch = Mathf.Lerp(1.08f, .82f, severity);
-            oneShotSource.PlayOneShot(impactClip, Mathf.Lerp(.16f, .48f, severity));
+            var mix = AudioMixPolicy.Impact(impactSpeed);
+            nextImpactTime = Time.unscaledTime + mix.CooldownSeconds;
+            oneShotSource.pitch = mix.Pitch;
+            var gain = mix.Gain * AudioSettings.SfxGain * (isPlayer ? 1f : .55f);
+
+            // Low-speed contact: kerb / speed-bump thump, no duck.
+            var crashId = SoundEventPolicy.CrashId(impactSpeed);
+            if (crashId == null)
+            {
+                var kerbClip = SoundBank.Load(
+                    SoundEventPolicy.KerbId(impactSpeed));
+                if (kerbClip != null)
+                    oneShotSource.PlayOneShot(kerbClip, gain * 1.4f);
+                return;
+            }
+
+            // Crash tier body (bank) with synth severity fallback,
+            // metal crunch layered on medium+, glass on heavy.
+            var clip = SoundBank.ClipOr(crashId,
+                mix.Severity01 >= .45f
+                    ? ProceduralAudioSynth.ImpactHard()
+                    : ProceduralAudioSynth.ImpactSoft());
+            oneShotSource.PlayOneShot(clip, gain);
+            if (SoundEventPolicy.LayerMetal(impactSpeed))
+            {
+                var metalClip = SoundBank.Load(SoundBank.Id.MetalCrunch);
+                if (metalClip != null)
+                    oneShotSource.PlayOneShot(metalClip, gain * .7f);
+            }
+            if (SoundEventPolicy.LayerGlass(impactSpeed))
+            {
+                var glassClip = SoundBank.Load(SoundBank.Id.Glass);
+                if (glassClip != null)
+                    oneShotSource.PlayOneShot(glassClip, gain * .8f);
+            }
+            if (isPlayer) AudioSettings.RequestMusicDuck(mix.Duck01, mix.DuckSeconds);
         }
 
-        private AudioSource CreateLoop(string sourceName, AudioClip clip, bool isPlayer)
+        private void OnCollisionStay(Collision collision)
         {
-            var source = CreateSource(sourceName, isPlayer);
+            // Sustained scrape: feed the continuous loop a severity
+            // target while actually sliding along contact.
+            if (collision == null || AudioSettings.IsPaused) return;
+            var mix = AudioMixPolicy.Scrape(collision.relativeVelocity.magnitude, isPlayer);
+            if (mix.Gain > scrapeTargetGain)
+            {
+                scrapeTargetGain = mix.Gain;
+                scrapeTargetPitch = mix.Pitch;
+            }
+        }
+
+        private void OnDisable()
+        {
+            SetSourcesPaused(true);
+            scrapeTargetGain = 0f;
+        }
+
+        private void UpdateVoiceBudget()
+        {
+            if (isPlayer || Time.unscaledTime < nextPriorityScan) return;
+            nextPriorityScan = Time.unscaledTime + .25f;
+
+            var listener = Camera.main;
+            if (listener == null) return;
+            var distance = Vector3.Distance(listener.transform.position, transform.position);
+            var priority = AudioMixPolicy.SourcePriority(false, distance);
+            skidSource.priority = priority;
+            nitroSource.priority = priority;
+            scrapeSource.priority = priority;
+            oneShotSource.priority = priority;
+
+            var culled = !AudioMixPolicy.RivalVoiceAudible(distance);
+            if (culled == voicesCulled) return;
+            voicesCulled = culled;
+            if (culled)
+            {
+                skidSource.Pause();
+                nitroSource.Pause();
+                scrapeSource.Pause();
+            }
+            else if (!sourcesPaused)
+            {
+                skidSource.UnPause();
+                nitroSource.UnPause();
+                scrapeSource.UnPause();
+            }
+        }
+
+        private void SetSourcesPaused(bool paused)
+        {
+            if (paused == sourcesPaused || skidSource == null) return;
+            sourcesPaused = paused;
+            if (paused)
+            {
+                skidSource.Pause();
+                nitroSource.Pause();
+                scrapeSource.Pause();
+            }
+            else if (!voicesCulled)
+            {
+                skidSource.UnPause();
+                nitroSource.UnPause();
+                scrapeSource.UnPause();
+            }
+        }
+
+        private AudioSource CreateLoop(string sourceName, AudioClip clip)
+        {
+            var source = CreateSource(sourceName);
             source.clip = clip;
             source.loop = true;
             source.volume = 0f;
             return source;
         }
 
-        private AudioSource CreateSource(string sourceName, bool isPlayer)
+        private AudioSource CreateSource(string sourceName)
         {
             var host = new GameObject(sourceName);
             host.transform.SetParent(transform, false);
@@ -85,65 +251,10 @@ namespace Afareet.Vehicle
             source.dopplerLevel = 0f;
             source.spatialBlend = isPlayer ? .12f : 1f;
             source.minDistance = 3f;
-            source.maxDistance = 36f;
+            source.maxDistance = AudioMixPolicy.RivalAudibleDistanceMeters;
             source.rolloffMode = AudioRolloffMode.Logarithmic;
+            source.priority = AudioMixPolicy.SourcePriority(isPlayer, 0f);
             return source;
-        }
-
-        private static AudioClip BuildNoiseLoop(string name, float duration, float lowHz, float highHz)
-        {
-            const int sampleRate = 22050;
-            var count = Mathf.RoundToInt(sampleRate * duration);
-            var data = new float[count];
-            for (var i = 0; i < count; i++)
-            {
-                var t = i / (float)sampleRate;
-                var a = Mathf.Sin(2f * Mathf.PI * lowHz * t);
-                var b = Mathf.Sin(2f * Mathf.PI * highHz * t + Mathf.Sin(t * 19f) * .65f);
-                var c = Mathf.Sin(2f * Mathf.PI * (lowHz * 1.73f) * t);
-                data[i] = Mathf.Clamp((a * .30f + b * .18f + c * .12f), -.72f, .72f);
-            }
-            var clip = AudioClip.Create(name, count, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
-        }
-
-        private static AudioClip BuildBurst(string name, float duration, float lowHz, float highHz)
-        {
-            const int sampleRate = 22050;
-            var count = Mathf.RoundToInt(sampleRate * duration);
-            var data = new float[count];
-            for (var i = 0; i < count; i++)
-            {
-                var t = i / (float)sampleRate;
-                var normalized = i / (float)count;
-                var frequency = Mathf.Lerp(lowHz, highHz, normalized);
-                var envelope = Mathf.Sin(Mathf.PI * normalized) * (1f - normalized * .35f);
-                data[i] = Mathf.Sin(2f * Mathf.PI * frequency * t) * envelope * .55f;
-            }
-            var clip = AudioClip.Create(name, count, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
-        }
-
-        private static AudioClip BuildImpact()
-        {
-            const int sampleRate = 22050;
-            const float duration = .22f;
-            var count = Mathf.RoundToInt(sampleRate * duration);
-            var data = new float[count];
-            for (var i = 0; i < count; i++)
-            {
-                var t = i / (float)sampleRate;
-                var normalized = i / (float)count;
-                var envelope = Mathf.Exp(-normalized * 7f);
-                var body = Mathf.Sin(2f * Mathf.PI * 82f * t) * .62f;
-                var metal = Mathf.Sin(2f * Mathf.PI * 730f * t) * .24f + Mathf.Sin(2f * Mathf.PI * 1180f * t) * .12f;
-                data[i] = Mathf.Clamp((body + metal) * envelope, -.86f, .86f);
-            }
-            var clip = AudioClip.Create("3Fareet Collision Impact", count, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
         }
     }
 }

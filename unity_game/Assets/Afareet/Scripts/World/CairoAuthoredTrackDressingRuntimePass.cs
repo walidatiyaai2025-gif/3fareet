@@ -11,10 +11,13 @@ namespace Afareet.World
     public sealed class CairoAuthoredTrackDressingRuntimePass : MonoBehaviour
     {
         private bool complete;
+        private Transform completedForTrack;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<CairoAuthoredTrackDressingRuntimePass>() != null) return;
             var host = new GameObject("CAIRO AUTHORED TRACK DRESSING RUNTIME PASS");
             DontDestroyOnLoad(host);
             host.AddComponent<CairoAuthoredTrackDressingRuntimePass>();
@@ -22,9 +25,13 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (complete) return;
+            if (complete && completedForTrack != null) return;
+            complete = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
 
             var trackRoot = GameObject.Find("CAIRO NIGHT RUN // 3FAREET");
+            if (trackRoot != null) completedForTrack = trackRoot.transform;
             var w0 = FindWaypoint(0);
             var w18 = FindWaypoint(18);
             var w36 = FindWaypoint(36);

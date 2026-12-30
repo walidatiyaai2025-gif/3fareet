@@ -17,6 +17,7 @@ namespace Afareet.Core
         private static void Boot()
         {
             if (!Debug.isDebugBuild && !Application.isEditor) return;
+            if (FindFirstObjectByType<PerformanceBaselineCapture>() != null) return;
             var host = new GameObject("AFAREET PERFORMANCE BASELINE");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<PerformanceBaselineCapture>();

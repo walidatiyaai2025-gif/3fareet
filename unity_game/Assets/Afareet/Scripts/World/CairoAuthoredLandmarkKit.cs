@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Afareet.World
@@ -73,6 +74,9 @@ namespace Afareet.World
             var root = new GameObject(name).transform;
             root.position = anchor.position + offset;
             root.rotation = anchor.rotation;
+            // Child of the waypoint: stage teardown destroys the
+            // landmark with the track instead of stranding it.
+            root.SetParent(anchor, true);
             return root;
         }
 
@@ -129,8 +133,11 @@ namespace Afareet.World
         private static bool Contains(string value, string token) =>
             value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;
 
+        private static readonly HashSet<string> MissingLogged = new(StringComparer.Ordinal);
+
         private static bool Missing(string path)
         {
+            if (!MissingLogged.Add(path)) return false;
             Debug.LogError($"AFAREET_UART006_AUTHORED_RESOURCE_MISSING path={path}");
             return false;
         }

@@ -12,10 +12,13 @@ namespace Afareet.World
     {
         private const string PyramidPath = "Art/Architecture/CairoLandmarks/Generated/SM_Landmark_GizaPyramid_A";
         private bool complete;
+        private Transform completedForTrack;
+        private float nextScan;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+            if (FindFirstObjectByType<CairoTrackPyramidAuthoredReplacementPass>() != null) return;
             var host = new GameObject("CAIRO TRACK PYRAMID AUTHORED REPLACEMENT PASS");
             DontDestroyOnLoad(host);
             host.AddComponent<CairoTrackPyramidAuthoredReplacementPass>();
@@ -23,9 +26,13 @@ namespace Afareet.World
 
         private void Update()
         {
-            if (complete) return;
+            if (complete && completedForTrack != null) return;
+            complete = false;
+            if (Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
             var trackRoot = GameObject.Find("CAIRO NIGHT RUN // 3FAREET");
             if (trackRoot == null) return;
+            completedForTrack = trackRoot.transform;
 
             var source = Resources.Load<GameObject>(PyramidPath);
             if (source == null)

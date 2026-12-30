@@ -45,6 +45,14 @@ namespace Afareet.Race
         public void Restart()
         {
             if (Phase != RaceRoundPhase.Results) throw new InvalidOperationException();
+            ResetToReady();
+        }
+
+        /// <summary>Abort back to Ready from any phase (pause-menu
+        /// restart mid-race / during countdown). No result is recorded
+        /// for the aborted run; settlement only happens on Results.</summary>
+        public void ResetToReady()
+        {
             RoundNumber++;
             CountdownRemaining = 0f;
             FinishTime = -1f;

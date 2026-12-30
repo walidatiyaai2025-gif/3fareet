@@ -11,9 +11,11 @@ namespace Afareet.Vehicle
 
         private readonly List<Transform> waypoints = new();
         private Transform lastCheckpoint;
+        private Transform respawnCandidate;
         private int lastCheckpointIndex = -1;
         private int startupFallbackBaselineIndex = -1;
         private float nextSample;
+        private float nextDiscoverScan;
         private bool hasValidatedRaceCheckpointFeed;
 
         public bool HasCheckpoint => lastCheckpoint != null;
@@ -25,6 +27,24 @@ namespace Afareet.Vehicle
         public Vector3 RecoveryPosition => lastCheckpoint == null
             ? transform.position + Vector3.up * VehicleRecoveryPolicy.RecoveryUpOffsetMeters
             : VehicleRecoveryPolicy.SafeRecoveryPosition(lastCheckpoint.position, lastCheckpoint.rotation);
+
+        /// <summary>
+        /// Nearest track point inside the ordered-advance window from the
+        /// current baseline (validated checkpoint, or startup baseline).
+        /// Sampled continuously so respawn can use the nearest legal track
+        /// point instead of always rewinding to the last checkpoint; the
+        /// window guard means it can never skip ahead in a chicane.
+        /// </summary>
+        public bool HasRespawnCandidate => respawnCandidate != null;
+        public bool RespawnCandidateAdvanceAllowed => respawnCandidate != null;
+        public Vector3 RespawnCandidatePosition =>
+            respawnCandidate == null ? transform.position : respawnCandidate.position;
+        public Quaternion RespawnCandidateRotation =>
+            respawnCandidate == null ? transform.rotation : respawnCandidate.rotation;
+        public Vector3 RespawnCandidateRecoveryPosition => respawnCandidate == null
+            ? RecoveryPosition
+            : VehicleRecoveryPolicy.SafeRecoveryPosition(
+                respawnCandidate.position, respawnCandidate.rotation);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
@@ -53,6 +73,7 @@ namespace Afareet.Vehicle
                 throw new ArgumentOutOfRangeException(nameof(firstExpectedCheckpointIndex));
 
             lastCheckpoint = null;
+            respawnCandidate = null;
             lastCheckpointIndex = -1;
             startupFallbackBaselineIndex = firstExpectedCheckpointIndex;
             hasValidatedRaceCheckpointFeed = false;
@@ -61,21 +82,28 @@ namespace Afareet.Vehicle
 
         private void Update()
         {
-            // Once the ordered Race checkpoint system has supplied a checkpoint, it is the
-            // authoritative recovery source. Nearest-waypoint sampling remains only a startup
-            // fallback before the first accepted checkpoint (and after a race restart reset).
-            if (hasValidatedRaceCheckpointFeed) return;
-
-            if (waypoints.Count == 0) DiscoverWaypoints();
+            // The ordered Race checkpoint feed is the authoritative progress
+            // source. Nearest-waypoint sampling now only maintains the
+            // respawn candidate inside the ordered-advance window from the
+            // current baseline; before the first accepted checkpoint it also
+            // seeds the fallback checkpoint, as before.
+            if (waypoints.Count == 0)
+            {
+                if (Time.unscaledTime < nextDiscoverScan) return;
+                nextDiscoverScan = Time.unscaledTime + 0.5f;
+                DiscoverWaypoints();
+            }
             if (waypoints.Count == 0 || Time.time < nextSample) return;
             nextSample = Time.time + .25f;
             if (Vector3.Dot(transform.up, Vector3.up) < .55f) return;
 
-            // Do not sample at all until the race system supplies its ordered baseline. More
-            // importantly, keep that baseline fixed before the first accepted checkpoint: a
-            // series of spatially-near samples must not creep four points at a time through a
-            // folded/chicane section and eventually jump to an unrelated sector.
-            if (startupFallbackBaselineIndex < 0 || startupFallbackBaselineIndex >= waypoints.Count)
+            // Baseline stays fixed until the ordered system advances it: a
+            // series of spatially-near samples must not creep four points at
+            // a time through a folded/chicane section to an unrelated sector.
+            var baselineIndex = hasValidatedRaceCheckpointFeed
+                ? lastCheckpointIndex
+                : startupFallbackBaselineIndex;
+            if (baselineIndex < 0 || baselineIndex >= waypoints.Count)
                 return;
 
             Transform nearest = null;
@@ -84,7 +112,7 @@ namespace Afareet.Vehicle
             for (var index = 0; index < waypoints.Count; index++)
             {
                 if (!VehicleRecoveryPolicy.IsRecoveryCheckpointAdvanceAllowed(
-                        startupFallbackBaselineIndex,
+                        baselineIndex,
                         index,
                         waypoints.Count))
                     continue;
@@ -100,7 +128,11 @@ namespace Afareet.Vehicle
                 nearestDistance = distance;
             }
 
-            if (nearest != null && nearestDistance <= MaximumCaptureDistanceSqr)
+            respawnCandidate = nearest != null && nearestDistance <= MaximumCaptureDistanceSqr
+                ? nearest
+                : null;
+
+            if (!hasValidatedRaceCheckpointFeed && respawnCandidate != null)
             {
                 lastCheckpoint = nearest;
                 lastCheckpointIndex = nearestIndex;
@@ -123,13 +155,19 @@ namespace Afareet.Vehicle
 
         private sealed class Installer : MonoBehaviour
         {
+            private float nextScan;
+
             private void Update()
             {
+                // Persistent + throttled: the hero (and its tracker) is
+                // destroyed and rebuilt on every stage change, so each
+                // new hero needs a tracker or recovery loses its source.
+                if (Time.unscaledTime < nextScan) return;
+                nextScan = Time.unscaledTime + 0.5f;
                 var hero = GameObject.Find("PLAYER HERO — AFAREET");
                 if (hero == null) return;
                 if (hero.GetComponent<LastCheckpointTracker>() == null)
                     hero.AddComponent<LastCheckpointTracker>();
-                Destroy(gameObject);
             }
         }
     }

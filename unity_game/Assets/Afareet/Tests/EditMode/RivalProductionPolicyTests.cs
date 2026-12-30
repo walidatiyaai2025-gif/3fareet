@@ -46,6 +46,27 @@ namespace Afareet.Tests
         }
 
         [Test]
+        public void G95LiveriesAreDistinctGlossyAndNightReadable()
+        {
+            for (var variant = 0; variant < RivalProductionPolicy.VariantCount; variant++)
+            {
+                Assert.That(RivalProductionPolicy.LiveryMeetsNightFloor(variant), Is.True,
+                    $"variant {variant} paint/accent too muted for night");
+                Assert.That(RivalProductionPolicy.StyleIndexForVariant(variant),
+                    Is.InRange(1, 3), "rival styles only, never hero style 0");
+                for (var other = 0; other < variant; other++)
+                {
+                    Assert.That(RivalProductionPolicy.PaintForVariant(variant),
+                        Is.Not.EqualTo(RivalProductionPolicy.PaintForVariant(other)));
+                    Assert.That(RivalProductionPolicy.AccentForVariant(variant),
+                        Is.Not.EqualTo(RivalProductionPolicy.AccentForVariant(other)));
+                }
+            }
+            Assert.That(RivalProductionPolicy.NormalizeVariant(3), Is.EqualTo(0));
+            Assert.That(RivalProductionPolicy.NormalizeVariant(-1), Is.EqualTo(2));
+        }
+
+        [Test]
         public void PrimitiveBlockoutScaleGeometryCannotQualifyAsProduction()
         {
             Assert.That(RivalProductionPolicy.MeetsProductionFloor(0, 24, true, true, true), Is.False);

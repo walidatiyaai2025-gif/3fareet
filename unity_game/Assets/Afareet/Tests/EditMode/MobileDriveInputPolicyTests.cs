@@ -7,10 +7,10 @@ namespace Afareet.Tests
     public sealed class MobileDriveInputPolicyTests
     {
         [Test]
-        public void TouchSteering_IsReducedFromFullLock()
+        public void TouchSteering_NearFullLockButNotBeyond()
         {
-            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(-1f), Is.EqualTo(-0.60f).Within(0.0001f));
-            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(1f), Is.EqualTo(0.60f).Within(0.0001f));
+            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(-1f), Is.EqualTo(-0.92f).Within(0.0001f));
+            Assert.That(MobileDriveInputPolicy.ResolveTouchSteer(1f), Is.EqualTo(0.92f).Within(0.0001f));
             Assert.That(Mathf.Abs(MobileDriveInputPolicy.ResolveTouchSteer(1f)), Is.LessThan(1f));
         }
 
@@ -120,6 +120,38 @@ namespace Afareet.Tests
         {
             Assert.That(MobileDriveInputPolicy.SmoothTiltSteer(.2f, -.6f, 0f), Is.EqualTo(.2f).Within(.0001f));
             Assert.That(MobileDriveInputPolicy.SmoothTiltThrottle(.4f, 1f, 0f), Is.EqualTo(.4f).Within(.0001f));
+        }
+
+        [Test]
+        public void NoInputNoCruise_AndSmallTiltOffsetReadsStraight()
+        {
+            // Car must not move without input (playtest defect).
+            Assert.That(MobileDriveInputPolicy.ResolveCruiseThrottle(false),
+                Is.EqualTo(0f));
+            // A few degrees of crooked grip = straight ahead, and the
+            // expo centre keeps small offsets tiny (no constant pull).
+            Assert.That(MobileDriveInputPolicy.ResolveSteeringWheelInput(4f),
+                Is.EqualTo(0f));
+            Assert.That(MobileDriveInputPolicy.ResolveSteeringWheelInput(-4f),
+                Is.EqualTo(0f));
+            Assert.That(
+                Mathf.Abs(MobileDriveInputPolicy.ResolveSteeringWheelInput(10f)),
+                Is.LessThan(0.12f));
+        }
+
+        [Test]
+        public void Recentre_WashesOutSmallOffsetButNotDeliberateTilt()
+        {
+            var baseline = Quaternion.identity;
+            var crooked = Quaternion.AngleAxis(-6f, Vector3.forward);
+            var moved = MobileDriveInputPolicy.RecentreBaseline(
+                baseline, crooked, 6f, 1f);
+            Assert.That(Quaternion.Angle(baseline, moved),
+                Is.GreaterThan(0.5f).And.LessThan(6f));
+            var deliberate = MobileDriveInputPolicy.RecentreBaseline(
+                baseline, crooked, 20f, 1f);
+            Assert.That(Quaternion.Angle(baseline, deliberate),
+                Is.EqualTo(0f).Within(.001f));
         }
 
         [Test]

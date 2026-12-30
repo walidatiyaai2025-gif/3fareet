@@ -23,6 +23,26 @@ namespace Afareet.Tests.Progression
         }
 
         [Test]
+        public void CompleteNode_ReplayImprovementAddsOnlyDelta()
+        {
+            var service = new CareerProgressionService();
+            var progress = service.CompleteNode(CareerProgress.Empty(), "c01_r01", 1);
+            Assert.That(progress.Stars, Is.EqualTo(1));
+            Assert.That(progress.BestStarsFor("c01_r01"), Is.EqualTo(1));
+
+            // Replay with a better result un-soft-locks RequiredStars gates.
+            progress = service.CompleteNode(progress, "c01_r01", 3);
+            Assert.That(progress.Stars, Is.EqualTo(3));
+            Assert.That(progress.BestStarsFor("c01_r01"), Is.EqualTo(3));
+            Assert.That(progress.CompletedNodeIds.Count, Is.EqualTo(1));
+
+            // A worse or equal replay never farms or loses stars.
+            var worse = service.CompleteNode(progress, "c01_r01", 2);
+            Assert.That(worse, Is.SameAs(progress));
+            Assert.That(worse.Stars, Is.EqualTo(3));
+        }
+
+        [Test]
         public void CanEnter_UsesRequiredStarsFromCareerDefinition()
         {
             var service = new CareerProgressionService();

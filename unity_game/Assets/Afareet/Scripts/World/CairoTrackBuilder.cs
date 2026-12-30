@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 
 namespace Afareet.World
@@ -14,6 +15,23 @@ namespace Afareet.World
 
     public static class CairoTrackBuilder
     {
+        // Advanced graphics: neon road runes / pyramid crowns register
+        // as GPU instances on Mid+ tiers; inactive collector (Low / no
+        // instancing support) keeps the Cube fallback meshes. Authored
+        // street-kit props (lamps, barriers, buildings) are untouched.
+        private static InstancedPropCollector props;
+
+        // One missing authored resource is hit by every segment/building;
+        // report each fallback category once per session instead of
+        // spamming an error per item (playtest red-text defect).
+        private static readonly HashSet<string> FallbackLogged = new();
+
+        private static void LogFallbackOnce(string category, string message)
+        {
+            if (FallbackLogged.Add(category))
+                Debug.LogError(message);
+        }
+
         private const int SegmentCount = 72;
         private const float EditorFallbackRadiusX = 92f;
         private const float EditorFallbackRadiusZ = 58f;
@@ -26,11 +44,12 @@ namespace Afareet.World
             var track = new TrackRuntime();
             var root = new GameObject("CAIRO NIGHT RUN // 3FAREET").transform;
             root.SetParent(parent);
+            props = new InstancedPropCollector("cairo_night");
             CreateGround(root);
 
             var route = ResolveRoute();
-            var asphalt = Material(new Color(.022f, .028f, .052f), .18f, .58f);
-            var curbStone = Material(new Color(.11f, .075f, .09f), .12f, .46f);
+            var asphalt = MaterialLibrary.Asphalt();
+            var curbStone = MaterialLibrary.Concrete(new Color(.38f, .30f, .30f));
             var cyan = Emissive(new Color(0f, .72f, 1f), 4.2f);
             var purple = Emissive(new Color(.5f, .03f, .95f), 4.8f);
             var gold = Emissive(new Color(1f, .48f, .06f), 3.5f);
@@ -83,6 +102,8 @@ namespace Afareet.World
             Debug.Log("AFAREET_URAC011_MITER_JOINS_ACTIVE roadWidth=14 authoredSegments=72 railDirection=forward");
             CreatePyramids(root, purple, gold);
             CreateFinishGate(root, track.Waypoints[0], cyan, purple, gold);
+            props?.Flush();
+            props = null;
             return track;
         }
 
@@ -134,7 +155,7 @@ namespace Afareet.World
 
         private static void CreateGround(Transform root)
         {
-            var ground = Cube(root, "Desert Ground", Vector3.down * .35f, new Vector3(260f, .5f, 210f), Material(new Color(.052f, .035f, .065f), 0f, .14f), Quaternion.identity);
+            var ground = Cube(root, "Desert Ground", Vector3.down * .35f, new Vector3(260f, .5f, 210f), MaterialLibrary.Sandstone(new Color(.30f, .22f, .24f)), Quaternion.identity);
             ground.GetComponent<Collider>().isTrigger = false;
         }
 
@@ -155,7 +176,7 @@ namespace Afareet.World
 
             if (!Application.isEditor)
             {
-                Debug.LogError($"AFAREET_UART005_PLAYER_PRIMITIVE_ROAD_FALLBACK_DISABLED segment={segmentIndex}");
+                LogFallbackOnce("road", $"AFAREET_UART005_PLAYER_PRIMITIVE_ROAD_FALLBACK_DISABLED segment={segmentIndex} furtherSegmentsSuppressed=true");
                 return;
             }
 
@@ -193,7 +214,7 @@ namespace Afareet.World
 
             if (!Application.isEditor)
             {
-                Debug.LogError($"AFAREET_UART005_PLAYER_PRIMITIVE_RAIL_FALLBACK_DISABLED segment={segmentIndex} side={side}");
+                LogFallbackOnce("rail", $"AFAREET_UART005_PLAYER_PRIMITIVE_RAIL_FALLBACK_DISABLED segment={segmentIndex} side={side} furtherSegmentsSuppressed=true");
                 return;
             }
 
@@ -203,9 +224,17 @@ namespace Afareet.World
         private static void CreateRoadRune(Transform root, Vector3 position, Quaternion rotation, int seed, Material primary, Material secondary)
         {
             var mat = seed % 12 == 0 ? secondary : primary;
-            Cube(root, "Asphalt Spirit Rune", position, new Vector3(.22f, .035f, 4.2f), mat, rotation);
-            Cube(root, "Asphalt Spirit Rune Wing L", position - rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, -18f, 0f));
-            Cube(root, "Asphalt Spirit Rune Wing R", position + rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, 18f, 0f));
+            PropBox(root, "Asphalt Spirit Rune", position, new Vector3(.22f, .035f, 4.2f), mat, rotation);
+            PropBox(root, "Asphalt Spirit Rune Wing L", position - rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, -18f, 0f));
+            PropBox(root, "Asphalt Spirit Rune Wing R", position + rotation * Vector3.right * .72f, new Vector3(.12f, .03f, 2.2f), mat, rotation * Quaternion.Euler(0f, 18f, 0f));
+        }
+
+        private static void PropBox(Transform root, string name, Vector3 position,
+            Vector3 scale, Material material, Quaternion rotation)
+        {
+            if (props != null && props.TryAddBox(material, position, scale, rotation))
+                return;
+            Cube(root, name, position, scale, material, rotation);
         }
 
         private static void CreateLightTotem(Transform root, Vector3 position, Quaternion rotation, Material glow)
@@ -223,11 +252,11 @@ namespace Afareet.World
 
             if (!Application.isEditor)
             {
-                Debug.LogError("AFAREET_UART005_PLAYER_PRIMITIVE_LAMP_FALLBACK_DISABLED");
+                LogFallbackOnce("lamp", "AFAREET_UART005_PLAYER_PRIMITIVE_LAMP_FALLBACK_DISABLED furtherLampsSuppressed=true");
                 return;
             }
 
-            Cube(root, "DEV Spirit Light Totem", position + Vector3.up * 2.2f, new Vector3(.18f, 4.4f, .18f), Material(new Color(.04f, .025f, .06f), .15f, .45f), rotation);
+            Cube(root, "DEV Spirit Light Totem", position + Vector3.up * 2.2f, new Vector3(.18f, 4.4f, .18f), Material(new Color(.20f, .16f, .24f), .15f, .45f), rotation);
             Cube(root, "DEV Spirit Light Blade", position + Vector3.up * 3.8f, new Vector3(.65f, 1.6f, .12f), glow, rotation);
         }
 
@@ -238,13 +267,13 @@ namespace Afareet.World
             var rotation = Quaternion.Euler(0f, seed * 31f, 0f);
             CreateBuildingCollision(root, position, rotation, width, height);
 
-            var facadeMaterial = Material(new Color(.055f, .038f, .075f), .18f, .38f);
+            var facadeMaterial = Material(new Color(.42f, .34f, .36f), .18f, .38f);
             if (CairoAuthoredStreetKit.TryCreateBuilding(root, position, rotation, width, height, facadeMaterial, accentMaterial))
                 return;
 
             if (!Application.isEditor)
             {
-                Debug.LogError($"AFAREET_UART005_PLAYER_PRIMITIVE_BUILDING_FALLBACK_DISABLED seed={seed}");
+                LogFallbackOnce("building", $"AFAREET_UART005_PLAYER_PRIMITIVE_BUILDING_FALLBACK_DISABLED seed={seed} furtherBuildingsSuppressed=true");
                 return;
             }
 
@@ -271,7 +300,7 @@ namespace Afareet.World
             float height,
             Quaternion rotation)
         {
-            var building = Cube(root, "DEV Cairo Building Blockout", position + Vector3.up * height * .5f, new Vector3(width, height, width), Material(new Color(.055f, .038f, .075f), .18f, .38f), rotation);
+            var building = Cube(root, "DEV Cairo Building Blockout", position + Vector3.up * height * .5f, new Vector3(width, height, width), MaterialLibrary.Facade(new Color(.42f, .34f, .36f), seed % 4), rotation);
             var collider = building.GetComponent<Collider>();
             if (collider != null) UnityEngine.Object.Destroy(collider);
 
@@ -298,7 +327,7 @@ namespace Afareet.World
 
         private static void CreatePyramidCrown(Transform root, Vector3 position, float width, Material glow)
         {
-            Cube(root, "Pyramid Spirit Crown", position, new Vector3(width, .18f, width), glow, Quaternion.Euler(0f, 45f, 0f));
+            PropBox(root, "Pyramid Spirit Crown", position, new Vector3(width, .18f, width), glow, Quaternion.Euler(0f, 45f, 0f));
         }
 
         private static void CreatePyramid(Transform parent, Vector3 position, float size, Material material)

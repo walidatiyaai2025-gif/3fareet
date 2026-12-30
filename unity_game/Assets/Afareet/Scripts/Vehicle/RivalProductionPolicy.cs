@@ -69,6 +69,49 @@ namespace Afareet.Vehicle
     public static class RivalProductionPolicy
     {
         public const int VariantCount = 3;
+
+        // G95 rival liveries (screenshot fix: boxy blue slab + yellow
+        // star wheels). Glossy, high-luminance paint so each rival reads
+        // as a concept car at night, never a muted traffic slab; accents
+        // are light-bar / stripe / underglow colours only and are never
+        // used as a wheel-spoke material. StyleIndex maps onto
+        // ProceduralCarMeshBuilder.CarStyle (1 coupe / 2 muscle /
+        // 3 wedge) without this policy depending on the builder.
+        private static readonly Color[] LiveryPaints =
+        {
+            new Color(.78f, .04f, .30f),  // magenta-red coupe
+            new Color(.92f, .38f, .02f),  // molten orange muscle
+            new Color(.02f, .62f, .38f),  // emerald wedge
+        };
+        private static readonly Color[] LiveryAccents =
+        {
+            new Color(.05f, .80f, 1f),
+            new Color(.62f, .10f, 1f),
+            new Color(1f, .55f, .05f),
+        };
+        private static readonly int[] LiveryStyleIndices = { 1, 2, 3 };
+
+        public static int NormalizeVariant(int variantIndex) =>
+            ((variantIndex % VariantCount) + VariantCount) % VariantCount;
+
+        public static Color PaintForVariant(int variantIndex) =>
+            LiveryPaints[NormalizeVariant(variantIndex)];
+
+        public static Color AccentForVariant(int variantIndex) =>
+            LiveryAccents[NormalizeVariant(variantIndex)];
+
+        public static int StyleIndexForVariant(int variantIndex) =>
+            LiveryStyleIndices[NormalizeVariant(variantIndex)];
+
+        /// <summary>Paint must stay glossy-readable at night: no channel
+        /// set may collapse to the old near-black/muted slab values.</summary>
+        public static bool LiveryMeetsNightFloor(int variantIndex)
+        {
+            var paint = PaintForVariant(variantIndex);
+            var accent = AccentForVariant(variantIndex);
+            return Mathf.Max(paint.r, Mathf.Max(paint.g, paint.b)) >= .6f &&
+                   Mathf.Max(accent.r, Mathf.Max(accent.g, accent.b)) >= .8f;
+        }
         public const string ProductionSourceRoot = "Assets/Afareet/ArtSource/Vehicles/Rivals/Production/";
 
         private static readonly string[] ResourcePaths =
@@ -261,6 +304,16 @@ namespace Afareet.Vehicle
             }
             if (!(MinimumTriangles[0] > MinimumTriangles[1] && MinimumTriangles[1] > MinimumTriangles[2]))
                 throw new InvalidOperationException("UART-004 production triangle floors must decrease across LODs.");
+            for (var variant = 0; variant < VariantCount; variant++)
+            {
+                if (!LiveryMeetsNightFloor(variant))
+                    throw new InvalidOperationException($"G95 rival livery {variant + 1} is below the night-readability floor.");
+                for (var other = 0; other < variant; other++)
+                    if (PaintForVariant(variant) == PaintForVariant(other) ||
+                        AccentForVariant(variant) == AccentForVariant(other) ||
+                        StyleIndexForVariant(variant) == StyleIndexForVariant(other))
+                        throw new InvalidOperationException("G95 rival liveries/styles must be distinct per variant.");
+            }
         }
 
         public static Mesh MeshFor(Renderer renderer)

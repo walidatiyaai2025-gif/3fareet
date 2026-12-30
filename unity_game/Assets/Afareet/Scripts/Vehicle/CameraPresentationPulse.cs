@@ -2,7 +2,10 @@ using UnityEngine;
 
 namespace Afareet.Vehicle
 {
+    // Runs after ChaseCamera (900) rewrites the baseline FOV, so this offset
+    // is applied exactly once per frame and cannot accumulate.
     [RequireComponent(typeof(Camera))]
+    [DefaultExecutionOrder(940)]
     public sealed class CameraPresentationPulse : MonoBehaviour
     {
         private Camera racingCamera;
@@ -12,6 +15,7 @@ namespace Afareet.Vehicle
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            if (FindFirstObjectByType<CameraPresentationInstaller>() != null) return;
             var hook = new GameObject("AFAREET_CAMERA_PRESENTATION_HOOK");
             DontDestroyOnLoad(hook);
             hook.AddComponent<CameraPresentationInstaller>();
@@ -32,29 +36,34 @@ namespace Afareet.Vehicle
                 if (car == null) return;
             }
 
-            var speed01 = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 180f);
-            var targetOffset = speed01 * 3f + (car.NitroActive ? 5f : 0f) + (car.IsDrifting ? 1.5f : 0f);
-            presentationOffset = Mathf.Lerp(presentationOffset, targetOffset, Time.deltaTime * 5f);
-
-            // ChaseCamera owns the baseline FOV. This component only adds a presentation offset.
-            var baselineFov = car.NitroActive ? racingCamera.fieldOfView : Mathf.Min(racingCamera.fieldOfView, 72f);
-            racingCamera.fieldOfView = Mathf.Clamp(baselineFov + presentationOffset * Time.deltaTime * 6f, 55f, 82f);
+            // Speed-responsive FOV now lives in the ChaseCamera baseline
+            // (U3D-CAM-002); this pass only adds a small nitro/drift kick.
+            var targetOffset = (car.NitroActive ? 2f : 0f) + (car.IsDrifting ? 1f : 0f);
+            presentationOffset = Mathf.Lerp(
+                presentationOffset,
+                targetOffset,
+                ChaseCameraRigPolicy.DampingFactor(5f, Time.deltaTime));
+            racingCamera.fieldOfView = Mathf.Clamp(racingCamera.fieldOfView + presentationOffset, 55f, 82f);
 
             // Do not modify transform position here: ChaseCamera remains the sole owner of camera motion.
         }
 
         private sealed class CameraPresentationInstaller : MonoBehaviour
         {
+            private float nextScan;
+
             private void Update()
             {
-                var cameras = FindObjectsByType<Camera>(FindObjectsSortMode.None);
-                foreach (var camera in cameras)
+                // Persistent + throttled: the racing camera is destroyed
+                // and rebuilt on every stage change, so each new camera
+                // needs the pulse installed again.
+                if (Time.unscaledTime < nextScan) return;
+                nextScan = Time.unscaledTime + 0.5f;
+                foreach (var camera in FindObjectsByType<Camera>(FindObjectsSortMode.None))
                 {
                     if (camera.GetComponent<ChaseCamera>() == null) continue;
                     if (camera.GetComponent<CameraPresentationPulse>() == null)
                         camera.gameObject.AddComponent<CameraPresentationPulse>();
-                    Destroy(gameObject);
-                    return;
                 }
             }
         }

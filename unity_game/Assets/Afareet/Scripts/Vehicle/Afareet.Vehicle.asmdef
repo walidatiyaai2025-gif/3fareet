@@ -1,6 +1,10 @@
 {
   "name": "Afareet.Vehicle",
   "rootNamespace": "Afareet.Vehicle",
-  "references": ["Afareet.World", "Unity.InputSystem"],
+  "references": [
+    "Afareet.World",
+    "Unity.InputSystem",
+    "Afareet.Rendering"
+  ],
   "autoReferenced": true
 }
