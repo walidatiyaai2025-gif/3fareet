@@ -1,0 +1,6 @@
+{
+  "name": "Afareet.World",
+  "rootNamespace": "Afareet.World",
+  "references": ["Afareet.Rendering"],
+  "autoReferenced": true
+}

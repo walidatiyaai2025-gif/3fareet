@@ -1,0 +1,13 @@
+{
+  "name": "Afareet.UI",
+  "rootNamespace": "Afareet.UI",
+  "references": [
+    "Afareet.Vehicle",
+    "Afareet.Race",
+    "Afareet.CareerRuntime",
+    "Afareet.Progression",
+    "Afareet.Rendering",
+    "Unity.ugui"
+  ],
+  "autoReferenced": true
+}
