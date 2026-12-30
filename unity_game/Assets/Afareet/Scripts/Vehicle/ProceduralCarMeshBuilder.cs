@@ -169,7 +169,7 @@ namespace Afareet.Vehicle
             var noseTop = wedge ? .50f : muscle ? .72f : .58f;
             var hoodTop = muscle ? .88f : .82f;
             var deckTop = muscle ? .98f : .93f;
-            var haunch = hero ? .965f : .94f;
+            var haunch = hero ? .975f : .94f; // concept: widest rear haunches
             var sections = new[]
             {
                 // Tapered tail: narrower and lower than the haunch, deck
@@ -198,7 +198,8 @@ namespace Afareet.Vehicle
             b.TintByPosition = null;
 
             // Glasshouse. Muscle cabin sits back, wedge glass runs long.
-            var roofTop = muscle ? 1.36f : 1.31f;
+            // Concept hero sits lower/sleeker than the rivals.
+            var roofTop = muscle ? 1.36f : hero ? 1.27f : 1.31f;
             var cabinShift = muscle ? -.22f : wedge ? .10f : 0f;
             var glass = new[]
             {
@@ -597,27 +598,42 @@ namespace Afareet.Vehicle
             switch (style)
             {
                 case CarStyle.HeroCoupe:
-                    // Slim twin gold pinstripes nose -> hood -> roof ->
-                    // deck (half the old width: accent is a line, not a
-                    // glowing block), thin side swoosh, swan-neck wing
-                    // narrower than the haunches.
+                    // Concept silhouette (original geometry): glossy
+                    // violet body, wide metallic-gold roof + rear-deck
+                    // panels, slim gold hood pinstripes, gold side
+                    // intake blade behind the door, and a taller,
+                    // wider swan-neck GT wing (still inside the
+                    // haunch width) with gold endplate caps.
                     for (var side = -1; side <= 1; side += 2)
                     {
                         b.Strip(SubmeshAccent, side * .105f,
                             new Vector2(2.10f, noseTop + .012f),
                             new Vector2(.98f, hoodTop + .014f), .085f, .02f);
-                        b.Strip(SubmeshAccent, side * .105f,
-                            new Vector2(.32f, roofTop + .038f),
-                            new Vector2(-1.0f, roofTop - .018f), .085f, .02f);
-                        b.Strip(SubmeshAccent, side * .105f,
-                            new Vector2(-1.38f, .945f),
-                            new Vector2(-1.96f, deckTop + .002f), .085f, .02f);
                         if (mediumPlus)
+                        {
+                            // Dark side intake + gold blade sweeping
+                            // into the rear haunch.
+                            b.Box(SubmeshDark,
+                                new Vector3(side * .925f, .58f, -.72f),
+                                new Vector3(.05f, .30f, .62f),
+                                new Vector3(0f, 0f, side * -6f));
+                            b.Strip(SubmeshAccent, side * .945f,
+                                new Vector2(-.35f, .44f),
+                                new Vector2(-1.42f, .74f), .05f, .10f);
                             b.Strip(SubmeshAccent, side * .922f,
-                                new Vector2(.55f, .52f), new Vector2(-1.30f, .68f),
+                                new Vector2(.55f, .52f), new Vector2(-.30f, .60f),
                                 .04f, .045f);
+                        }
                     }
-                    Wing(b, lod, 1.13f, 1.74f, -1.98f, true, hero: true);
+                    // Gold roof panel + gold deck panel (concept's
+                    // two-tone crown), following the glasshouse/deck.
+                    b.Strip(SubmeshAccent, 0f,
+                        new Vector2(.30f, roofTop + .040f),
+                        new Vector2(-1.02f, roofTop - .016f), .80f, .02f);
+                    b.Strip(SubmeshAccent, 0f,
+                        new Vector2(-1.40f, .948f),
+                        new Vector2(-1.98f, deckTop + .004f), .74f, .02f);
+                    Wing(b, lod, 1.20f, 1.86f, -2.02f, true, hero: true);
                     break;
                 case CarStyle.RivalCoupe:
                     // Offset twin stripes, door roundels, low lip spoiler.

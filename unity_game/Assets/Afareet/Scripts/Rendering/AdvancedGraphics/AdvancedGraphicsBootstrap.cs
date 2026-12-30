@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using Afareet.Rendering.NeonNight;
 
 namespace Afareet.Rendering.AdvancedGraphics
 {
@@ -92,6 +93,13 @@ namespace Afareet.Rendering.AdvancedGraphics
         {
             var settings = AdvancedGraphicsPolicy.ForTier(tier);
             var grade = AdvancedGraphicsPolicy.GradeForStage(stageId);
+            // Convergence wiring: per-stage neon volumetric intensity
+            // (the _NeonNightVolumetric global's source) scales the
+            // tier/grade value — downtown cones breathe, Giza stays
+            // thin. TierChanged re-Apply keeps it current.
+            var volumetricIntensity = settings.VolumetricIntensity *
+                grade.VolumetricIntensity *
+                NeonNightBootstrap.Current.VolumetricIntensity;
             instancing.Configure(settings);
             reflections.Configure(new AdvancedGraphicsSettings(
                 settings.Instancing, settings.MaxInstancesPerBatch,
@@ -102,7 +110,7 @@ namespace Afareet.Rendering.AdvancedGraphics
                 settings.Bloom, settings.BloomThreshold, settings.BloomSoftKnee,
                 settings.BloomIntensity, settings.BloomMips,
                 settings.Volumetrics, settings.MaxVolumetricCones,
-                settings.VolumetricIntensity * grade.VolumetricIntensity,
+                volumetricIntensity,
                 settings.ColorGrading, settings.Exposure, settings.Saturation,
                 settings.Contrast, settings.FilmGrain));
             volumetrics.Configure(new AdvancedGraphicsSettings(
@@ -114,7 +122,7 @@ namespace Afareet.Rendering.AdvancedGraphics
                 settings.Bloom, settings.BloomThreshold, settings.BloomSoftKnee,
                 settings.BloomIntensity, settings.BloomMips,
                 settings.Volumetrics, settings.MaxVolumetricCones,
-                settings.VolumetricIntensity * grade.VolumetricIntensity,
+                volumetricIntensity,
                 settings.ColorGrading, settings.Exposure, settings.Saturation,
                 settings.Contrast, settings.FilmGrain));
             DisableLegacyPost();

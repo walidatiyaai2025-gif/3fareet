@@ -1,3 +1,4 @@
+using Afareet.Rendering.NeonNight;
 using UnityEngine;
 
 namespace Afareet.Vehicle.Presentation
@@ -129,18 +130,26 @@ namespace Afareet.Vehicle.Presentation
             var braking = CarPresentationPolicy.IsBraking(
                 car.CurrentBrakeInput, car.SpeedKph, car.CurrentThrottleInput);
 
-            // Underglow: hero colour is the persisted player choice; rivals
-            // use their accent. Pulse + height fade from policy.
+            // Underglow: hero colour is the persisted player choice;
+            // with no saved choice it follows the per-stage neon
+            // underglow (the _NeonNightUnderglow* globals' source —
+            // violet corniche, cyan downtown, gold Giza). Rivals use
+            // their accent. Stage intensity scales the pool for all.
             ProbeGround();
+            var neon = NeonNightBootstrap.Current;
             var glowColor = isHero && UnderglowSettings.Enabled
-                ? UnderglowSettings.CurrentColor
+                ? UnderglowSettings.HasSavedChoice
+                    ? UnderglowSettings.CurrentColor
+                    : new Color(neon.UnderglowR, neon.UnderglowG,
+                        neon.UnderglowB)
                 : accent;
             var height = transform.position.y - groundY;
             var intensity = (isHero && !UnderglowSettings.Enabled)
                 ? 0f
                 : CarPresentationPolicy.UnderglowIntensity(Time.time, tier, reducedMotion)
                   * CarPresentationPolicy.UnderglowHeightFade(height)
-                  * CarPresentationPolicy.UnderglowCarScale(isHero);
+                  * CarPresentationPolicy.UnderglowCarScale(isHero)
+                  * neon.UnderglowIntensity;
             SetGlowColor(underglow, glowColor * intensity);
             var rearShift = transform.forward * -0.3f;
             underglow.transform.position = new Vector3(

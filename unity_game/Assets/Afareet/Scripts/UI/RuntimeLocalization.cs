@@ -54,7 +54,11 @@ namespace Afareet.UI
             ["off"] = "OFF",
             ["auto"] = "AUTO",
             ["wrong_way"] = "WRONG WAY!",
-            ["earned"] = "EARNED"
+            ["earned"] = "EARNED",
+            ["crash_sharing"] = "SHARE CRASH REPORTS",
+            ["crash_sharing_hint"] = "OFF BY DEFAULT. HELPS FIX BUGS; NO PERSONAL DATA",
+            ["save_recovered"] = "SAVE RECOVERED FROM BACKUP",
+            ["privacy"] = "PRIVACY"
         };
 
         private static readonly Dictionary<string, string> Ar = new()
@@ -103,7 +107,11 @@ namespace Afareet.UI
             ["off"] = "\u0625\u064a\u0642\u0627\u0641",
             ["auto"] = "\u062a\u0644\u0642\u0627\u0626\u064a",
             ["wrong_way"] = "\u0639\u0643\u0633 \u0627\u0644\u0627\u062a\u062c\u0627\u0647!",
-            ["earned"] = "\u0643\u0633\u0628\u062a"
+            ["earned"] = "\u0643\u0633\u0628\u062a",
+            ["crash_sharing"] = "\u0645\u0634\u0627\u0631\u0643\u0629 \u062a\u0642\u0627\u0631\u064a\u0631 \u0627\u0644\u0623\u0639\u0637\u0627\u0644",
+            ["crash_sharing_hint"] = "\u0645\u0642\u0641\u0648\u0644\u0629 \u0627\u0641\u062a\u0631\u0627\u0636\u064a\u0627\u064b. \u0628\u062a\u0633\u0627\u0639\u062f \u0646\u0635\u0644\u062d \u0627\u0644\u0623\u062e\u0637\u0627\u0621\u061b \u0645\u0646 \u063a\u064a\u0631 \u0628\u064a\u0627\u0646\u0627\u062a \u0634\u062e\u0635\u064a\u0629",
+            ["save_recovered"] = "\u062a\u0645\u062a \u0627\u0633\u062a\u0639\u0627\u062f\u0629 \u0627\u0644\u062d\u0641\u0638 \u0645\u0646 \u0627\u0644\u0646\u0633\u062e\u0629 \u0627\u0644\u0627\u062d\u062a\u064a\u0627\u0637\u064a\u0629",
+            ["privacy"] = "\u0627\u0644\u062e\u0635\u0648\u0635\u064a\u0629"
         };
 
         private const string LocalePlayerPrefsKey = "afareet.locale";
@@ -142,7 +150,43 @@ namespace Afareet.UI
         public static string LogicalText(string key, bool arabic)
         {
             var table = arabic ? Ar : En;
-            return table.TryGetValue(key, out var value) ? value : key;
+            if (table.TryGetValue(key, out var value) &&
+                !string.IsNullOrWhiteSpace(value))
+                return value;
+            // Missing/blank Arabic falls back to English, never to the
+            // raw key on screen (parity is still enforced by tests/audit).
+            return En.TryGetValue(key, out var fallback) ? fallback : key;
+        }
+
+        public static System.Collections.Generic.IReadOnlyCollection<string>
+            EnglishKeys => En.Keys;
+        public static System.Collections.Generic.IReadOnlyCollection<string>
+            ArabicKeys => Ar.Keys;
+
+        /// <summary>True when both tables carry identical, non-blank keys
+        /// (same invariant ContentLocalization already enforced).</summary>
+        public static bool ValidateParity(out string failure)
+        {
+            foreach (var pair in En)
+            {
+                if (!Ar.TryGetValue(pair.Key, out var ar) ||
+                    string.IsNullOrWhiteSpace(ar) ||
+                    string.IsNullOrWhiteSpace(pair.Value))
+                {
+                    failure = "missing/blank Arabic for key " + pair.Key;
+                    return false;
+                }
+            }
+            foreach (var key in Ar.Keys)
+            {
+                if (!En.ContainsKey(key))
+                {
+                    failure = "Arabic-only key " + key;
+                    return false;
+                }
+            }
+            failure = string.Empty;
+            return true;
         }
 
         /// <summary>

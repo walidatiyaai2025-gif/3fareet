@@ -73,8 +73,12 @@ namespace Afareet.CareerRuntime
             loaded = true;
             try
             {
+                var loadedStages = SaveGuard.Load(StagesPlayerPrefsKey);
+                if (loadedStages.RecoveredFromCorruption &&
+                    !loadedStages.HasPayload)
+                    throw new FormatException("Stage save unrecoverable.");
                 state = StageCareerCodec.Decode(
-                    PlayerPrefs.GetString(StagesPlayerPrefsKey, string.Empty));
+                    loadedStages.Payload ?? string.Empty);
             }
             catch (Exception exception)
             {
@@ -93,7 +97,7 @@ namespace Afareet.CareerRuntime
         {
             EnsureLoaded();
             if (!saveBlocked)
-                PlayerPrefs.SetString(StagesPlayerPrefsKey, StageCareerCodec.Encode(state));
+                SaveGuard.Store(StagesPlayerPrefsKey, StageCareerCodec.Encode(state));
             PlayerPrefs.Save();
         }
 

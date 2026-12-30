@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Afareet.Rendering.NeonNight;
 
 namespace Afareet.Rendering
 {
@@ -71,9 +72,24 @@ namespace Afareet.Rendering
             RenderSettings.ambientIntensity = 1f;
             RenderSettings.reflectionIntensity = h.ReflectionIntensity;
             RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(h.FogR, h.FogG, h.FogB);
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = h.FogDensity;
+            // Convergence wiring: this applier stays the single fog
+            // owner, but consumes the per-stage neon-night fog values
+            // (the _NeonNightFog* globals' source) when that pass is
+            // installed, instead of the one hierarchy fog for all
+            // stages. Hierarchy fog remains the pre-install fallback.
+            if (NeonNightBootstrap.Instance != null)
+            {
+                var neon = NeonNightBootstrap.Current;
+                RenderSettings.fogColor =
+                    new Color(neon.FogR, neon.FogG, neon.FogB);
+                RenderSettings.fogDensity = neon.FogDensity;
+            }
+            else
+            {
+                RenderSettings.fogColor = new Color(h.FogR, h.FogG, h.FogB);
+                RenderSettings.fogDensity = h.FogDensity;
+            }
 
             // Night sky is deep blue city glow, not the near-black clear
             // colour the bootstrap shipped with.

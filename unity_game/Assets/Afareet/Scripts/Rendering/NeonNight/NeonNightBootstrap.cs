@@ -47,6 +47,9 @@ namespace Afareet.Rendering.NeonNight
         private readonly Dictionary<ulong, float> baseReflection = new Dictionary<ulong, float>();
         private readonly Dictionary<ulong, float> baseSmoothness = new Dictionary<ulong, float>();
         private readonly Dictionary<ulong, Color> baseEmission = new Dictionary<ulong, Color>();
+        private readonly Dictionary<ulong, Shader> baseShader = new Dictionary<ulong, Shader>();
+        private Shader wetAsphaltShader;
+        private int wetShaderSwaps;
 
         public static NeonNightBootstrap Instance => instance;
         public static NeonNightSettings Current { get; private set; } =
@@ -162,6 +165,7 @@ namespace Afareet.Rendering.NeonNight
                 " wetness=" + Current.Wetness.ToString("0.00") +
                 " emission=" + Current.NeonEmission.ToString("0.0") +
                 " streaks=" + Current.StreakMax +
+                " wetShaderSwaps=" + wetShaderSwaps +
                 " density=" + Current.SignDensityPer100m.ToString("0") +
                 " cost=" + NeonNightPolicy.EstimatedCostScore(
                     MobileRenderQualityController.CurrentTier, Current)
@@ -178,6 +182,7 @@ namespace Afareet.Rendering.NeonNight
         private void BoostRoad(Material material)
         {
             if (!material.HasProperty("_Wetness")) return;
+            SwapWetAsphaltShader(material);
             ulong id = EntityId.ToULong(material.GetEntityId());
             if (!baseWetness.ContainsKey(id))
             {
@@ -188,6 +193,8 @@ namespace Afareet.Rendering.NeonNight
                     ? material.GetFloat("_Smoothness") : 0.5f;
             }
             // Never make a road drier/less reflective than authored.
+            // (Runs after the swap: the wet shader exposes the same
+            // _Wetness/_ReflectionStrength/_Smoothness properties.)
             material.SetFloat("_Wetness",
                 Mathf.Max(baseWetness[id], Current.Wetness));
             if (material.HasProperty("_ReflectionStrength"))
@@ -196,6 +203,53 @@ namespace Afareet.Rendering.NeonNight
             if (material.HasProperty("_Smoothness"))
                 material.SetFloat("_Smoothness", Mathf.Max(
                     baseSmoothness[id], 0.55f + Current.Wetness * 0.4f));
+        }
+
+        /// <summary>Convergence wiring (deferred merge point 4): road
+        /// materials switch to Afareet/NeonNightWetAsphalt on Mid+
+        /// (anisotropic neon streak smear + planar reflection globals
+        /// it already reads); Low keeps the boosted PBR road (perf).
+        /// Albedo/tint carry over; the authored shader is restored if
+        /// the tier drops to Low. Materials are shared/cached, so the
+        /// swap happens once per material, not per renderer.</summary>
+        private void SwapWetAsphaltShader(Material material)
+        {
+            ulong id = EntityId.ToULong(material.GetEntityId());
+            bool wantWet = MobileRenderQualityController.CurrentTier
+                >= MobileRenderTier.Mid;
+            if (!wantWet)
+            {
+                Shader authored;
+                if (wetAsphaltShader != null &&
+                    material.shader == wetAsphaltShader &&
+                    baseShader.TryGetValue(id, out authored) &&
+                    authored != null)
+                {
+                    material.shader = authored;
+                    wetShaderSwaps = Mathf.Max(0, wetShaderSwaps - 1);
+                }
+                return;
+            }
+            if (wetAsphaltShader == null)
+                wetAsphaltShader = Shader.Find("Afareet/NeonNightWetAsphalt");
+            if (wetAsphaltShader == null ||
+                material.shader == wetAsphaltShader) return;
+            var color = material.HasProperty("_Color")
+                ? material.GetColor("_Color") : Color.white;
+            var mainTex = material.HasProperty("_MainTex")
+                ? material.GetTexture("_MainTex") : null;
+            var bumpTex = material.HasProperty("_BumpMap")
+                ? material.GetTexture("_BumpMap") : null;
+            if (!baseShader.ContainsKey(id))
+                baseShader[id] = material.shader;
+            material.shader = wetAsphaltShader;
+            if (material.HasProperty("_Color"))
+                material.SetColor("_Color", color);
+            if (mainTex != null && material.HasProperty("_MainTex"))
+                material.SetTexture("_MainTex", mainTex);
+            if (bumpTex != null && material.HasProperty("_BumpMap"))
+                material.SetTexture("_BumpMap", bumpTex);
+            wetShaderSwaps++;
         }
 
         private void BoostNeon(Material material)

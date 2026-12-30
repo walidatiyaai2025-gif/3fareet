@@ -46,9 +46,15 @@ namespace Afareet.Rendering.AdvancedGraphics
                 var light = candidates[i];
                 float radius = Mathf.Clamp(light.range * 0.45f, 1.2f, 6f);
                 float height = Mathf.Clamp(light.range * 0.9f, 2.5f, 11f);
+                // FPS guardrail step >= 4 halves volumetric cost
+                // (FpsGuardrailPolicy ladder); global set by the
+                // quality controller, 0 when the ladder is idle.
+                var guardrailTrim =
+                    Shader.GetGlobalFloat("_AfareetGuardrailStep") >= 4f
+                        ? 0.5f : 1f;
                 AddCone(light.transform.position, Vector3.down, radius, height,
                     light.color, settings.VolumetricIntensity *
-                    Mathf.Clamp01(light.intensity));
+                    guardrailTrim * Mathf.Clamp01(light.intensity));
             }
         }
 

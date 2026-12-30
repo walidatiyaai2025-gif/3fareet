@@ -77,6 +77,10 @@ namespace Afareet.Core
 
         public static void Error(AfareetLogChannel channel, string message)
         {
+            // Breadcrumb first: if this error is followed by a crash, the
+            // local report shows what led up to it (opt-in sharing only,
+            // see CrashReporter).
+            CrashReporter.AddBreadcrumb(channel.ToString(), message);
             Debug.LogError(Format(channel, "ERROR", message));
         }
 

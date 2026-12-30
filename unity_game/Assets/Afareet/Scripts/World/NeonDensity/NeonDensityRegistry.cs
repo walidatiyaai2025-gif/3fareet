@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Afareet.Rendering;
 using Afareet.Rendering.AdvancedGraphics;
+using Afareet.Rendering.NeonNight;
 using Afareet.World.Environment;
 using UnityEngine;
 
@@ -108,7 +109,10 @@ namespace Afareet.World.NeonDensity
             var weather = NeonDensityPolicy.WeatherForStage(stageId);
             if (centreline == null || centreline.Count < 2 || roadHalfWidth <= 0f)
                 return NeonDensityResult.Empty(weather);
-            var budget = NeonDensityPolicy.CurrentBudget();
+            // Signage density single-sourced from the neon-night
+            // stage table (tier-scaled in NeonNightPolicy.For).
+            var budget = NeonDensityPolicy.CurrentBudget(
+                NeonNightBootstrap.Current.SignDensityPer100m);
             NeonDensityContext.Wetness01 = NeonDensityPolicy.Wetness01(weather);
             var route = new RouteSampler(centreline, closedLoop);
             if (route.Length < 20f) return NeonDensityResult.Empty(weather);

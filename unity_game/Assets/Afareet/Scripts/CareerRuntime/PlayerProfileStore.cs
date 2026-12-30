@@ -120,8 +120,15 @@ namespace Afareet.CareerRuntime
 
             try
             {
+                // SaveGuard: checksum + backup + quarantine; a payload the
+                // codec calls a newer version is preserved, never wiped.
+                var loadedProfile = SaveGuard.Load(ProfilePlayerPrefsKey,
+                    payload => Validate(() => ProfileCodec.Decode(payload)));
+                if (loadedProfile.RecoveredFromCorruption &&
+                    !loadedProfile.HasPayload)
+                    throw new FormatException("Profile save unrecoverable.");
                 profile = ProfileCodec.Decode(
-                    PlayerPrefs.GetString(ProfilePlayerPrefsKey, string.Empty));
+                    loadedProfile.Payload ?? string.Empty);
             }
             catch (Exception exception)
             {
@@ -136,10 +143,14 @@ namespace Afareet.CareerRuntime
 
             try
             {
-                var stored = PlayerPrefs.GetString(CareerPlayerPrefsKey, string.Empty);
-                career = string.IsNullOrWhiteSpace(stored)
+                var loadedCareer = SaveGuard.Load(CareerPlayerPrefsKey,
+                    payload => Validate(() => CareerCodec.Decode(payload)));
+                if (loadedCareer.RecoveredFromCorruption &&
+                    !loadedCareer.HasPayload)
+                    throw new FormatException("Career save unrecoverable.");
+                career = string.IsNullOrWhiteSpace(loadedCareer.Payload)
                     ? CareerProgress.Empty()
-                    : CareerCodec.Decode(stored);
+                    : CareerCodec.Decode(loadedCareer.Payload);
             }
             catch (Exception exception)
             {
@@ -151,13 +162,31 @@ namespace Afareet.CareerRuntime
             }
         }
 
+        private static SaveValidation Validate(Action decode)
+        {
+            try
+            {
+                decode();
+                return SaveValidation.Ok;
+            }
+            catch (FormatException exception) when (
+                exception.Message.Contains("Unsupported"))
+            {
+                return SaveValidation.Preserve; // newer build's save
+            }
+            catch
+            {
+                return SaveValidation.Corrupt;
+            }
+        }
+
         public static void Save()
         {
             EnsureLoaded();
             if (!profileSaveBlocked)
-                PlayerPrefs.SetString(ProfilePlayerPrefsKey, ProfileCodec.Encode(profile));
+                SaveGuard.Store(ProfilePlayerPrefsKey, ProfileCodec.Encode(profile));
             if (!careerSaveBlocked)
-                PlayerPrefs.SetString(CareerPlayerPrefsKey, CareerCodec.Encode(career));
+                SaveGuard.Store(CareerPlayerPrefsKey, CareerCodec.Encode(career));
             PlayerPrefs.Save();
         }
 

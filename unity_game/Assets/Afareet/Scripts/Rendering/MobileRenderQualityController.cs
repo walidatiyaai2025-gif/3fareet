@@ -25,6 +25,19 @@ namespace Afareet.Rendering
         private bool manualOverride;
         private readonly Dictionary<ulong, float> authoredFarClipByCameraId = new();
 
+        // FPS guardrail ladder state (FpsGuardrailPolicy): windowed p95
+        // frame time, evaluated at 2 Hz. Consumers read GuardrailStep
+        // (post grain/CA shed, volumetric trim) or the
+        // _AfareetGuardrailStep shader global.
+        private readonly float[] frameMsWindow = new float[120];
+        private readonly float[] frameMsSorted = new float[120];
+        private int frameMsCount;
+        private int frameMsIndex;
+        private float guardrailEvalTimer;
+        private float secondsOverBudget;
+        private float secondsWithHeadroom;
+        private float secondsSinceGuardrailStep = 999f;
+
         public static MobileRenderTier CurrentTier { get; private set; } = MobileRenderTier.Mid;
         /// <summary>True after the first auto/manual tier has been applied.
         /// Consumers that gate on the budget (post) treat pre-apply as
@@ -32,6 +45,16 @@ namespace Afareet.Rendering
         public static bool HasAppliedTier { get; private set; }
         public static QualityTierBudget CurrentBudget { get; private set; }
         public static float CurrentRenderScale { get; private set; } = 1f;
+        /// <summary>Tier Auto picked for this device (the guardrail
+        /// ceiling), for the settings screen's "Auto (Medium)" label.</summary>
+        public static MobileRenderTier AutoCeilingTier { get; private set; } =
+            MobileRenderTier.Mid;
+        /// <summary>Signals auto-detect saw, for the settings summary.</summary>
+        public static DeviceCapabilitySnapshot DetectedDevice { get; private set; }
+        public static DeviceTierReason AutoDecisionReason { get; private set; }
+        /// <summary>Current FpsGuardrailPolicy ladder step (0 = full
+        /// quality). AfareetPostFxPass feeds it to the grade binder.</summary>
+        public static int GuardrailStep { get; private set; }
         public static event Action<QualityTierBudget> TierChanged;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -91,6 +114,9 @@ namespace Afareet.Rendering
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             if (activeProfile != null) ConfigureCameras(activeProfile);
+            // Streaming/shader-compile hitches after a load must not
+            // accumulate toward a tier step down.
+            dynamicResolution?.BeginGracePeriod();
         }
 
         private void Update()
@@ -116,6 +142,67 @@ namespace Afareet.Rendering
                         break;
                 }
             }
+            TickFpsGuardrail(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>Activates the deferred FpsGuardrailPolicy: tracks
+        /// p95 frame time against the player's 30/60 target and walks
+        /// the shed ladder (grain/CA, bloom, reflections, volumetrics,
+        /// underglow) before escalating to a tier step-down. Manual
+        /// tier override still sheds post cost but never steps tier.</summary>
+        private void TickFpsGuardrail(float deltaSeconds)
+        {
+            if (!(deltaSeconds > 0f)) return;
+            frameMsWindow[frameMsIndex] =
+                Mathf.Min(deltaSeconds * 1000f, 250f);
+            frameMsIndex = (frameMsIndex + 1) % frameMsWindow.Length;
+            if (frameMsCount < frameMsWindow.Length) frameMsCount++;
+            secondsSinceGuardrailStep += deltaSeconds;
+            guardrailEvalTimer -= deltaSeconds;
+            if (guardrailEvalTimer > 0f || frameMsCount < 30) return;
+            guardrailEvalTimer = 0.5f;
+
+            Array.Copy(frameMsWindow, frameMsSorted, frameMsCount);
+            Array.Sort(frameMsSorted, 0, frameMsCount);
+            var p95 = frameMsSorted[Mathf.Min(frameMsCount - 1,
+                (int)(frameMsCount * 0.95f))];
+            var targetFps = EffectiveTargetFps(activeProfile) == 60 ? 60 : 30;
+            var budgetMs = FpsGuardrailPolicy.FrameBudgetMs(targetFps);
+            secondsOverBudget = p95 > budgetMs * FpsGuardrailPolicy.DegradeRatio
+                ? secondsOverBudget + 0.5f : 0f;
+            secondsWithHeadroom = p95 < budgetMs * FpsGuardrailPolicy.RecoverRatio
+                ? secondsWithHeadroom + 0.5f : 0f;
+
+            var action = FpsGuardrailPolicy.Evaluate(p95, targetFps,
+                GuardrailStep, secondsOverBudget, secondsWithHeadroom,
+                secondsSinceGuardrailStep);
+            switch (action)
+            {
+                case GuardrailAction.DegradeStep:
+                    SetGuardrailStep(GuardrailStep + 1, p95, targetFps);
+                    break;
+                case GuardrailAction.RecoverStep:
+                    SetGuardrailStep(GuardrailStep - 1, p95, targetFps);
+                    break;
+                case GuardrailAction.EscalateToTierStep:
+                    SetGuardrailStep(0, p95, targetFps);
+                    if (!manualOverride && CurrentTier > MobileRenderTier.Low)
+                        StepTier(CurrentTier - 1);
+                    break;
+            }
+        }
+
+        private void SetGuardrailStep(int step, float p95Ms, int targetFps)
+        {
+            GuardrailStep = Mathf.Clamp(step, 0, FpsGuardrailPolicy.MaxStep);
+            secondsSinceGuardrailStep = 0f;
+            secondsOverBudget = 0f;
+            secondsWithHeadroom = 0f;
+            Shader.SetGlobalFloat("_AfareetGuardrailStep", GuardrailStep);
+            Debug.Log("AFAREET_FPS_GUARDRAIL step=" + GuardrailStep +
+                " p95Ms=" + p95Ms.ToString("0.0") +
+                " targetFps=" + targetFps + " tier=" + CurrentTier +
+                " verified=false");
         }
 
         private void StepTier(MobileRenderTier tier)
@@ -138,23 +225,40 @@ namespace Afareet.Rendering
             config = JsonUtility.FromJson<MobileRenderQualityConfig>(asset.text);
             MobileRenderQualityPolicy.ValidateConfig(config);
 
-            // Neon-night wave: Auto ceiling from the suggestion
-            // policy (RAM-class + GPU-family scoring) instead of
-            // DeviceTierPolicy.Classify, whose usable-RAM floor and
-            // unlisted-Mali rule hard-floored capable devices to
-            // Low. Manual/QA override below still wins; the FPS
-            // guardrail still steps down at runtime.
+            // Convergence keep-both: the defect wave's DeviceTierPolicy
+            // (retuned thresholds, settings summary + reason) AND the
+            // neon wave's AutoTierSuggestionPolicy (RAM-class + GPU
+            // family scoring) both run; the Auto ceiling is the HIGHER
+            // of the two so neither heuristic can hard-floor a capable
+            // device to Low on its own. The FPS guardrails below
+            // (dynamic resolution + guardrail ladder) step down at
+            // runtime if the ceiling was optimistic.
+            DetectedDevice = new DeviceCapabilitySnapshot(
+                SystemInfo.graphicsDeviceName,
+                SystemInfo.systemMemorySize,
+                SystemInfo.graphicsMemorySize,
+                SystemInfo.graphicsShaderLevel,
+                Screen.width,
+                Screen.height,
+                (int)Math.Round(Screen.currentResolution.refreshRateRatio.value));
+            var decision = DeviceTierPolicy.Classify(
+                config.selection, DetectedDevice);
             var suggestion = AutoTierSuggestionPolicy.Suggest(
                 SystemInfo.graphicsDeviceName,
                 SystemInfo.systemMemorySize,
                 SystemInfo.graphicsMemorySize,
                 SystemInfo.graphicsShaderLevel,
                 SystemInfo.processorCount);
-            autoCeilingTier = suggestion.Tier;
+            autoCeilingTier = decision.Tier >= suggestion.Tier
+                ? decision.Tier : suggestion.Tier;
+            AutoCeilingTier = autoCeilingTier;
+            AutoDecisionReason = decision.Reason;
             Debug.Log(suggestion.ToLogLine(
                 SystemInfo.graphicsDeviceName,
                 SystemInfo.systemMemorySize,
-                SystemInfo.graphicsShaderLevel));
+                SystemInfo.graphicsShaderLevel) +
+                " deviceTier=" + decision.Tier +
+                " ceiling=" + autoCeilingTier);
 
             // Precedence: legacy QA override > settings manual tier > auto.
             var qaOverride = PlayerPrefs.GetString(MobileRenderQualityPolicy.OverridePlayerPrefsKey, string.Empty);
@@ -173,6 +277,16 @@ namespace Afareet.Rendering
                 CurrentTier = autoCeilingTier;
                 manualOverride = false;
             }
+
+            // Settings/tier change restarts the guardrail ladder and
+            // its p95 window (stale hitches must not shed quality).
+            GuardrailStep = 0;
+            frameMsCount = 0;
+            frameMsIndex = 0;
+            secondsOverBudget = 0f;
+            secondsWithHeadroom = 0f;
+            secondsSinceGuardrailStep = 999f;
+            Shader.SetGlobalFloat("_AfareetGuardrailStep", 0f);
 
             activeProfile = config.Profile(CurrentTier);
             Apply(CurrentTier, activeProfile, resetDynamicResolution: true);
@@ -224,7 +338,9 @@ namespace Afareet.Rendering
                 TierChanged?.Invoke(CurrentBudget);
 
                 Debug.Log(
-                    $"AFAREET_RENDER_QUALITY tier={tier} autoCeiling={autoCeilingTier} manual={manualOverride} " +
+                    $"AFAREET_RENDER_QUALITY tier={tier} autoCeiling={autoCeilingTier} reason={AutoDecisionReason} " +
+                    $"gpu=\"{DetectedDevice.GraphicsDeviceName}\" ramMb={DetectedDevice.SystemMemoryMb} " +
+                    $"refreshHz={DetectedDevice.RefreshRateHz} manual={manualOverride} " +
                     $"fps={targetFps} scale={CurrentRenderScale:0.00}..{profile.renderScale:0.00} " +
                     $"lights={profile.pixelLightCount}+{profile.vertexLightBudget}v shadows={profile.shadowDistanceMeters:0}m " +
                     $"aa={profile.antiAliasing} lodBias={profile.lodBias:0.00} env={profile.envDetailDistanceMeters:0}m " +

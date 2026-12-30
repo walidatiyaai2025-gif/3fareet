@@ -112,6 +112,26 @@ namespace Afareet.Tests.World
         }
 
         [Test]
+        public void SignageSpacingConsumesStageDensityWithinTierClamp()
+        {
+            // Downtown 22/100 m packs tighter than the High budget;
+            // Giza 3/100 m thins out; both stay inside [0.7x, 1.6x].
+            var high = NeonDensityPolicy.BudgetFor(MobileRenderTier.High)
+                .StorefrontSpacing;
+            Assert.That(NeonDensityPolicy.SignageSpacing(high, 22f),
+                Is.LessThan(high));
+            Assert.That(NeonDensityPolicy.SignageSpacing(high, 3f),
+                Is.EqualTo(high * 1.6f).Within(0.001f));
+            Assert.That(NeonDensityPolicy.SignageSpacing(high, 1000f),
+                Is.EqualTo(high * 0.7f).Within(0.001f));
+            // Unknown density keeps the tier budget untouched.
+            Assert.That(NeonDensityPolicy.SignageSpacing(high, 0f),
+                Is.EqualTo(high));
+            Assert.That(NeonDensityPolicy.SignageSpacing(high, -1f),
+                Is.EqualTo(high));
+        }
+
+        [Test]
         public void BillboardSizesAreOrdered()
         {
             Assert.That(NeonBillboardBuilder.Dimensions(

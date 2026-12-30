@@ -52,21 +52,26 @@ Self-installing, no wiring needed: `NeonNightBootstrap` (globals +
 road/neon material boost + streaks/skyline), `CarPresentationPass`,
 `GradePerfPostGuard` (disables stacked post owners).
 
-## Deferred merge points (documented, NOT forced)
+## Deferred merge points — wired in convergence (bbb3839 + f356d91)
 
-- Fog: `CairoNightLightingPolicy` hierarchy still owns scene fog;
-  NeonNight publishes `_NeonNightFog*` globals only. Consuming them
-  risks fighting the 2 Hz hierarchy applier — needs that owner.
-- Wet-asphalt shader swap to `Afareet/NeonNightWetAsphalt` (road
-  materials are boosted in place instead; swap is a material-owner
-  change with planar-pass interaction).
-- Volumetric intensity × `_NeonNightVolumetric`, underglow pool from
-  `_NeonNightUnderglow*`, sign density from `Current.SignDensityPer100m`
-  (density layer uses its own tier budget; values agree in intent,
-  not yet single-sourced).
-- `FpsGuardrailPolicy` ticking + `PerfBudgetPolicy` bloom RT sizing /
-  reflection caps in the quality controller (needs p95 tracking and
-  apply plumbing; binder already accepts `guardrailStep`).
+- Fog: `CairoNightLightingPass` remains the single fog owner and now
+  consumes the per-stage neon fog values (source of `_NeonNightFog*`)
+  when NeonNight is installed; hierarchy fog is the fallback.
+- Wet-asphalt shader swap: `NeonNightBootstrap` switches road
+  materials to `Afareet/NeonNightWetAsphalt` on Mid+ (albedo/tint
+  carried over, authored shader restored on Low); Low keeps the
+  boosted PBR road. Planar-pass interaction still device-unverified.
+- Volumetric intensity × stage `VolumetricIntensity` in
+  `AdvancedGraphicsBootstrap.Apply`; underglow pool colour/intensity
+  from the stage table in `CarPresentationRig` (saved player colour
+  still wins); sign density single-sourced via
+  `NeonDensityPolicy.SignageSpacing` (clamped to the tier budget).
+- `FpsGuardrailPolicy` ticked by `MobileRenderQualityController`
+  (p95 window, 2 Hz): step feeds the grade binder (grain/CA shed),
+  `_AfareetGuardrailStep` global trims volumetrics at step >= 4,
+  ladder exhaustion escalates to a tier step-down in Auto.
+  Still deferred: `PerfBudgetPolicy` bloom RT sizing / reflection
+  caps in the quality controller.
 - Grain settings toggle UI → `NightGradePolicy.GrainEnabledKey`
   (default on, reduced-motion overrides; no UI yet).
 - NeonNight bloom threshold/intensity globals are published but not

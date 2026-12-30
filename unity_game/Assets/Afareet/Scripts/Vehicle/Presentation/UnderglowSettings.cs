@@ -62,6 +62,10 @@ namespace Afareet.Vehicle.Presentation
 
         public static Color CurrentColor => Palette[ColorIndex];
 
+        /// <summary>True once the player explicitly picked a colour;
+        /// before that the rig follows the per-stage neon underglow.</summary>
+        public static bool HasSavedChoice => PlayerPrefs.HasKey(IndexKey);
+
         public static string CurrentName => PaletteNames[ColorIndex];
 
         public static int CycleNext()

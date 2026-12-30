@@ -91,21 +91,50 @@ namespace Afareet.World.NeonDensity
         /// <summary>Current budget, honouring the tier contract: read the
         /// controller, never QualitySettings; pre-apply falls back to Mid,
         /// and culling never exceeds the contract prop-cull distance.</summary>
-        public static NeonDensityBudget CurrentBudget()
+        /// <summary>Convergence wiring: storefront spacing from the
+        /// per-stage neon sign density (signs/100 m, both sides, so
+        /// per-side spacing = 200/density), clamped to [0.7x, 1.6x]
+        /// the tier budget spacing so downtown (22/100 m) packs signs
+        /// and Giza (3/100 m) thins out without breaking tier cost
+        /// caps. Density &lt;= 0 (unknown stage) keeps the budget.</summary>
+        public static float SignageSpacing(float budgetSpacing,
+            float signDensityPer100m)
+        {
+            if (!(signDensityPer100m > 0f) || !(budgetSpacing > 0f))
+                return budgetSpacing;
+            var target = 200f / signDensityPer100m;
+            return Mathf.Clamp(target, budgetSpacing * 0.7f,
+                budgetSpacing * 1.6f);
+        }
+
+        public static NeonDensityBudget CurrentBudget() =>
+            CurrentBudget(0f);
+
+        public static NeonDensityBudget CurrentBudget(
+            float signDensityPer100m)
         {
             var tier = MobileRenderQualityController.HasAppliedTier
                 ? MobileRenderQualityController.CurrentTier
                 : MobileRenderTier.Mid;
             var budget = BudgetFor(tier);
-            if (!MobileRenderQualityController.HasAppliedTier) return budget;
+            var spacing = SignageSpacing(budget.StorefrontSpacing,
+                signDensityPer100m);
+            if (!MobileRenderQualityController.HasAppliedTier)
+                return WithSpacing(budget, spacing, budget.CullDistance);
             float contractCull = MobileRenderQualityController.CurrentBudget.PropCullDistanceMeters;
-            if (contractCull <= 0f || contractCull >= budget.CullDistance) return budget;
-            return new NeonDensityBudget(budget.Tier, budget.StorefrontSpacing,
+            if (contractCull <= 0f || contractCull >= budget.CullDistance)
+                return WithSpacing(budget, spacing, budget.CullDistance);
+            return WithSpacing(budget, spacing,
+                Mathf.Max(60f, contractCull));
+        }
+
+        private static NeonDensityBudget WithSpacing(
+            NeonDensityBudget budget, float spacing, float cullDistance) =>
+            new NeonDensityBudget(budget.Tier, spacing,
                 budget.PropKeep01, budget.ParkedPer100m, budget.BillboardEveryMeters,
                 budget.GantryEveryMeters, budget.RainParticles, budget.SplashRings,
-                Mathf.Max(60f, contractCull), budget.ChunkLength, budget.PowerLines,
+                cullDistance, budget.ChunkLength, budget.PowerLines,
                 budget.InteriorDetail, budget.MaxChunks);
-        }
 
         /// <summary>Stage weather defaults (concept bar applies to ALL
         /// tracks): Ring Road rains; Corniche, Cairo Night and Downtown

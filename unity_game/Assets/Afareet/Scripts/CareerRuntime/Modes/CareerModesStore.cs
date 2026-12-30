@@ -412,7 +412,11 @@ namespace Afareet.CareerRuntime.Modes
             loaded = true;
             try
             {
-                Decode(PlayerPrefs.GetString(ModesPlayerPrefsKey, string.Empty));
+                var loadedModes = SaveGuard.Load(ModesPlayerPrefsKey);
+                if (loadedModes.RecoveredFromCorruption &&
+                    !loadedModes.HasPayload)
+                    throw new FormatException("Modes save unrecoverable.");
+                Decode(loadedModes.Payload ?? string.Empty);
             }
             catch (Exception exception)
             {
@@ -427,7 +431,7 @@ namespace Afareet.CareerRuntime.Modes
         {
             EnsureLoaded();
             if (!saveBlocked)
-                PlayerPrefs.SetString(ModesPlayerPrefsKey, Encode());
+                SaveGuard.Store(ModesPlayerPrefsKey, Encode());
             PlayerPrefs.Save();
         }
 

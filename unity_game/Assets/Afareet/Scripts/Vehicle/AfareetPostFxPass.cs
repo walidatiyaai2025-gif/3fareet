@@ -220,16 +220,15 @@ namespace Afareet.Vehicle
             // StageGraphicsProfiles.PostMergeFor under it (that was
             // the washed-gamma defect). grade/advancedMerge fields
             // remain resolved for bloom tint + diagnostics only.
-            // guardrailStep 0 until FpsGuardrailPolicy is ticked by
-            // the quality controller (deferred merge point, see
-            // docs/graphics/CONCEPT_100_ACCEPTANCE.md).
+            // Guardrail ladder is ticked by the quality controller
+            // (convergence wiring): step >= 1 sheds grain/CA here.
             var foldIn = NightGradePolicy.FoldInFor(
                 MobileRenderQualityController.CurrentTier, CurrentStageId,
                 ReducedMotion,
                 PlayerPrefs.GetInt(NightGradePolicy.GrainEnabledKey, 1) == 1);
             GradePerfMaterialBinder.Apply(material, foldIn,
                 exposureScale, saturationScale, bloomScale, blueTint,
-                nitroBlend, guardrailStep: 0);
+                nitroBlend, MobileRenderQualityController.GuardrailStep);
 
             RenderTexture bloom = null;
             if (budget.BloomEnabled && AfareetPostFxQualityHooks.BloomEnabled)

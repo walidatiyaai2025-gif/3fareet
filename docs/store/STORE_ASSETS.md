@@ -113,3 +113,35 @@ Current build behaviour, to re-verify at submission time:
 3. Listing text re-checked line-by-line against the submitted build.
 4. Privacy/data-safety forms match the submitted build's actual SDKs and
    permissions.
+
+## Generated assets (procedural, original)
+
+`tools/store/generate_store_assets.py` (Pillow, deterministic) draws
+original night-Cairo key art from primitives — no third-party art,
+logos, or cars — into `docs/store/assets/`:
+
+| File | Spec | Use |
+|---|---|---|
+| `icon_1024.png` | 1024×1024, no alpha | Source / iOS-size icon |
+| `icon_512.png` | 512×512 | Play Store icon |
+| `feature_graphic_1024x500.png` | 1024×500 | Play feature graphic |
+| `adaptive_foreground_432.png` | 432×432 RGBA | Android adaptive icon foreground |
+| `adaptive_background_432.png` | 432×432 | Android adaptive icon background |
+
+Regenerate with `python3 tools/store/generate_store_assets.py`
+(Arabic title is drawn only when Pillow has libraqm shaping).
+This is draft key art to unblock store setup; it does not replace
+`unity_game/Assets/Afareet/Branding/afareet_app_icon.png` in the game
+until approved, and screenshots must still be real device captures.
+
+## Crash reports (data-safety update)
+
+The client captures crash/error reports **locally only**
+(`CrashReporter`, `persistentDataPath/crash_reports/`): app/Unity
+version, platform, device model, OS, GPU, timestamps, breadcrumbs, log
+tail. No player name, save data, or identifiers; **no network upload
+exists in the build**. Sharing is gated behind an explicit opt-in
+toggle (default off) that has not shipped with an endpoint yet. If an
+uploader ships, update this section and both store data-safety forms
+in the same release, and declare "crash logs / diagnostics" as
+collected only with that consent.
