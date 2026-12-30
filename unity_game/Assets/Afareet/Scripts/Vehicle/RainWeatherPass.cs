@@ -13,7 +13,6 @@ namespace Afareet.Vehicle
     public sealed class RainWeatherPass : MonoBehaviour
     {
         private const string ReducedMotionKey = "afareet.camera.reduced_motion";
-        private const string RenderQualityOverrideKey = "afareet.render_quality";
 
         private ParticleSystem rain;
         private float resolveTimer;
@@ -42,8 +41,8 @@ namespace Afareet.Vehicle
             main.playOnAwake = false;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 0.8f);
             main.startSpeed = 0f;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.02f);
-            main.startColor = new Color(0.62f, 0.76f, 1f, 0.34f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.016f, 0.028f);
+            main.startColor = new Color(0.62f, 0.76f, 1f, 0.44f);
             main.gravityModifier = 0f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.maxParticles = 900;
@@ -67,7 +66,7 @@ namespace Afareet.Vehicle
             var renderer = host.GetComponent<ParticleSystemRenderer>();
             renderer.material = material;
             renderer.renderMode = ParticleSystemRenderMode.Stretch;
-            renderer.velocityScale = 0.055f;
+            renderer.velocityScale = 0.075f;
             renderer.lengthScale = 1f;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
@@ -81,11 +80,9 @@ namespace Afareet.Vehicle
             if (resolveTimer <= 0f)
             {
                 resolveTimer = 1f;
-                var tier = VehicleVfxBudgetPolicy.TierFromOverride(
-                    PlayerPrefs.GetString(RenderQualityOverrideKey, string.Empty),
-                    VehicleVfxBudgetPolicy.TierFromSystemMemoryMb(SystemInfo.systemMemorySize));
                 var reduced = PlayerPrefs.GetInt(ReducedMotionKey, 0) == 1;
-                maxParticles = PostFxPolicy.BudgetForTier(tier, reduced).RainMaxParticles;
+                maxParticles = PostFxPolicy.BudgetForTier(
+                    QualityTierBridge.VfxTier, reduced).RainMaxParticles;
                 var main = rain.main;
                 main.maxParticles = Mathf.Max(1, maxParticles);
             }

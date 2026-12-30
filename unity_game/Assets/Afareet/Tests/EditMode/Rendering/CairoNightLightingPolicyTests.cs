@@ -29,7 +29,7 @@ namespace Afareet.Tests.Rendering
             Assert.That(CairoNightLightingPolicy.Luminance(h.AmbientGroundR, h.AmbientGroundG, h.AmbientGroundB),
                 Is.GreaterThan(0.08f), "warm ground bounce must lift road/kerbs");
             Assert.That(h.MoonIntensity, Is.GreaterThan(1.3f));
-            Assert.That(h.FogDensity, Is.LessThan(0.0035f), "fog must haze, not black out distance");
+            Assert.That(h.FogDensity, Is.LessThan(0.0055f), "G95 layered fog hazes, silhouettes stay readable (AtmosphereG95Tests)");
             Assert.That(CairoNightLightingPolicy.Luminance(h.FogR, h.FogG, h.FogB),
                 Is.GreaterThan(0.08f), "fog colour is city glow, not black");
             Assert.That(CairoNightLightingPolicy.Luminance(h.SkyR, h.SkyG, h.SkyB),

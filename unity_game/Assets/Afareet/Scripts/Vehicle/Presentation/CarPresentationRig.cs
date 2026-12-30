@@ -21,11 +21,11 @@ namespace Afareet.Vehicle.Presentation
     public sealed class CarPresentationRig : MonoBehaviour
     {
         // Tunable anchors (local space, +Z forward).
-        public static readonly Vector3 TailBarPosition = new Vector3(0f, 0.78f, -2.24f);
-        public static readonly Vector3 SpoilerEdgePosition = new Vector3(0f, 1.08f, -2.08f);
+        public static readonly Vector3 TailBarPosition = new Vector3(0f, 0.795f, -2.165f); // on the mesh bar
+        public static readonly Vector3 SpoilerEdgePosition = new Vector3(0f, 1.185f, -2.185f); // wing trailing edge
         public static readonly Vector3 ReverseLampPosition = new Vector3(0f, 0.52f, -2.26f);
-        public static readonly Vector3 ExhaustLeft = new Vector3(-0.46f, 0.3f, -2.28f);
-        public static readonly Vector3 ExhaustRight = new Vector3(0.46f, 0.3f, -2.28f);
+        public static readonly Vector3 ExhaustLeft = new Vector3(-0.53f, 0.315f, -2.30f); // between quad tips
+        public static readonly Vector3 ExhaustRight = new Vector3(0.53f, 0.315f, -2.30f);
 
         private ArcadeCarController car;
         private bool isHero;
@@ -79,10 +79,10 @@ namespace Afareet.Vehicle.Presentation
             underglow = CreateQuad("Presentation Underglow", transform,
                 new Vector3(0f, 0.04f, -0.3f), new Vector3(pool.x, pool.y, 1f),
                 Quaternion.Euler(90f, 0f, 0f), glow);
-            // Denser core than the lamp halos: the concept pool is a
-            // saturated sheet of light, not a faint mist.
+            // High softness = feathered edge; intensity is policy-capped
+            // (0.55 base) so the pool reads as wet-road light spill.
             underglow.GetPropertyBlock(block);
-            block.SetFloat("_Softness", 1.25f);
+            block.SetFloat("_Softness", 2.2f); // soft pool, not a neon blob
             underglow.SetPropertyBlock(block);
             groundY = transform.position.y;
 
@@ -90,15 +90,15 @@ namespace Afareet.Vehicle.Presentation
             // boxes that give the rear a readable silhouette line.
             tailBarMaterial = EmissiveMaterial(new Color(1f, 0.06f, 0.1f));
             CreateBox("Presentation Taillight Bar", TailBarPosition,
-                new Vector3(1.34f, 0.075f, 0.04f), tailBarMaterial);
+                new Vector3(1.56f, 0.095f, 0.03f), tailBarMaterial);
             spoilerMaterial = EmissiveMaterial(accent);
             CreateBox("Presentation Spoiler Edge Light", SpoilerEdgePosition,
-                new Vector3(1.42f, 0.022f, 0.03f), spoilerMaterial);
+                new Vector3(1.84f, 0.018f, 0.025f), spoilerMaterial);
 
             // Brake halo + reverse lamp (rear-facing glow quads).
             brakeGlow = CreateQuad("Presentation Brake Glow", transform,
                 TailBarPosition + new Vector3(0f, 0f, -0.06f),
-                new Vector3(1.9f, 0.55f, 1f), Quaternion.Euler(0f, 180f, 0f), glow);
+                new Vector3(1.7f, 0.38f, 1f), Quaternion.Euler(0f, 180f, 0f), glow);
             reverseGlow = CreateQuad("Presentation Reverse Light", transform,
                 ReverseLampPosition, new Vector3(0.7f, 0.4f, 1f),
                 Quaternion.Euler(0f, 180f, 0f), glow);
@@ -110,11 +110,13 @@ namespace Afareet.Vehicle.Presentation
             var tips = new[] { ExhaustLeft, ExhaustRight };
             for (var i = 0; i < 2; i++)
             {
+                // Small cones inside the tip bore; nitro-only (envelope
+                // is 0 off-nitro). No standing glow orbs at the exhaust.
                 flameCores[i] = CreateFlameCone("Presentation Exhaust Core", tips[i],
-                    0.09f, glow, CarPresentationPolicy.ExhaustFlameColor(0f));
+                    0.045f, glow, CarPresentationPolicy.ExhaustFlameColor(0f));
                 if (layers > 1)
                     flameShells[i] = CreateFlameCone("Presentation Exhaust Shell", tips[i],
-                        0.17f, glow, CarPresentationPolicy.ExhaustFlameColor(1f));
+                        0.075f, glow, CarPresentationPolicy.ExhaustFlameColor(1f));
             }
 
             // Headlight hookup is deferred: HeadlightGlowPass auto-boots and
@@ -237,9 +239,9 @@ namespace Afareet.Vehicle.Presentation
                 SetGlowColor(coneRenderer, lamp * 0.25f);
 
                 var halo = CreateQuad("Presentation Headlight Glow", ownHeadlights.transform,
-                    new Vector3(side, 0.62f, 2.34f), new Vector3(0.85f, 0.85f, 1f),
+                    new Vector3(side, 0.62f, 2.34f), new Vector3(0.55f, 0.55f, 1f),
                     Quaternion.identity, glowMaterial);
-                SetGlowColor(halo, lamp * 0.6f);
+                SetGlowColor(halo, lamp * 0.35f);
             }
         }
 
@@ -323,7 +325,7 @@ namespace Afareet.Vehicle.Presentation
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
-            SetGlowColor(renderer, color * 1.25f);
+            SetGlowColor(renderer, color * 0.9f);
             obj.SetActive(false);
             return obj.transform;
         }

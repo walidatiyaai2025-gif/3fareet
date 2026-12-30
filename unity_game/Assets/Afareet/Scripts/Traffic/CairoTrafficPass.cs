@@ -20,16 +20,18 @@ namespace Afareet.Traffic
         private const float PlayerArcRefreshSeconds = .25f;
         private const float RouteCheckIntervalSeconds = 2f;
 
+        // G95 glossy street palette: saturated clearcoat paint that
+        // reads at night (was muted/dusty = slab). Taxi stays white.
         private static readonly Color[] PaintPalette =
         {
-            new(.72f, .74f, .78f), // silver
-            new(.85f, .82f, .72f), // faded beige
-            new(.10f, .12f, .20f), // near-black blue
-            new(.45f, .10f, .10f), // worn red
-            new(.12f, .28f, .42f), // dusty blue
-            new(.80f, .80f, .80f), // taxi white
-            new(.55f, .42f, .20f), // sand
-            new(.16f, .34f, .24f)  // deep green
+            new(.78f, .80f, .86f), // silver
+            new(.92f, .86f, .68f), // champagne
+            new(.08f, .16f, .48f), // deep glossy blue
+            new(.72f, .08f, .12f), // glossy red
+            new(.05f, .38f, .78f), // vivid blue
+            new(.92f, .92f, .94f), // taxi white
+            new(.85f, .55f, .14f), // amber sand
+            new(.06f, .48f, .30f)  // glossy green
         };
 
         private readonly List<Vector3> routePoints = new();
@@ -71,7 +73,10 @@ namespace Afareet.Traffic
         private sealed class TrafficCar
         {
             public int Slot;
+            public int Variant;
+            public int LodIndex = 1;
             public Transform Root;
+            public MeshFilter Filter;
             public MeshRenderer Renderer;
             public float Arc;
             public float CruiseSpeed;
@@ -80,6 +85,9 @@ namespace Afareet.Traffic
 
         private sealed class ParkedCar
         {
+            public int Variant;
+            public int LodIndex = 1;
+            public MeshFilter Filter;
             public MeshRenderer Renderer;
             public Vector3 Position;
         }
@@ -283,6 +291,8 @@ namespace Afareet.Traffic
                     Quaternion.LookRotation(facing, Vector3.up));
                 parked.Add(new ParkedCar
                 {
+                    Variant = variant,
+                    Filter = car.GetComponent<MeshFilter>(),
                     Renderer = car.GetComponent<MeshRenderer>(),
                     Position = car.transform.position
                 });
@@ -299,7 +309,9 @@ namespace Afareet.Traffic
                 var entry = new TrafficCar
                 {
                     Slot = slot,
+                    Variant = variant,
                     Root = car.transform,
+                    Filter = car.GetComponent<MeshFilter>(),
                     Renderer = car.GetComponent<MeshRenderer>(),
                     Arc = CairoTrafficPolicy.InitialArcForSlot(slot, routeLength),
                     CruiseSpeed = CairoTrafficPolicy.CruiseSpeedForSlot(slot)
@@ -316,19 +328,35 @@ namespace Afareet.Traffic
             car.AddComponent<MeshFilter>().sharedMesh =
                 TrafficVehicleMeshBuilder.MeshForVariant(variant);
             var renderer = car.AddComponent<MeshRenderer>();
+            // Hero material language, shared/cached instances only:
+            // clearcoat paint, dark trim, tinted glass, emissive
+            // light bars, bright trim, metal rim. No emissive trim
+            // slot — that was the yellow star-wheel bug.
             renderer.sharedMaterials = new[]
             {
-                // Slight emission keeps muted street paint readable at
-                // night without turning traffic into neon rivals.
-                RuntimeMaterials.Lit(paint, .3f, .7f, .12f),
-                RuntimeMaterials.Lit(new Color(.05f, .09f, .15f), .6f, .85f, .3f),
-                RuntimeMaterials.Lit(new Color(1f, .82f, .5f), .1f, .8f, 2.6f),
-                RuntimeMaterials.Lit(new Color(.9f, .08f, .06f), .1f, .8f, 2.2f),
-                RuntimeMaterials.Lit(new Color(1f, .62f, .12f), .1f, .8f, 1.8f)
+                MaterialLibrary.CarPaintVertexColor(paint, .10f),
+                MaterialLibrary.CarDarkTrim(),
+                MaterialLibrary.CarGlassTinted(),
+                MaterialLibrary.CarHeadlight(),
+                MaterialLibrary.CarTaillight(),
+                MaterialLibrary.CarBrightTrim(),
+                MaterialLibrary.CarRim(false)
             };
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = true;
             return car;
+        }
+
+        /// <summary>Swap to the distance LOD's shared mesh, only on
+        /// change (no per-frame allocation; meshes are cached).</summary>
+        private static void ApplyLod(
+            MeshFilter filter, int variant, float distance, ref int lodIndex)
+        {
+            var lod = CairoTrafficPolicy.LodIndexForDistance(distance);
+            if (lod == lodIndex || filter == null) return;
+            lodIndex = lod;
+            filter.sharedMesh = TrafficVehicleMeshBuilder.MeshForVariant(
+                variant, (TrafficVehicleMeshBuilder.TrafficLod)lod);
         }
 
         private static Color PaintFor(int seed, int variant)
@@ -358,6 +386,7 @@ namespace Afareet.Traffic
                     : 0f;
                 var tier = CairoTrafficPolicy.TierForDistance(distance);
                 car.Renderer.enabled = tier != TrafficDistanceTier.Hidden;
+                ApplyLod(car.Filter, car.Variant, distance, ref car.LodIndex);
                 car.PendingDelta += deltaTime;
                 if (frame % CairoTrafficPolicy.UpdateCadence(tier) != car.Slot %
                     CairoTrafficPolicy.UpdateCadence(tier))
@@ -412,10 +441,13 @@ namespace Afareet.Traffic
         {
             if (player == null || frame % 6 != 0) return;
             foreach (var car in parked)
+            {
+                var distance = Vector3.Distance(player.position, car.Position);
                 car.Renderer.enabled =
-                    CairoTrafficPolicy.TierForDistance(
-                        Vector3.Distance(player.position, car.Position)) !=
+                    CairoTrafficPolicy.TierForDistance(distance) !=
                     TrafficDistanceTier.Hidden;
+                ApplyLod(car.Filter, car.Variant, distance, ref car.LodIndex);
+            }
         }
 
         private void SampleRoute(float arc, out Vector3 position, out Vector3 forward)

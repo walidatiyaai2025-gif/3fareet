@@ -12,7 +12,6 @@ namespace Afareet.UI
         private ArcadeCarController player;
         private RaceDirector race;
         private RectTransform safeRoot;
-        private Text positionText;
         private Text timeText;
         private Text wrongWayText;
         private Rect lastSafeArea;
@@ -60,9 +59,8 @@ namespace Afareet.UI
 
         private void RefreshTelemetry()
         {
-            positionText.text = RuntimeLocalization.Display(race.FieldSize > 1
-                ? $"{RuntimeLocalization.LogicalText("position")}  {RaceHudLayoutPolicy.ClampPosition(race.Position)}/{race.FieldSize}"
-                : $"{RuntimeLocalization.LogicalText("position")}  --");
+            // Position is integrated into the minimap header
+            // (RacePolishHud); no separate position panel any more.
             var wrongWay = race.IsPlayerWrongWay;
             if (wrongWayText.transform.parent.gameObject.activeSelf != wrongWay)
                 wrongWayText.transform.parent.gameObject.SetActive(wrongWay);
@@ -103,9 +101,13 @@ namespace Afareet.UI
             safeRoot.SetParent(canvasObject.transform, false);
             safeRoot.offsetMin = safeRoot.offsetMax = Vector2.zero;
 
-            positionText = Panel("Position", new Vector2(24, -24), new Vector2(210, 58), TextAnchor.MiddleCenter, true);
-            timeText = Panel("Time", new Vector2(-24, -24), new Vector2(210, 58), TextAnchor.MiddleCenter, false);
-            wrongWayText = Panel("Wrong Way", new Vector2(0, -110), new Vector2(420, 64), TextAnchor.MiddleCenter, true);
+            // Single top-right row: time chip (84x40) left of the PHOTO
+            // and pause-icon visuals (RaceHudLayoutPolicy.TimePanelRect:
+            // right edge 184 units from the safe right edge).
+            timeText = Panel("Time", new Vector2(-184, -RaceHudLayoutPolicy.TopMargin),
+                new Vector2(84, RaceHudLayoutPolicy.TopPanelHeight),
+                TextAnchor.MiddleCenter, false, fontSize: 18);
+            wrongWayText = Panel("Wrong Way", new Vector2(0, -72), new Vector2(300, 44), TextAnchor.MiddleCenter, true, fontSize: 22);
             wrongWayText.transform.parent.GetComponent<RectTransform>().anchorMin =
                 new Vector2(.5f, 1f);
             wrongWayText.transform.parent.GetComponent<RectTransform>().anchorMax =
@@ -113,16 +115,16 @@ namespace Afareet.UI
             wrongWayText.transform.parent.GetComponent<RectTransform>().pivot =
                 new Vector2(.5f, 1f);
             wrongWayText.transform.parent.GetComponent<RectTransform>().anchoredPosition =
-                new Vector2(0f, -110f);
-            wrongWayText.color = new Color(1f, .35f, .2f, 1f);
-            wrongWayText.fontSize = 30;
+                new Vector2(0f, -72f);
+            wrongWayText.color = new Color(1f, .45f, .3f, 1f);
             wrongWayText.transform.parent.gameObject.SetActive(false);
 
         }
 
-        private Text Panel(string panelName, Vector2 offset, Vector2 size, TextAnchor alignment, bool left, bool bottom = false)
+        private Text Panel(string panelName, Vector2 offset, Vector2 size, TextAnchor alignment, bool left, bool bottom = false, int fontSize = 18)
         {
-            var image = CreateImage(panelName, safeRoot, new Color(.018f, .012f, .045f, .88f));
+            var image = CreateImage(panelName, safeRoot,
+                new Color(.018f, .012f, .045f, RaceHudLayoutPolicy.GlassAlpha));
             var anchor = new Vector2(left ? 0f : 1f, bottom ? 0f : 1f);
             SetAnchored(image.rectTransform, offset, size, anchor, anchor);
 
@@ -130,10 +132,10 @@ namespace Afareet.UI
             text.transform.SetParent(image.transform, false);
             text.rectTransform.anchorMin = Vector2.zero;
             text.rectTransform.anchorMax = Vector2.one;
-            text.rectTransform.offsetMin = new Vector2(8, 6);
-            text.rectTransform.offsetMax = new Vector2(-8, -6);
+            text.rectTransform.offsetMin = new Vector2(4, 2);
+            text.rectTransform.offsetMax = new Vector2(-4, -2);
             text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            text.fontSize = bottom ? 26 : 22;
+            text.fontSize = fontSize;
             text.fontStyle = FontStyle.Bold;
             text.alignment = alignment;
             text.color = Color.white;

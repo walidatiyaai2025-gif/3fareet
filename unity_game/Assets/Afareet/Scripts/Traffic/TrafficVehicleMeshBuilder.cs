@@ -4,19 +4,16 @@ using UnityEngine;
 namespace Afareet.Traffic
 {
     /// <summary>
-    /// Original procedural ambient-vehicle geometry v2 (AAA uplift):
-    /// four unbranded Cairo street archetypes — sedan, hatchback,
-    /// fictional taxi sedan, SUV — merged into one mesh per variant/LOD
-    /// with five submeshes (paint / dark glass+tires / headlights /
-    /// taillights / trim), so a pooled car costs five draw calls.
-    /// Sculpted frustum body with sloped nose, shoulder crease, door
-    /// shut-lines and handles, raked glasshouse with pillars, slatted
-    /// grille, projector-style lamps, segmented tail lamps, spoked
-    /// wheels in arch wells, mirrors, exhaust and plate. Vertex colours
-    /// carry a baked AO gradient; UVs are planar for a future decal
-    /// shader. Forward is +Z, ground plane is y=0.
+    /// G95 sculpted ambient vehicles: lofted body (tapered nose/tail,
+    /// rear haunch, tucked waist) + raked glass loft on its own
+    /// submesh, full-width DRL/rear light bars, proper tire+rim
+    /// wheels (dark tire, metal rim ring, slim spokes, no emissive
+    /// star hub). Four unbranded Cairo archetypes — sedan, hatchback,
+    /// fictional taxi sedan, SUV — one shared mesh per variant/LOD,
+    /// seven submeshes in the hero material language. Forward is +Z,
+    /// ground plane is y=0.
     ///
-    /// Mobile triangle budgets per car: High 2600 / Medium 1800 /
+    /// Mobile triangle budgets per car: High 2600 / Medium 1900 /
     /// Low 850. MeshForVariant(variant) returns Medium (the pooled
     /// traffic + parked default); integrators can request High for
     /// near cars or Low for the parked merge via the LOD overloads.
@@ -30,14 +27,19 @@ namespace Afareet.Traffic
             Low = 2,
         }
 
+        // G95: glass and rim get their own submeshes. Before, glass
+        // shared the tire-dark slot and spokes shared an emissive
+        // orange trim slot — the yellow star wheels.
         public const int SubmeshPaint = 0;
         public const int SubmeshDark = 1;
-        public const int SubmeshHeadlight = 2;
-        public const int SubmeshTaillight = 3;
-        public const int SubmeshTrim = 4;
-        public const int SubmeshCount = 5;
+        public const int SubmeshGlass = 2;
+        public const int SubmeshHeadlight = 3;
+        public const int SubmeshTaillight = 4;
+        public const int SubmeshTrim = 5;
+        public const int SubmeshRim = 6;
+        public const int SubmeshCount = 7;
 
-        public static readonly int[] TriangleBudgets = { 2600, 1800, 850 };
+        public static readonly int[] TriangleBudgets = { 2600, 1900, 1150 };
 
         private static readonly Mesh[,] VariantCache =
             new Mesh[CairoTrafficPolicy.VariantCount, 3];
@@ -86,7 +88,6 @@ namespace Afareet.Traffic
             var hatch = variant == 1;
             var taxi = variant == 2;
             var suv = variant == 3;
-            var high = lod == TrafficLod.High;
             var mediumPlus = AtLeast(lod, TrafficLod.Medium);
 
             var width = suv ? 1.96f : hatch ? 1.80f : 1.84f;
@@ -98,28 +99,32 @@ namespace Afareet.Traffic
             var halfW = width * .5f;
             var halfL = length * .5f;
 
-            // Lower body: wide at the sills, tucked at the shoulder,
-            // with a sloped nose deck and a short rear deck.
-            b.Frustum(m, SubmeshPaint,
-                new Vector3(0f, .20f, 0f), new Vector2(width * .98f, length * .99f),
-                new Vector3(0f, beltline - .06f, -.03f), new Vector2(width * .92f, length * .96f));
-            b.Frustum(m, SubmeshPaint,
-                new Vector3(0f, beltline - .08f, length * .26f),
-                new Vector2(width * .90f, length * .44f),
-                new Vector3(0f, beltline + .05f, length * .17f),
-                new Vector2(width * .84f, length * .32f));
-            if (!hatch)
-                b.Frustum(m, SubmeshPaint,
-                    new Vector3(0f, beltline - .04f, -length * .38f),
-                    new Vector2(width * .90f, length * .24f),
-                    new Vector3(0f, beltline + .06f, -length * .36f),
-                    new Vector2(width * .84f, length * .20f));
+            // G95 sculpted loft (was two stacked frustums = blue slab
+            // pickup): tapered tail and nose, wide rear haunch, tucked
+            // waist, front fender swell, sloping hood/deck crowns.
+            Section S(float zFrac, float hw, float bottom, float top,
+                float topHw, float shoulder) => new Section(
+                    zFrac * length, hw * halfW, bottom, top,
+                    topHw * halfW, shoulder);
+            var body = new[]
+            {
+                S(-.500f, .84f, .30f, beltline - .10f, .60f, beltline - .24f),
+                S(-.460f, .95f, .22f, beltline - .02f, .70f, beltline - .16f),
+                S(-.360f, 1.00f, .18f, beltline + .02f, .72f, beltline - .12f),
+                S(-.200f, .96f, .17f, beltline - .01f, .70f, beltline - .13f),
+                S( .000f, .95f, .17f, beltline - .02f, .69f, beltline - .14f),
+                S( .180f, .96f, .17f, beltline - .01f, .69f, beltline - .13f),
+                S( .325f, .99f, .18f, beltline + .01f, .70f, beltline - .12f),
+                S( .420f, .94f, .20f, beltline - .10f, .64f, beltline - .20f),
+                S( .500f, .79f, .29f, beltline - .25f, .49f, beltline - .33f),
+            };
+            b.Loft(m, SubmeshPaint, body);
             // Dark sill band grounds the body over the wheels.
-            b.Box(m, SubmeshDark, new Vector3(0f, .23f, 0f),
-                new Vector3(width * .995f, .17f, length * .93f));
+            b.Box(m, SubmeshDark, new Vector3(0f, .22f, 0f),
+                new Vector3(width * .97f, .16f, length * .90f));
             if (suv && mediumPlus)
-                b.Box(m, SubmeshTrim, new Vector3(0f, .30f, halfL - .02f),
-                    new Vector3(width * .62f, .16f, .08f)); // skid plate
+                b.Box(m, SubmeshTrim, new Vector3(0f, .30f, halfL - .04f),
+                    new Vector3(width * .58f, .15f, .08f)); // skid plate
 
             BuildGlasshouse(b, m, lod, width, length, beltline, roofY, hatch, suv);
             BuildSides(b, m, lod, width, length, beltline, wheelRadius, wheelZ, taxi, suv);
@@ -127,33 +132,32 @@ namespace Afareet.Traffic
 
             if (taxi)
             {
-                // Fictional taxi: roof sign, side band, checker hint.
+                // Fictional taxi: glowing roof sign, side band, checkers.
                 var cabinZ = -.18f;
                 b.Box(m, SubmeshDark, new Vector3(0f, roofY + .035f, cabinZ),
                     new Vector3(.50f, .05f, .24f));
-                b.Box(m, SubmeshTrim, new Vector3(0f, roofY + .15f, cabinZ),
+                b.Box(m, SubmeshHeadlight, new Vector3(0f, roofY + .15f, cabinZ),
                     new Vector3(.62f, .19f, .30f));
                 for (var side = -1; side <= 1; side += 2)
                 {
-                    b.Box(m, SubmeshTrim, new Vector3(side * halfW * .995f, .58f, 0f),
+                    b.Box(m, SubmeshTrim, new Vector3(side * halfW * .985f, .58f, 0f),
                         new Vector3(.03f, .15f, length * .84f));
                     if (mediumPlus)
-                        for (var cell = 0; cell < 8; cell++)
+                        for (var cell = 0; cell < 6; cell++)
                             b.Box(m, cell % 2 == 0 ? SubmeshDark : SubmeshTrim,
-                                new Vector3(side * (halfW * .995f + .012f), .58f,
-                                    Mathf.Lerp(-length * .38f, length * .38f, cell / 7f)),
-                                new Vector3(.02f, .11f, length * .07f));
+                                new Vector3(side * (halfW * .985f + .012f), .58f,
+                                    Mathf.Lerp(-length * .38f, length * .38f, cell / 5f)),
+                                new Vector3(.02f, .11f, length * .09f));
                 }
             }
             if (hatch && mediumPlus)
                 b.Box(m, SubmeshPaint, new Vector3(0f, roofY + .02f, -length * .40f),
-                    new Vector3(width * .78f, .045f, .30f),
+                    new Vector3(width * .76f, .045f, .30f),
                     new Vector3(14f, 0f, 0f)); // hatch roof spoiler
             if (suv && mediumPlus)
                 for (var side = -1; side <= 1; side += 2)
-                    b.Box(m, SubmeshTrim, new Vector3(side * width * .34f, roofY + .045f, -.25f),
+                    b.Box(m, SubmeshTrim, new Vector3(side * width * .33f, roofY + .045f, -.25f),
                         new Vector3(.05f, .045f, length * .52f)); // roof rails
-            _ = high;
         }
 
         private static void BuildGlasshouse(
@@ -163,39 +167,47 @@ namespace Afareet.Traffic
             var mediumPlus = AtLeast(lod, TrafficLod.Medium);
             var cabinZ = hatch ? -.42f : suv ? -.28f : -.18f;
             var cabinLength = length * (hatch ? .54f : suv ? .60f : .47f);
-            var glassBase = beltline - .02f;
-            // Raked glasshouse frustum + painted roof cap.
-            b.Frustum(m, SubmeshDark,
-                new Vector3(0f, glassBase, cabinZ),
-                new Vector2(width * .86f, cabinLength),
-                new Vector3(0f, roofY - .04f, cabinZ - (hatch ? .03f : suv ? .06f : .11f)),
-                new Vector2(width * (suv ? .80f : .73f),
-                    cabinLength * (hatch ? .68f : suv ? .82f : .60f)));
-            b.Box(m, SubmeshPaint,
-                new Vector3(0f, roofY, cabinZ - (hatch ? .03f : suv ? .06f : .11f)),
-                new Vector3(width * (suv ? .83f : .76f), .07f,
-                    cabinLength * (hatch ? .72f : suv ? .86f : .64f)));
+            var halfW = width * .5f;
+            var z0 = cabinZ - cabinLength * .5f;
+            // Raked glass loft on its own submesh (tinted glass
+            // material, no longer the tire-dark material): fast rear
+            // glass, flat roof, long windshield slope.
+            Section G(float t, float hw, float top, float topHw) => new Section(
+                z0 + t * cabinLength, hw * halfW, beltline - .05f, top,
+                topHw * halfW, Mathf.Min(beltline + .10f, top - .02f));
+            b.Loft(m, SubmeshGlass, new[]
+            {
+                G(0f,   .78f, beltline + .20f, .58f),
+                G(.18f, .85f, roofY - .17f,    .66f),
+                G(.38f, .86f, roofY - .04f,    .68f),
+                G(.58f, .85f, roofY - .03f,    .67f),
+                G(.78f, .80f, roofY - .24f,    .62f),
+                G(1f,   .68f, beltline + .07f, .52f),
+            });
+            // Painted roof cap following the glass crown.
+            b.Frustum(m, SubmeshPaint,
+                new Vector3(0f, roofY - .07f, cabinZ - cabinLength * .02f),
+                new Vector2(width * .80f, cabinLength * .64f),
+                new Vector3(0f, roofY + .01f, cabinZ - cabinLength * .04f),
+                new Vector2(width * .71f, cabinLength * .55f));
             if (!mediumPlus) return;
-            // Pillars + bright beltline surround split the glass band
-            // into readable windows.
             for (var side = -1; side <= 1; side += 2)
             {
                 var x = side * width * .425f;
-                b.Box(m, SubmeshTrim, new Vector3(x, glassBase + .03f, cabinZ),
+                b.Box(m, SubmeshTrim, new Vector3(x, beltline + .01f, cabinZ),
                     new Vector3(.025f, .035f, cabinLength * .92f));
                 var pillars = suv ? 3 : 2;
                 for (var pillar = 0; pillar < pillars; pillar++)
                 {
                     var t = pillars == 1 ? .5f : pillar / (float)(pillars - 1);
                     b.Box(m, SubmeshPaint,
-                        new Vector3(x, (glassBase + roofY) * .5f,
+                        new Vector3(x, (beltline + roofY) * .5f,
                             cabinZ + Mathf.Lerp(cabinLength * .30f, -cabinLength * .32f, t)),
-                        new Vector3(.03f, roofY - glassBase - .06f, .07f));
+                        new Vector3(.03f, roofY - beltline - .06f, .07f));
                 }
             }
-            // Windshield header + rear wiper hint on the hatch.
             b.Box(m, SubmeshDark, new Vector3(0f, roofY - .10f, cabinZ + cabinLength * .30f),
-                new Vector3(width * .70f, .05f, .06f));
+                new Vector3(width * .68f, .05f, .06f));
             if (hatch)
                 b.Box(m, SubmeshDark, new Vector3(.18f, beltline + .16f, -length * .465f),
                     new Vector3(.035f, .03f, .42f), new Vector3(38f, 0f, 24f));
@@ -206,20 +218,18 @@ namespace Afareet.Traffic
             float width, float length, float beltline,
             float wheelRadius, float wheelZ, bool taxi, bool suv)
         {
-            var high = lod == TrafficLod.High;
             var mediumPlus = AtLeast(lod, TrafficLod.Medium);
             var halfW = width * .5f;
             for (var side = -1; side <= 1; side += 2)
             {
-                // Shoulder crease + rubbing strip.
-                b.Box(m, SubmeshTrim, new Vector3(side * halfW * .965f, beltline - .14f, 0f),
-                    new Vector3(.025f, .035f, length * .82f));
-                if (mediumPlus && !taxi)
-                    b.Box(m, SubmeshDark, new Vector3(side * halfW * .99f, .55f, 0f),
-                        new Vector3(.03f, .07f, length * .80f));
+                // Bright shoulder crease + lower accent stripe.
+                b.Box(m, SubmeshTrim, new Vector3(side * halfW * .975f, beltline - .13f, 0f),
+                    new Vector3(.025f, .035f, length * .80f));
+                if (!taxi)
+                    b.Box(m, SubmeshTrim, new Vector3(side * halfW * .985f, .40f, 0f),
+                        new Vector3(.025f, .045f, length * .78f));
                 if (mediumPlus)
                 {
-                    // Door shut-lines + handles (front and rear doors).
                     foreach (var doorZ in new[] { length * .16f, -length * .14f })
                     {
                         b.Box(m, SubmeshDark, new Vector3(side * halfW * .975f, .55f, doorZ),
@@ -228,9 +238,8 @@ namespace Afareet.Traffic
                             new Vector3(side * halfW * .98f, beltline - .20f, doorZ - .16f),
                             new Vector3(.03f, .035f, .19f));
                     }
-                    // Side repeater.
-                    b.Box(m, SubmeshTrim, new Vector3(side * halfW * .99f, .64f, length * .30f),
-                        new Vector3(.025f, .05f, .15f));
+                    b.Box(m, SubmeshHeadlight, new Vector3(side * halfW * .99f, .64f, length * .30f),
+                        new Vector3(.025f, .05f, .15f)); // side repeater
                 }
                 // Mirror on a stalk with indicator strip.
                 b.Box(m, SubmeshDark, new Vector3(side * (halfW + .02f), beltline + .16f, length * .17f),
@@ -238,9 +247,9 @@ namespace Afareet.Traffic
                 b.Box(m, SubmeshPaint, new Vector3(side * (halfW + .055f), beltline + .21f, length * .17f),
                     new Vector3(.075f, .14f, .21f));
                 if (mediumPlus)
-                    b.Box(m, SubmeshTrim, new Vector3(side * (halfW + .095f), beltline + .18f, length * .17f),
+                    b.Box(m, SubmeshHeadlight, new Vector3(side * (halfW + .095f), beltline + .18f, length * .17f),
                         new Vector3(.02f, .03f, .16f));
-                // Wheels in arch wells, with cladding lip on the SUV.
+                // Wheels in arch wells, cladding lip on the SUV.
                 for (var axle = -1; axle <= 1; axle += 2)
                 {
                     var archCenter = new Vector3(side * halfW * .985f, wheelRadius, axle * wheelZ);
@@ -253,7 +262,6 @@ namespace Afareet.Traffic
                         new Vector3(side * (halfW - .13f), wheelRadius, axle * wheelZ),
                         wheelRadius, .26f, side, lod);
                 }
-                _ = high;
             }
         }
 
@@ -264,66 +272,72 @@ namespace Afareet.Traffic
             var high = lod == TrafficLod.High;
             var mediumPlus = AtLeast(lod, TrafficLod.Medium);
             var halfL = length * .5f;
-            // Bumpers.
-            b.Box(m, SubmeshDark, new Vector3(0f, .38f, halfL - .01f),
-                new Vector3(width * .99f, .34f, .14f));
-            b.Box(m, SubmeshDark, new Vector3(0f, .38f, -halfL + .01f),
-                new Vector3(width * .99f, .34f, .14f));
+            // Tucked bumpers (narrower than the haunches).
+            b.Box(m, SubmeshDark, new Vector3(0f, .36f, halfL - .03f),
+                new Vector3(width * .90f, .32f, .14f));
+            b.Box(m, SubmeshDark, new Vector3(0f, .36f, -halfL + .03f),
+                new Vector3(width * .92f, .32f, .14f));
             // Grille with bright slats.
-            b.Box(m, SubmeshDark, new Vector3(0f, beltline - .18f, halfL + .005f),
-                new Vector3(width * .46f, .22f, .07f));
+            b.Box(m, SubmeshDark, new Vector3(0f, beltline - .22f, halfL - .02f),
+                new Vector3(width * .44f, .20f, .07f));
             if (mediumPlus)
                 for (var slat = 0; slat < (high ? 3 : 2); slat++)
                     b.Box(m, SubmeshTrim,
-                        new Vector3(0f, beltline - .24f + slat * .07f, halfL + .045f),
-                        new Vector3(width * .42f, .025f, .03f));
+                        new Vector3(0f, beltline - .28f + slat * .07f, halfL + .02f),
+                        new Vector3(width * .40f, .025f, .03f));
+            // Full-width DRL light bar + projector lamps below it.
+            b.Box(m, SubmeshHeadlight, new Vector3(0f, beltline - .13f, halfL - .015f),
+                new Vector3(width * .76f, .045f, .05f));
+            // Full-width rear light bar.
+            b.Box(m, SubmeshTaillight, new Vector3(0f, beltline - .11f, -halfL + .015f),
+                new Vector3(width * .78f, .06f, .05f));
             // Plates (blank, unbranded).
-            b.Box(m, SubmeshTrim, new Vector3(0f, .42f, halfL + .065f),
+            b.Box(m, SubmeshTrim, new Vector3(0f, .40f, halfL + .045f),
                 new Vector3(.50f, .14f, .03f));
-            b.Box(m, SubmeshTrim, new Vector3(0f, beltline - .26f, -halfL - .02f),
+            b.Box(m, SubmeshTrim, new Vector3(0f, beltline - .27f, -halfL - .01f),
                 new Vector3(.52f, .15f, .04f));
             for (var side = -1; side <= 1; side += 2)
             {
-                // Headlight housing + lens + DRL strip.
-                b.Box(m, SubmeshDark, new Vector3(side * width * .335f, beltline - .13f, halfL - .01f),
-                    new Vector3(.50f, .20f, .09f));
-                b.Box(m, SubmeshHeadlight, new Vector3(side * width * .335f, beltline - .13f, halfL + .025f),
-                    new Vector3(.46f, .16f, .06f));
+                b.Box(m, SubmeshDark, new Vector3(side * width * .335f, beltline - .20f, halfL - .03f),
+                    new Vector3(.48f, .17f, .09f));
+                b.Box(m, SubmeshHeadlight, new Vector3(side * width * .335f, beltline - .20f, halfL + .005f),
+                    new Vector3(.44f, .13f, .06f));
                 if (mediumPlus)
-                {
-                    b.Box(m, SubmeshTrim, new Vector3(side * width * .335f, beltline - .015f, halfL + .02f),
-                        new Vector3(.46f, .035f, .05f));
-                    // Fog lamp in the bumper corner.
-                    b.Box(m, SubmeshHeadlight, new Vector3(side * width * .36f, .32f, halfL + .045f),
-                        new Vector3(.20f, .09f, .05f));
-                }
-                // Taillight: segmented at High, single bar otherwise,
-                // plus a bumper reflector.
+                    b.Box(m, SubmeshHeadlight, new Vector3(side * width * .36f, .30f, halfL + .03f),
+                        new Vector3(.20f, .09f, .05f)); // fog lamp
                 if (high)
                     for (var cell = 0; cell < 3; cell++)
                         b.Box(m, SubmeshTaillight,
                             new Vector3(side * width * (.24f + cell * .095f),
-                                beltline - .10f, -halfL - .015f),
-                            new Vector3(.16f, .15f, .06f));
-                else
-                    b.Box(m, SubmeshTaillight,
-                        new Vector3(side * width * .335f, beltline - .10f, -halfL - .015f),
-                        new Vector3(.48f, .15f, .06f));
+                                beltline - .22f, -halfL - .005f),
+                            new Vector3(.16f, .12f, .06f));
                 if (mediumPlus)
-                    b.Box(m, SubmeshTaillight, new Vector3(side * width * .38f, .34f, -halfL - .045f),
-                        new Vector3(.24f, .05f, .04f));
+                    b.Box(m, SubmeshTaillight, new Vector3(side * width * .38f, .32f, -halfL - .035f),
+                        new Vector3(.24f, .05f, .04f)); // reflector
             }
-            // Exhaust tip(s).
             var tips = suv && mediumPlus ? 2 : 1;
             for (var tip = 0; tip < tips; tip++)
             {
                 var x = tips == 1 ? -width * .32f : (tip == 0 ? -width * .32f : width * .32f);
-                b.Box(m, SubmeshTrim, new Vector3(x, .20f, -halfL - .03f),
+                b.Box(m, SubmeshTrim, new Vector3(x, .19f, -halfL - .03f),
                     new Vector3(.13f, .09f, .10f));
-                b.Box(m, SubmeshDark, new Vector3(x, .20f, -halfL - .085f),
+                b.Box(m, SubmeshDark, new Vector3(x, .19f, -halfL - .085f),
                     new Vector3(.09f, .055f, .02f));
             }
             _ = hatch;
+        }
+
+        /// <summary>One loft station: z, half-widths, sill/shoulder/
+        /// crown heights.</summary>
+        public struct Section
+        {
+            public float Z, HalfWidth, Bottom, Top, TopHalfWidth, Shoulder;
+            public Section(float z, float halfWidth, float bottom, float top,
+                float topHalfWidth, float shoulder)
+            {
+                Z = z; HalfWidth = halfWidth; Bottom = bottom;
+                Top = top; TopHalfWidth = topHalfWidth; Shoulder = shoulder;
+            }
         }
 
         /// <summary>Accumulates transformed boxes/frustums/wheel prisms
@@ -494,9 +508,10 @@ namespace Afareet.Traffic
                 }
             }
 
-            /// <summary>Wheel prism, axle along local X, capped outer face,
-            /// trim hub and (Medium+) five spoke boxes so it reads as a
-            /// wheel from the side instead of a hollow ring.</summary>
+            /// <summary>Proper wheel: dark tire carcass, metal rim
+            /// ring + brake disc behind five slim spokes and a small
+            /// hub (Medium+); Low keeps rim ring + disc so it still
+            /// reads as a wheel. Spokes are rim metal, never emissive.</summary>
             public void WheelPrism(Matrix4x4 parent, Vector3 center,
                 float radius, float width, int side) =>
                 WheelPrism(parent, center, radius, width, side, TrafficLod.Medium);
@@ -520,28 +535,56 @@ namespace Afareet.Traffic
                         center + p1 + new Vector3(half, 0, 0),
                         center + p1 + new Vector3(-half, 0, 0));
                 }
+                var faceX = side * half;
                 CapDisc(parent, SubmeshDark,
-                    center + new Vector3(side * half, 0f, 0f), radius, side, sides);
+                    center + new Vector3(faceX, 0f, 0f), radius, side, sides);
+                // Brake disc + rim ring sit proud of the tire face.
                 CapDisc(parent, SubmeshTrim,
-                    center + new Vector3(side * (half + .012f), 0f, 0f),
-                    radius * .58f, side, sides);
-                if (lod == TrafficLod.Low) return;
-                // Spokes over the trim disc, dark gaps between them.
-                for (var spoke = 0; spoke < 5; spoke++)
+                    center + new Vector3(faceX + side * .008f, 0f, 0f),
+                    radius * .52f, side, sides);
+                FullRing(parent, SubmeshRim,
+                    center + new Vector3(faceX + side * .016f, 0f, 0f),
+                    radius * .54f, radius * .68f, side, sides);
+                if (lod != TrafficLod.Low)
+                    for (var spoke = 0; spoke < 5; spoke++)
+                    {
+                        var angle = spoke * 72f + 18f;
+                        var rad = angle * Mathf.Deg2Rad;
+                        var spokeCenter = center + new Vector3(
+                            faceX + side * .024f,
+                            Mathf.Cos(rad) * radius * .30f,
+                            Mathf.Sin(rad) * radius * .30f);
+                        Box(parent, SubmeshRim, spokeCenter,
+                            new Vector3(.03f, radius * .56f, radius * .17f),
+                            new Vector3(angle, 0f, 0f));
+                    }
+                CapDisc(parent, SubmeshRim,
+                    center + new Vector3(faceX + side * .040f, 0f, 0f),
+                    radius * .17f, side, 10);
+            }
+
+            /// <summary>Full annulus in the YZ plane (rim ring).</summary>
+            public void FullRing(Matrix4x4 parent, int submesh, Vector3 center,
+                float inner, float outer, int facing, int sides)
+            {
+                var normal = new Vector3(facing, 0f, 0f);
+                var start = vertices.Count;
+                for (var i = 0; i < sides; i++)
                 {
-                    var angle = spoke * 72f;
-                    var rad = angle * Mathf.Deg2Rad;
-                    var spokeCenter = center + new Vector3(
-                        side * (half + .02f),
-                        Mathf.Cos(rad) * radius * .34f,
-                        Mathf.Sin(rad) * radius * .34f);
-                    Box(parent, SubmeshTrim, spokeCenter,
-                        new Vector3(.035f, radius * .92f, radius * .30f),
-                        new Vector3(angle, 0f, 0f));
+                    var a = i / (float)sides * Mathf.PI * 2f;
+                    var dir = new Vector3(0f, Mathf.Sin(a), Mathf.Cos(a));
+                    AddVertex(parent, center + dir * inner, normal);
+                    AddVertex(parent, center + dir * outer, normal);
                 }
-                CapDisc(parent, SubmeshDark,
-                    center + new Vector3(side * (half + .042f), 0f, 0f),
-                    radius * .16f, side, 10);
+                var tris = triangles[submesh];
+                for (var i = 0; i < sides; i++)
+                {
+                    var next = (i + 1) % sides;
+                    var i0 = start + i * 2; var o0 = i0 + 1;
+                    var i1 = start + next * 2; var o1 = i1 + 1;
+                    if (facing > 0) { tris.Add(i0); tris.Add(o1); tris.Add(o0); tris.Add(i0); tris.Add(i1); tris.Add(o1); }
+                    else { tris.Add(i0); tris.Add(o0); tris.Add(o1); tris.Add(i0); tris.Add(o1); tris.Add(i1); }
+                }
             }
 
             private void CapDisc(Matrix4x4 parent, int submesh, Vector3 center,
@@ -561,6 +604,62 @@ namespace Afareet.Traffic
                     var next = (i + 1) % sides;
                     if (facing > 0) { tris.Add(start); tris.Add(start + 1 + next); tris.Add(start + 1 + i); }
                     else { tris.Add(start); tris.Add(start + 1 + i); tris.Add(start + 1 + next); }
+                }
+            }
+
+            /// <summary>Lofted body/glass through sculpted sections
+            /// (rear to front). Profile: crown, shoulder, sill and
+            /// underbody points give taper + haunches instead of a
+            /// slab frustum; normals are true per-face.</summary>
+            public void Loft(Matrix4x4 parent, int submesh, Section[] sections)
+            {
+                var rings = new Vector3[sections.Length][];
+                for (var i = 0; i < sections.Length; i++)
+                {
+                    var s = sections[i];
+                    rings[i] = new[]
+                    {
+                        new Vector3(0f, s.Bottom, s.Z),
+                        new Vector3(s.HalfWidth * .78f, s.Bottom, s.Z),
+                        new Vector3(s.HalfWidth, s.Bottom + .14f, s.Z),
+                        new Vector3(s.HalfWidth * .99f, s.Shoulder, s.Z),
+                        new Vector3(s.TopHalfWidth, s.Top, s.Z),
+                        new Vector3(0f, s.Top + .015f, s.Z),
+                        new Vector3(-s.TopHalfWidth, s.Top, s.Z),
+                        new Vector3(-s.HalfWidth * .99f, s.Shoulder, s.Z),
+                        new Vector3(-s.HalfWidth, s.Bottom + .14f, s.Z),
+                        new Vector3(-s.HalfWidth * .78f, s.Bottom, s.Z),
+                    };
+                }
+                for (var i = 0; i < rings.Length - 1; i++)
+                    for (var j = 0; j < rings[i].Length; j++)
+                    {
+                        var next = (j + 1) % rings[i].Length;
+                        SlopedQuad(parent, submesh,
+                            rings[i][j], rings[i][next],
+                            rings[i + 1][next], rings[i + 1][j]);
+                    }
+                CapLoft(parent, submesh, rings[0], -1f);
+                CapLoft(parent, submesh, rings[rings.Length - 1], 1f);
+            }
+
+            private void CapLoft(Matrix4x4 parent, int submesh,
+                Vector3[] ring, float facing)
+            {
+                var center = Vector3.zero;
+                foreach (var point in ring) center += point;
+                center /= ring.Length;
+                var normal = new Vector3(0f, 0f, facing);
+                var start = AddVertex(parent, center, normal);
+                foreach (var point in ring) AddVertex(parent, point, normal);
+                var tris = triangles[submesh];
+                for (var i = 0; i < ring.Length; i++)
+                {
+                    var next = (i + 1) % ring.Length;
+                    if (facing > 0f)
+                    { tris.Add(start); tris.Add(start + 1 + i); tris.Add(start + 1 + next); }
+                    else
+                    { tris.Add(start); tris.Add(start + 1 + next); tris.Add(start + 1 + i); }
                 }
             }
 

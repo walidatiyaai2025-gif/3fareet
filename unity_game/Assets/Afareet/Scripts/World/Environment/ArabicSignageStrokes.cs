@@ -13,10 +13,16 @@ namespace Afareet.World.Environment
     /// batch as the rest of the environment, so a whole street of Arabic
     /// signage costs no extra draw calls.
     ///
-    /// Honest limit: letterforms are stylised isolated shapes laid out
-    /// right-to-left without cursive joining (like segmented neon signs);
-    /// they read as Arabic shop signage at racing speed, they are not
-    /// calligraphy.
+    /// LayoutSegments returns x in VIEWER coordinates: +x is the
+    /// viewer's right when facing the sign, first (rightmost) letter
+    /// at +x. Callers whose local +x axis points at the viewer's LEFT
+    /// (every roadside frame in this game: local X runs along the
+    /// street, so it flips with the side of the road) must multiply
+    /// segment x by ViewerRightSign(localX, towardViewer) — omitting
+    /// that was the mirrored/garbled-sign playtest defect. Dual-joining
+    /// letters get a baseline connector stroke to the next letter so
+    /// words read joined, not as isolated glyphs. Honest limit:
+    /// letterforms are stylised, not calligraphy.
     /// </summary>
     public static class ArabicSignageStrokes
     {
@@ -39,7 +45,12 @@ namespace Afareet.World.Environment
             "سينما الأحلام", // dreams cinema
             "قهوة بلدي",     // local coffee
             "فول السعادة",   // happiness ful
-            "مكوجي الحارة"   // neighbourhood ironing
+            "مكوجي الحارة",  // neighbourhood ironing
+            "كافيه كورنيش",  // corniche cafe
+            "نيل رايدرز",    // Nile riders
+            "ورشة الفراعنة", // pharaohs' workshop
+            "نيون النيل",    // Nile neon
+            "عصائر التحرير"  // Tahrir juices
         };
 
         // Glyph spec: polylines separated by ';', points "x,y" separated by
@@ -135,6 +146,22 @@ namespace Afareet.World.Environment
         /// <summary>Advance width of one character cell, in unit cells.</summary>
         public static float Advance(char c) => c == ' ' ? 0.55f : 0.92f;
 
+        // Joining classes (same rules as ArabicTextShaper): dual letters
+        // connect to both neighbours, right-joining only to the previous.
+        private static bool IsDualJoining(char c) =>
+            "ئبتثجحخسشصضطظعغفقكلمنهي".IndexOf(c) >= 0;
+        private static bool JoinsFromRight(char c) =>
+            IsDualJoining(c) || "آأؤإاةدذرزوى".IndexOf(c) >= 0;
+
+        /// <summary>+1 when a sign-local +x axis already points at the
+        /// viewer's right, -1 when it points at the viewer's left and
+        /// segment x must be negated or the Arabic reads mirrored.
+        /// Viewer right = Cross(towardViewer, up) in Unity's left-handed
+        /// space (viewer looks along -towardViewer).</summary>
+        public static float ViewerRightSign(Vector3 localX, Vector3 towardViewer) =>
+            Vector3.Dot(localX, Vector3.Cross(towardViewer, Vector3.up)) >= 0f
+                ? 1f : -1f;
+
         public static float MeasureWidth(string text)
         {
             if (string.IsNullOrEmpty(text)) return 0f;
@@ -156,11 +183,22 @@ namespace Afareet.World.Environment
             var total = MeasureWidth(text);
             if (total <= 0f) return segments;
             var cursor = total * 0.5f; // RTL: first character at the right.
+            var prevOriginX = 0f;
+            var prevChar = '\0';
             foreach (var c in text)
             {
                 var advance = Advance(c);
                 cursor -= advance;
-                if (c == ' ') continue;
+                if (c == ' ') { prevChar = '\0'; continue; }
+                // Baseline connector: previous letter (to the right)
+                // joins forward into this one.
+                if (prevChar != '\0' && IsDualJoining(prevChar) &&
+                    JoinsFromRight(c))
+                    segments.Add((
+                        new Vector2((cursor + 0.86f) / total, 0.34f),
+                        new Vector2((prevOriginX + 0.04f) / total, 0.34f)));
+                prevChar = c;
+                prevOriginX = cursor;
                 EnsureParsed(c);
                 var originX = cursor;
                 foreach (var line in ParsedPolylines[c])

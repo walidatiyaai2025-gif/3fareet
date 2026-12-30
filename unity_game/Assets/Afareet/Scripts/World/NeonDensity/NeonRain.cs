@@ -23,6 +23,9 @@ namespace Afareet.World.NeonDensity
         public static event Action<float> WetnessChanged;
 
         private ParticleSystem streaks;
+        private ParticleSystem mist;
+        private Vector3 lastCamPos;
+        private bool hasLastCamPos;
         private Mesh splashMesh;
         private MeshFilter splashFilter;
         private readonly List<Vector3> ringCentres = new List<Vector3>();
@@ -53,7 +56,12 @@ namespace Afareet.World.NeonDensity
         public void SetWeather(NeonWeather value)
         {
             weather = value;
-            float wet = NeonDensityPolicy.Wetness01(value);
+            // G95 sheen: wet stages are soaked (concept mirror road),
+            // damp keeps a real sheen. Road/paint owners read the
+            // _AfareetWetnessBoost global / WetnessChanged.
+            float wet = value == NeonWeather.Rain ? 1f
+                : value == NeonWeather.Wet ? 0.92f
+                : value == NeonWeather.Damp ? 0.45f : 0f;
             if (!Mathf.Approximately(wet, WetnessBoost))
             {
                 WetnessBoost = wet;
@@ -70,6 +78,18 @@ namespace Afareet.World.NeonDensity
             if (splashFilter != null)
                 splashFilter.gameObject.SetActive(
                     value == NeonWeather.Rain && budget.SplashRings > 0);
+            // Ground spray mist on wet/rain stages (not Low: budget
+            // RainParticles is 0 there, mist follows the same gate).
+            bool mistOn = (value == NeonWeather.Rain ||
+                           value == NeonWeather.Wet) &&
+                          budget.RainParticles > 0;
+            if (mistOn) EnsureMist(budget);
+            if (mist != null)
+            {
+                if (mistOn && !mist.isPlaying) mist.Play();
+                if (!mistOn && mist.isPlaying)
+                    mist.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            }
         }
 
         /// <summary>Boost a material's smoothness for wet sheen when the
@@ -103,7 +123,7 @@ namespace Afareet.World.NeonDensity
                 main.startLifetime = .55f;
                 main.startSpeed = 0f;
                 main.startSize = .55f;
-                main.startColor = new Color(.72f, .84f, 1f, .5f);
+                main.startColor = new Color(.72f, .84f, 1f, .62f);
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
                 main.gravityModifier = 0f;
                 var emission = streaks.emission;
@@ -177,6 +197,45 @@ namespace Afareet.World.NeonDensity
             renderer.receiveShadows = false;
         }
 
+        /// <summary>Low, wide, soft spray haze hugging the road —
+        /// the concept's tyre-spray atmosphere. Emission scales with
+        /// camera speed in LateUpdate; alpha stays subtle.</summary>
+        private void EnsureMist(NeonDensityBudget budget)
+        {
+            if (mist != null) return;
+            var go = new GameObject("Ground Spray Mist");
+            go.transform.SetParent(transform, false);
+            mist = go.AddComponent<ParticleSystem>();
+            var main = mist.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(1.1f, 1.9f);
+            main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(2.2f, 4.2f);
+            main.startColor = new Color(0.55f, 0.72f, 0.95f, 0.10f);
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.gravityModifier = 0f;
+            main.maxParticles = Mathf.Clamp(budget.RainParticles / 4, 40, 220);
+            var emission = mist.emission;
+            emission.rateOverTime = 0f;
+            var shape = mist.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(34f, 0.6f, 34f);
+            var velocity = mist.velocityOverLifetime;
+            velocity.enabled = true;
+            velocity.space = ParticleSystemSimulationSpace.World;
+            velocity.y = new ParticleSystem.MinMaxCurve(0.35f);
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = NeonDensityMaterials.RainStreak();
+            // Soft gradient texture, never white squares (Wet stages
+            // never create the streak system that sets it).
+            if (renderer.sharedMaterial.HasProperty("_MainTex") &&
+                renderer.sharedMaterial.GetTexture("_MainTex") == null)
+                renderer.sharedMaterial.SetTexture("_MainTex", StreakTexture());
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
         private void LateUpdate()
         {
             var cam = Camera.main;
@@ -185,6 +244,22 @@ namespace Afareet.World.NeonDensity
             if (streaks != null && IsRaining)
                 streaks.transform.position = camPos + Vector3.up * 13f +
                     cam.transform.forward * 8f;
+            if (mist != null && mist.isPlaying)
+            {
+                float speed = hasLastCamPos && Time.deltaTime > 0f
+                    ? Vector3.Distance(camPos, lastCamPos) / Time.deltaTime
+                    : 0f;
+                // Subtle at town speed, present at racing speed.
+                float t = Mathf.Clamp01((speed - 8f) / 34f);
+                var emission = mist.emission;
+                emission.rateOverTime = 6f + t * 42f;
+                float y = (hasGroundY ? groundY : camPos.y - 2.2f) + 0.45f;
+                mist.transform.position = new Vector3(
+                    camPos.x + cam.transform.forward.x * 10f, y,
+                    camPos.z + cam.transform.forward.z * 10f);
+            }
+            lastCamPos = camPos;
+            hasLastCamPos = true;
             UpdateSplash(camPos);
         }
 

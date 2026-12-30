@@ -152,19 +152,19 @@ namespace Afareet.Rendering.NeonNight
             switch (NormalizeStageId(stageId))
             {
                 case "nile_corniche":
-                    wet = 0.96f; refl = 0.97f; distort = 0.040f; thr = 0.58f; bloom = 1.15f;
+                    wet = 0.97f; refl = 0.98f; distort = 0.055f; thr = 0.58f; bloom = 1.15f;
                     fogR = 0.05f; fogG = 0.13f; fogB = 0.26f; fogD = 0.0034f; sky = 1.05f;
                     density = 14f; vol = 0.85f; sat = 1.28f; con = 1.12f;
                     teal = 0.55f; orange = 0.60f; vig = 0.32f;
                     ugR = 0.55f; ugG = 0.15f; ugB = 1.00f; ugI = 1.00f; warmth = 0.75f; break;
                 case "downtown":
-                    wet = 0.90f; refl = 0.88f; distort = 0.055f; thr = 0.60f; bloom = 1.10f;
+                    wet = 0.93f; refl = 0.92f; distort = 0.070f; thr = 0.60f; bloom = 1.10f;
                     fogR = 0.10f; fogG = 0.08f; fogB = 0.25f; fogD = 0.0042f; sky = 1.00f;
                     density = 22f; vol = 0.90f; sat = 1.30f; con = 1.12f;
                     teal = 0.45f; orange = 0.50f; vig = 0.34f;
                     ugR = 0.10f; ugG = 0.80f; ugB = 1.00f; ugI = 0.85f; warmth = 0.55f; break;
                 case "ring_road":
-                    wet = 0.94f; refl = 0.84f; distort = 0.070f; thr = 0.62f; bloom = 1.00f;
+                    wet = 0.95f; refl = 0.90f; distort = 0.085f; thr = 0.62f; bloom = 1.00f;
                     fogR = 0.09f; fogG = 0.11f; fogB = 0.25f; fogD = 0.0048f; sky = 0.85f;
                     density = 5f; vol = 0.70f; sat = 1.18f; con = 1.08f;
                     teal = 0.50f; orange = 0.65f; vig = 0.28f;
@@ -176,7 +176,7 @@ namespace Afareet.Rendering.NeonNight
                     teal = 0.35f; orange = 0.85f; vig = 0.30f;
                     ugR = 1.00f; ugG = 0.72f; ugB = 0.10f; ugI = 0.80f; warmth = 1.00f; break;
                 default: // cairo_night: hero wet-neon street
-                    wet = 0.92f; refl = 0.92f; distort = 0.045f; thr = 0.60f; bloom = 1.08f;
+                    wet = 0.95f; refl = 0.95f; distort = 0.060f; thr = 0.60f; bloom = 1.08f;
                     fogR = 0.07f; fogG = 0.10f; fogB = 0.27f; fogD = 0.0036f; sky = 0.95f;
                     density = 16f; vol = 0.80f; sat = 1.25f; con = 1.10f;
                     teal = 0.50f; orange = 0.55f; vig = 0.30f;
@@ -189,18 +189,18 @@ namespace Afareet.Rendering.NeonNight
                     // No planar camera / streaks / strong bloom on Low:
                     // fake env reflection only, signs still saturated.
                     return new NeonNightSettings(
-                        wet * 0.80f, refl * 0.30f, distort,
+                        wet * 0.88f, refl * 0.55f, distort,
                         2.2f, 0.85f, 0.30f, bloom * 0.35f,
                         fogR, fogG, fogB, fogD, sky * 0.55f,
-                        0, 0f, 0f,
+                        8, 0.40f, 0f,
                         density * 0.5f, vol * 0.30f, sat, con, teal, orange,
                         vig, ugR, ugG, ugB, ugI * 0.6f, warmth * 0.7f);
                 case MobileRenderTier.Mid:
                     return new NeonNightSettings(
-                        wet, refl * 0.85f, distort,
+                        wet, refl * 0.93f, distort,
                         2.8f, Math.Max(thr, 0.66f), 0.40f, bloom * 0.80f,
                         fogR, fogG, fogB, fogD, sky * 0.80f,
-                        12, 0.55f, 0.06f,
+                        16, 0.70f, 0.06f,
                         density * 0.8f, vol * 0.70f, sat, con, teal, orange,
                         vig, ugR, ugG, ugB, ugI * 0.85f, warmth * 0.9f);
                 case MobileRenderTier.Ultra:
@@ -216,7 +216,7 @@ namespace Afareet.Rendering.NeonNight
                         wet, refl, distort,
                         3.4f, thr, 0.45f, bloom,
                         fogR, fogG, fogB, fogD, sky,
-                        24, 0.85f, 0.08f,
+                        28, 0.95f, 0.08f,
                         density, vol, sat, con, teal, orange,
                         vig, ugR, ugG, ugB, ugI, warmth);
             }
@@ -262,9 +262,9 @@ namespace Afareet.Rendering.NeonNight
         /// head-on stays asphalt. Mirrors the NeonNightWetAsphalt shader.</summary>
         public static float WetReflectionAmount(float wetness, float smoothness, float viewDotNormal)
         {
-            float fresnel = (float)Math.Pow(1f - Clamp(viewDotNormal, 0f, 1f), 3f);
+            float fresnel = (float)Math.Pow(1f - Clamp(viewDotNormal, 0f, 1f), 2.2f);
             return Clamp(wetness, 0f, 1f) * Clamp(smoothness, 0f, 1f) *
-                   (0.38f + 0.62f * fresnel);
+                   (0.45f + 0.55f * fresnel);
         }
 
         /// <summary>Streak length in metres for a camera speed. Zero in
@@ -283,6 +283,20 @@ namespace Afareet.Rendering.NeonNight
             float t = Clamp((speedKph - StreakStartKph) /
                             (StreakFullKph - StreakStartKph), 0f, 1f);
             return t * s.StreakIntensity;
+        }
+
+        /// <summary>Ground reflection streak under a sign/lamp: length
+        /// of the additive wet-road quad stretched toward the camera.
+        /// Always on (concept streaks show at standstill too); Low
+        /// keeps a short pool as its only reflection cue.</summary>
+        public static float GroundStreakLengthMeters(NeonNightSettings s) =>
+            s.StreakMax <= 0 ? 0f : 6f + 8f * Clamp(s.StreakIntensity, 0f, 1f);
+
+        public static float GroundStreakAlpha(NeonNightSettings s, float distanceMeters)
+        {
+            if (s.StreakMax <= 0) return 0f;
+            float fade = Clamp(1f - distanceMeters / 90f, 0f, 1f);
+            return 0.85f * Clamp(s.StreakIntensity, 0f, 1f) * fade;
         }
 
         /// <summary>Deterministic subtle sign flicker in

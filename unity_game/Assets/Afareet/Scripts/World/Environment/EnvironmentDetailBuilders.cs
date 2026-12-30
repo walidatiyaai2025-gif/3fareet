@@ -378,13 +378,17 @@ namespace Afareet.World.Environment
             float centreX, float centreY, float z, float signWidth, float signHeight)
         {
             var segments = ArabicSignageStrokes.LayoutSegments(name);
-            var tube = Mathf.Max(0.035f, signHeight * 0.055f);
+            var tube = Mathf.Max(0.045f, signHeight * 0.07f);
+            // Segment x is viewer-right; u runs along the street, so on
+            // one road side it points at the viewer's left and the sign
+            // mirrored. Negate by frame handedness (w = toward viewer).
+            var sign = ArabicSignageStrokes.ViewerRightSign(u, w);
             foreach (var (a, b) in segments)
             {
                 var pa = P(origin, u, w,
-                    centreX + a.x * signWidth, centreY + (a.y - 0.5f) * signHeight, z);
+                    centreX + sign * a.x * signWidth, centreY + (a.y - 0.5f) * signHeight, z);
                 var pb = P(origin, u, w,
-                    centreX + b.x * signWidth, centreY + (b.y - 0.5f) * signHeight, z);
+                    centreX + sign * b.x * signWidth, centreY + (b.y - 0.5f) * signHeight, z);
                 batch.AddBeam(neon, pa, pb, tube, White);
             }
         }

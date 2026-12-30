@@ -13,8 +13,15 @@ namespace Afareet.Rendering.NeonNight
     /// </summary>
     public sealed class NeonSkylineGlow : MonoBehaviour
     {
-        private const float Radius = 340f;
-        private const float Height = 130f;
+        // G95: radius must sit INSIDE the Low far clip (env detail
+        // 240m; Mid 340m). At 340m the dome was clipped away on
+        // Low/Mid, leaving the flat clear-colour sky. 205m keeps it
+        // on every tier; base dropped to -34m so the orange horizon
+        // band sits at eye level (uv.y ~0.17) instead of below the
+        // road, and 185m height carries the teal gradient overhead.
+        private const float Radius = 205f;
+        private const float Height = 185f;
+        private const float BaseY = -34f;
         private Transform dome;
         private Material material;
         private NeonNightSettings settings;
@@ -27,9 +34,15 @@ namespace Afareet.Rendering.NeonNight
             EnsureDome();
             if (material != null)
             {
-                material.SetFloat("_GlowIntensity", s.SkylineGlow);
+                // Boosted so the horizon actually glows orange/teal
+                // against the silhouettes (was ~0.24 peak, washed).
+                material.SetFloat("_GlowIntensity",
+                    Mathf.Min(1.6f, s.SkylineGlow * 1.45f));
+                var fog = CairoNightLightingPolicy.FogForStage(
+                    NeonNightBootstrap.Instance != null
+                        ? NeonNightBootstrap.Instance.StageId : "cairo_night");
                 material.SetColor("_FogColor",
-                    new Color(s.FogR, s.FogG, s.FogB, 1f));
+                    new Color(fog.R * 1.25f, fog.G * 1.25f, fog.B * 1.25f, 1f));
             }
             if (dome != null)
                 dome.gameObject.SetActive(s.SkylineGlow > 0.02f);
@@ -45,7 +58,7 @@ namespace Afareet.Rendering.NeonNight
             var go = new GameObject("NeonSkylineGlow");
             go.transform.SetParent(transform, false);
             var filter = go.AddComponent<MeshFilter>();
-            filter.sharedMesh = BuildCylinder(48);
+            filter.sharedMesh = BuildCylinder(64);
             var renderer = go.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode =
@@ -64,7 +77,7 @@ namespace Afareet.Rendering.NeonNight
                 float a = i / (float)segments * Mathf.PI * 2f;
                 float x = Mathf.Cos(a) * Radius;
                 float z = Mathf.Sin(a) * Radius;
-                vertices[i * 2] = new Vector3(x, -6f, z);
+                vertices[i * 2] = new Vector3(x, BaseY, z);
                 vertices[i * 2 + 1] = new Vector3(x, Height, z);
                 uv[i * 2] = new Vector2(i / (float)segments, 0f);
                 uv[i * 2 + 1] = new Vector2(i / (float)segments, 1f);

@@ -265,21 +265,27 @@ namespace Afareet.UI.Polish
         /// <summary>Layout guard: polish widgets (minimap, gauge) must not
         /// overlap the production HUD panels/touch clusters in the
         /// 1280x720 reference space. Rects are bottom-left origin.</summary>
-        // Top-left stack, one owner per row: position panel (y 638..696),
-        // then minimap directly below it (y 476..626). The PHOTO button
-        // used to sit on top of the minimap; it now lives top-right
-        // under pause (RaceHudLayoutPolicy.PhotoButtonRect).
-        public static Rect MinimapRect => new Rect(24f, 720f - 94f - 150f, 180f, 150f);
-        public static Rect GaugeRect => new Rect(1280f - 24f - 180f, 232f, 180f, 180f);
+        // g95 declutter: minimap is the single top-left widget with the
+        // position integrated into its header (was a 210x58 position
+        // panel stacked over a 180x150 minimap). Gauge is a compact
+        // 132x108 speedo bottom-right above the pedals/DRIFT/SPIRIT
+        // tiers (was a 180x224 box). PHOTO sits beside pause top-right
+        // (RaceHudLayoutPolicy.PhotoButtonRect).
+        public static Rect MinimapRect =>
+            new Rect(RaceHudLayoutPolicy.EdgeMargin,
+                720f - RaceHudLayoutPolicy.TopMargin - 104f, 132f, 104f);
+        public static Rect GaugeRect => new Rect(
+            1280f - RaceHudLayoutPolicy.EdgeMargin - 132f,
+            RaceHudLayoutPolicy.BottomPanelBottom, 132f, 108f);
         public static Rect StartLightsRect =>
-            new Rect(1280f * 0.5f - 150f, 720f - 210f, 300f, 64f);
+            new Rect(1280f * 0.5f - 120f, 540f, 240f, 52f);
 
         public static bool PolishLayoutValid(out string failure)
         {
             var mine = new[] { MinimapRect, GaugeRect, StartLightsRect };
             var theirs = new[]
             {
-                RaceHudLayoutPolicy.PositionPanelRect,
+                // PositionPanelRect is now the minimap alias itself.
                 RaceHudLayoutPolicy.TimePanelRect,
                 RaceHudLayoutPolicy.PauseButtonRect,
                 RaceHudLayoutPolicy.PhotoButtonRect,

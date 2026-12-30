@@ -1,3 +1,4 @@
+using Afareet.UI;
 using Afareet.UI.Polish;
 using NUnit.Framework;
 using UnityEngine;
@@ -160,6 +161,34 @@ namespace Afareet.Tests.UI
         {
             Assert.IsTrue(PolishHudPolicy.PolishLayoutValid(out var failure),
                 failure);
+        }
+
+        [Test]
+        public void MinimapAndGaugeAreCompactAndCornerPlaced()
+        {
+            // Minimap top-left with position integrated (was 180x150
+            // under a separate 210x58 position panel).
+            Assert.AreEqual(132f, PolishHudPolicy.MinimapRect.width, .01f);
+            Assert.AreEqual(104f, PolishHudPolicy.MinimapRect.height, .01f);
+            Assert.AreEqual(RaceHudLayoutPolicy.EdgeMargin,
+                PolishHudPolicy.MinimapRect.xMin, .01f);
+            Assert.AreEqual(720f - RaceHudLayoutPolicy.TopMargin,
+                PolishHudPolicy.MinimapRect.yMax, .01f);
+            Assert.AreEqual(PolishHudPolicy.MinimapRect,
+                RaceHudLayoutPolicy.PositionPanelRect);
+            // Compact speedo bottom-right above both touch tiers
+            // (was 180 wide x 224 tall backing).
+            Assert.AreEqual(132f, PolishHudPolicy.GaugeRect.width, .01f);
+            Assert.AreEqual(108f, PolishHudPolicy.GaugeRect.height, .01f);
+            Assert.GreaterOrEqual(PolishHudPolicy.GaugeRect.yMin,
+                RaceHudLayoutPolicy.RightTouchClusterRect.yMax);
+            Assert.AreEqual(1280f - RaceHudLayoutPolicy.EdgeMargin,
+                PolishHudPolicy.GaugeRect.xMax, .01f);
+            Assert.Less(PolishHudPolicy.GaugeRect.yMax, 720f * .5f);
+            // Start lights smaller and clear of the banner chip.
+            Assert.AreEqual(240f, PolishHudPolicy.StartLightsRect.width, .01f);
+            Assert.Less(PolishHudPolicy.StartLightsRect.yMax,
+                RaceHudLayoutPolicy.WrongWayRect.yMin);
         }
     }
 }

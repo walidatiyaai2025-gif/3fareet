@@ -79,6 +79,40 @@ namespace Afareet.Tests.Traffic
         }
 
         [Test]
+        public void G95BodyIsSculptedNotSlabAndGlassRimAreSeparate()
+        {
+            Assert.That(TrafficVehicleMeshBuilder.SubmeshCount, Is.EqualTo(7));
+            Assert.That(TrafficVehicleMeshBuilder.SubmeshGlass,
+                Is.Not.EqualTo(TrafficVehicleMeshBuilder.SubmeshDark));
+            Assert.That(TrafficVehicleMeshBuilder.SubmeshRim,
+                Is.Not.EqualTo(TrafficVehicleMeshBuilder.SubmeshTrim));
+            for (var variant = 0; variant < CairoTrafficPolicy.VariantCount; variant++)
+            {
+                var mesh = TrafficVehicleMeshBuilder.MeshForVariant(
+                    variant, TrafficVehicleMeshBuilder.TrafficLod.High);
+                Assert.That(mesh.GetIndexCount(TrafficVehicleMeshBuilder.SubmeshGlass),
+                    Is.GreaterThan(0), $"variant {variant} glass");
+                Assert.That(mesh.GetIndexCount(TrafficVehicleMeshBuilder.SubmeshRim),
+                    Is.GreaterThan(0), $"variant {variant} rim");
+                Assert.That(mesh.GetIndexCount(TrafficVehicleMeshBuilder.SubmeshHeadlight),
+                    Is.GreaterThan(0), $"variant {variant} light bar");
+                Assert.That(mesh.GetIndexCount(TrafficVehicleMeshBuilder.SubmeshTaillight),
+                    Is.GreaterThan(0), $"variant {variant} rear bar");
+                // Taper: nose vertices are narrower than rear haunch.
+                var nose = 0f; var haunch = 0f;
+                foreach (var v in mesh.vertices)
+                {
+                    if (v.z > mesh.bounds.max.z - .25f && v.y > .45f)
+                        nose = Mathf.Max(nose, Mathf.Abs(v.x));
+                    if (v.z < -mesh.bounds.max.z * .55f && v.z > -mesh.bounds.max.z * .85f)
+                        haunch = Mathf.Max(haunch, Mathf.Abs(v.x));
+                }
+                Assert.That(nose, Is.LessThan(haunch - .03f),
+                    $"variant {variant} nose {nose:F2} must taper inside haunch {haunch:F2}");
+            }
+        }
+
+        [Test]
         public void AppendVariantMergesTransformedCopies()
         {
             var builder = new TrafficVehicleMeshBuilder.Builder();

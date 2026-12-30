@@ -137,9 +137,12 @@ namespace Afareet.Vehicle
             underglow.transform.SetParent(root.transform, false);
             underglow.transform.localPosition = new Vector3(0f, .15f, 0f);
             underglow.type = LightType.Point;
-            underglow.color = accent;
-            underglow.range = isHero ? 6.5f : 5f;
-            underglow.intensity = isHero ? 5.2f : 4f;
+            // G95: subtle violet wash only — the soft ground pool quad
+            // (CarPresentationRig) carries the visible underglow; a hot
+            // point light read as a neon blob/orb in device screenshots.
+            underglow.color = isHero ? new Color(.45f, .18f, 1f) : accent;
+            underglow.range = isHero ? 4.2f : 3.4f;
+            underglow.intensity = isHero ? 1.6f : 1.0f;
             // U3D-LGT-002 budget truth: only the hero underglow (and nitro
             // glow) may compete for per-pixel slots; rival underglows are
             // vertex accents so the practical-light cap stays honest.

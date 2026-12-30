@@ -26,12 +26,12 @@ namespace Afareet.Tests.World
                 var batch = new EnvironmentMeshBatch();
                 NeonStorefrontBuilder.Build(batch, Frame(), 7, i, true);
                 Assert.That(batch.TriangleCount, Is.GreaterThan(120), $"shop {i}");
-                Assert.That(batch.TriangleCount, Is.LessThan(4000), $"shop {i}");
+                Assert.That(batch.TriangleCount, Is.LessThan(6500), $"shop {i}"); // incl. upper facade
                 Assert.That(batch.MaterialCount,
                     Is.LessThanOrEqualTo(NeonDensityMaterials.MaterialCap));
                 total += batch.TriangleCount;
             }
-            Assert.That(total, Is.GreaterThan(3000));
+            Assert.That(total, Is.GreaterThan(9000));
         }
 
         [Test]

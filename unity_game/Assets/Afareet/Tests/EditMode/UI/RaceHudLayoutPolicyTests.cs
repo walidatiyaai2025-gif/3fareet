@@ -15,35 +15,81 @@ namespace Afareet.Tests.UI
         }
 
         [Test]
-        public void PauseButtonNoLongerCoversTimePanel()
+        public void TopRightRowIsOneCleanLineTimePhotoPause()
         {
+            // g95: time chip / PHOTO / pause icon share one top row,
+            // visuals 84x40 / 64x40 / 48x40 (was 210x58 + 150x52 +
+            // 150x56 stacked), hit rects padded and non-overlapping.
+            Assert.AreEqual(84f, RaceHudLayoutPolicy.TimePanelRect.width, .01f);
+            Assert.AreEqual(40f, RaceHudLayoutPolicy.TimePanelRect.height, .01f);
+            Assert.AreEqual(64f, RaceHudLayoutPolicy.PhotoVisualRect.width, .01f);
+            Assert.AreEqual(48f, RaceHudLayoutPolicy.PauseVisualRect.width, .01f);
+            Assert.AreEqual(40f, RaceHudLayoutPolicy.PauseVisualRect.height, .01f);
+            Assert.AreEqual(
+                RaceHudLayoutPolicy.TimePanelRect.yMin,
+                RaceHudLayoutPolicy.PhotoVisualRect.yMin, .01f);
+            Assert.AreEqual(
+                RaceHudLayoutPolicy.PhotoVisualRect.yMin,
+                RaceHudLayoutPolicy.PauseVisualRect.yMin, .01f);
+            Assert.Less(RaceHudLayoutPolicy.TimePanelRect.xMax,
+                RaceHudLayoutPolicy.PhotoVisualRect.xMin);
+            Assert.Less(RaceHudLayoutPolicy.PhotoVisualRect.xMax,
+                RaceHudLayoutPolicy.PauseVisualRect.xMin);
             Assert.IsFalse(RaceHudLayoutPolicy.RectsOverlap(
-                RaceHudLayoutPolicy.TimePanelRect, RaceHudLayoutPolicy.PauseButtonRect));
-            Assert.Less(
-                RaceHudLayoutPolicy.PauseButtonRect.yMax,
-                RaceHudLayoutPolicy.TimePanelRect.yMin);
+                RaceHudLayoutPolicy.PhotoButtonRect,
+                RaceHudLayoutPolicy.PauseButtonRect));
+            // Hit rects tile exactly: no dead gap, no double-hit zone.
+            Assert.AreEqual(RaceHudLayoutPolicy.PhotoButtonRect.xMax,
+                RaceHudLayoutPolicy.PauseButtonRect.xMin, .01f);
+            Assert.GreaterOrEqual(RaceHudLayoutPolicy.PhotoButtonRect.height,
+                RaceHudLayoutPolicy.MinimumTouchTarget);
+            Assert.GreaterOrEqual(RaceHudLayoutPolicy.PauseButtonRect.height,
+                RaceHudLayoutPolicy.MinimumTouchTarget);
+            // Banner intro/chip clear the whole top-right row.
+            Assert.Less(RaceHudLayoutPolicy.BannerIntroRect.xMax,
+                RaceHudLayoutPolicy.TimePanelRect.xMin);
+            Assert.Less(RaceHudLayoutPolicy.BannerChipRect.width,
+                RaceHudLayoutPolicy.BannerIntroRect.width);
         }
 
         [Test]
-        public void ToastAndTouchRowDoNotOverlapAndSteerTargetsAreLarge()
+        public void ToastClearsTouchTiersAndVisualsShrankHitsDidNot()
         {
-            // Duplicate speed/spirit panels are gone (gauge owns both);
-            // the toast banner sits above the touch row, clear of it.
-            Assert.GreaterOrEqual(
-                RaceHudLayoutPolicy.ToastRect.yMin,
-                RaceHudLayoutPolicy.TouchRowBottom + RaceHudLayoutPolicy.TouchRowHeight);
-            Assert.GreaterOrEqual(
-                RaceHudLayoutPolicy.TouchRowHeight, RaceHudLayoutPolicy.MinimumTouchTarget);
-            var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(1232f, 0f);
-            Assert.GreaterOrEqual(layout.Left.width, 110f);
-            Assert.GreaterOrEqual(layout.Right.width, 110f);
-            Assert.GreaterOrEqual(layout.Left.height, 88f);
-            // PHOTO clear of minimap (top-left) and pause/time (top-right).
-            Assert.Greater(RaceHudLayoutPolicy.PhotoButtonRect.xMin, 900f);
-            Assert.IsFalse(RaceHudLayoutPolicy.RectsOverlap(
-                RaceHudLayoutPolicy.PhotoButtonRect, RaceHudLayoutPolicy.PauseButtonRect));
-            Assert.IsFalse(RaceHudLayoutPolicy.RectsOverlap(
-                RaceHudLayoutPolicy.PhotoButtonRect, RaceHudLayoutPolicy.TimePanelRect));
+            Assert.GreaterOrEqual(RaceHudLayoutPolicy.ToastRect.yMin,
+                RaceHudLayoutPolicy.BottomPanelBottom);
+            Assert.AreEqual(84f, RaceHudLayoutPolicy.MinimumTouchTarget, .01f);
+            // Reference usable width: 1280 - 2*EdgeMargin.
+            var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(1248f, 622f);
+            // Visuals ~40% smaller than the old 116-148x92 slabs...
+            Assert.LessOrEqual(layout.LeftVisual.width, 92f);
+            Assert.AreEqual(56f, layout.LeftVisual.height, .01f);
+            Assert.AreEqual(56f, layout.ThrottleVisual.height, .01f);
+            Assert.AreEqual(40f, layout.DriftVisual.height, .01f);
+            Assert.AreEqual(40f, layout.NitroVisual.height, .01f);
+            Assert.AreEqual(32f, layout.RecoverVisual.height, .01f);
+            // ...while every hit rect stays >=44dp-equivalent tall.
+            foreach (var hit in new[]
+                     {
+                         layout.Left, layout.Right, layout.BrakeReverse,
+                         layout.Recover, layout.Drift, layout.Nitro,
+                         layout.Throttle
+                     })
+            {
+                Assert.GreaterOrEqual(hit.height,
+                    RaceHudLayoutPolicy.MinimumTouchTarget);
+                Assert.GreaterOrEqual(hit.width,
+                    RaceHudLayoutPolicy.MinimumTouchTarget);
+            }
+            // Steer left, pedals right, DRIFT/SPIRIT above the pedals
+            // (IMGUI y grows downward, so above = smaller y), recover
+            // above steer, centre bottom completely clear.
+            Assert.Less(layout.Right.xMax, 300f);
+            Assert.Greater(layout.BrakeReverse.xMin, 948f);
+            Assert.Less(layout.Drift.yMax, layout.BrakeReverse.yMin + 1f);
+            Assert.AreEqual(layout.BrakeReverse.xMin, layout.Drift.xMin, .01f);
+            Assert.AreEqual(layout.Throttle.xMin, layout.Nitro.xMin, .01f);
+            Assert.Less(layout.Recover.yMax, layout.Left.yMin + 1f);
+            Assert.Greater(layout.BrakeReverse.xMin - layout.Right.xMax, 600f);
         }
 
         [Test]
@@ -117,9 +163,11 @@ namespace Afareet.Tests.UI
         [Test]
         public void TouchButtonsFitUsableWidthWithoutOverlap()
         {
-            foreach (var usable in new[] { 1280f, 1024f, 800f, 640f })
+            // 1248 = 16:9 reference, wider = wider phones (centre opens
+            // up), narrower = taller phones / foldables / split-screen.
+            foreach (var usable in new[] { 1600f, 1248f, 1024f, 800f, 640f, 480f, 400f })
             {
-                var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(usable, 100f);
+                var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(usable, 500f);
                 var rects = new[]
                 {
                     layout.Left, layout.Right, layout.BrakeReverse, layout.Recover,
@@ -129,8 +177,16 @@ namespace Afareet.Tests.UI
                 {
                     Assert.GreaterOrEqual(rect.xMin, 0f, $"usable={usable}");
                     Assert.LessOrEqual(rect.xMax, usable + .01f, $"usable={usable}");
-                    Assert.AreEqual(RaceHudLayoutPolicy.TouchRowHeight, rect.height, .01f);
+                    // Hit heights never scale down with width.
+                    Assert.GreaterOrEqual(rect.height,
+                        RaceHudLayoutPolicy.MinimumTouchTarget,
+                        $"usable={usable}");
                 }
+                if (usable >= 480f)
+                    foreach (var rect in rects)
+                        Assert.GreaterOrEqual(rect.width,
+                            RaceHudLayoutPolicy.MinimumTouchTarget,
+                            $"usable={usable}");
                 for (var i = 0; i < rects.Length; i++)
                 for (var j = i + 1; j < rects.Length; j++)
                     Assert.IsFalse(RaceHudLayoutPolicy.RectsOverlap(rects[i], rects[j]),
@@ -143,19 +199,40 @@ namespace Afareet.Tests.UI
         {
             // The device-video truncation: "BRAKE / REV" at fixed 21pt in a
             // 132-wide box rendered as "RAKE / RE".
-            var brake = RaceHudLayoutPolicy.FitFontSize("BRAKE / REV", 132f, 21);
-            Assert.Less(brake, 21);
+            var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(1248f, 0f);
+            var baseSize = RaceHudLayoutPolicy.TouchButtonBaseFontSize;
+            Assert.AreEqual(16, baseSize);
+            var brake = RaceHudLayoutPolicy.FitFontSize(
+                "BRAKE / REV", layout.BrakeReverseVisual.width, baseSize);
+            Assert.Less(brake, baseSize);
             Assert.GreaterOrEqual(brake, RaceHudLayoutPolicy.TouchButtonMinFontSize);
-            Assert.AreEqual(21, RaceHudLayoutPolicy.FitFontSize("GO", 148f, 21));
-            // Arabic recover label (longest localized button text).
-            var recoverAr = RaceHudLayoutPolicy.FitFontSize(
-                "\u0627\u0633\u062a\u0639\u0627\u062f\u0629", 132f, 21);
-            Assert.GreaterOrEqual(recoverAr, RaceHudLayoutPolicy.TouchButtonMinFontSize);
-            Assert.LessOrEqual(recoverAr, 21);
+            Assert.AreEqual(baseSize, RaceHudLayoutPolicy.FitFontSize(
+                "GO", layout.ThrottleVisual.width, baseSize));
+            Assert.AreEqual(baseSize, RaceHudLayoutPolicy.FitFontSize(
+                "SPIRIT", layout.NitroVisual.width, baseSize));
+            Assert.AreEqual(baseSize, RaceHudLayoutPolicy.FitFontSize(
+                "DRIFT", layout.DriftVisual.width, baseSize));
+            // Arabic labels preserved and fitted at the small sizes.
+            foreach (var label in new[]
+                     {
+                         "\u0641\u0631\u0627\u0645\u0644", // brake
+                         "\u0627\u0646\u0637\u0644\u0642", // go
+                         "\u0627\u0644\u0639\u0641\u0631\u064a\u062a", // spirit
+                         "\u062f\u0631\u064a\u0641\u062a", // drift
+                         "\u0627\u0633\u062a\u0639\u0627\u062f\u0629", // recover
+                     })
+            {
+                var fitted = RaceHudLayoutPolicy.FitFontSize(
+                    label, layout.BrakeReverseVisual.width, baseSize);
+                Assert.GreaterOrEqual(fitted,
+                    RaceHudLayoutPolicy.TouchButtonMinFontSize, label);
+                Assert.LessOrEqual(fitted, baseSize, label);
+            }
             // Narrow scaled-down button still gets a readable fitted size.
             var narrow = RaceHudLayoutPolicy.ComputeTouchButtonLayout(640f, 0f);
             Assert.GreaterOrEqual(
-                RaceHudLayoutPolicy.FitFontSize("BRAKE / REV", narrow.BrakeReverse.width, 21),
+                RaceHudLayoutPolicy.FitFontSize(
+                    "BRAKE / REV", narrow.BrakeReverseVisual.width, baseSize),
                 RaceHudLayoutPolicy.TouchButtonMinFontSize);
         }
 

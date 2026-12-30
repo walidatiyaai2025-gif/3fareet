@@ -26,7 +26,7 @@ namespace Afareet.Rendering.AdvancedGraphics
 
         public static Material Create(string name, Color color, PbrSurface surface,
             float wetness, float metallic, float smoothness,
-            Color emissionColor, Vector2 tiling, float reflectionStrength = 0.6f)
+            Color emissionColor, Vector2 tiling, float reflectionStrength = 0.85f)
         {
             var shader = PbrShader();
             if (shader == null) return null;
@@ -74,7 +74,7 @@ namespace Afareet.Rendering.AdvancedGraphics
             float smoothness = source.HasProperty("_Glossiness")
                 ? source.GetFloat("_Glossiness") : 0.5f;
             return Create("PBR_PROP_" + source.name, color, PbrSurface.Concrete,
-                wetness, metallic, smoothness, emission, Vector2.one, 0.45f);
+                wetness, metallic, smoothness, emission, Vector2.one, 0.60f);
         }
 
         private static Shader PbrShader()

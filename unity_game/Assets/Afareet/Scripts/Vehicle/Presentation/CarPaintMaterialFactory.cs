@@ -38,13 +38,15 @@ namespace Afareet.Vehicle.Presentation
             // Concept lacquer: low metallic keeps the deep-violet body
             // colour, high smoothness + strong env term put the neon
             // reflections on the panels instead of a grey sheen.
-            material.SetFloat("_Metallic", 0.15f);
-            material.SetFloat("_Smoothness", 0.95f);
+            material.SetFloat("_Metallic", CarPresentationPolicy.PaintMetallic);
+            material.SetFloat("_Smoothness", CarPresentationPolicy.PaintSmoothness);
             material.SetFloat("_Clearcoat", CarPresentationPolicy.ClearcoatStrength(tier));
             material.SetFloat("_ClearcoatSmoothness", 0.98f);
-            material.SetFloat("_EnvReflection", 1.35f);
+            material.SetFloat("_EnvReflection", CarPresentationPolicy.PaintEnvReflection);
             material.SetFloat("_FlakeStrength", CarPresentationPolicy.PaintFlakeStrength(tier));
-            material.SetFloat("_VertexColorStrength", 0.7f);
+            // Baked AO only: 0.45 keeps sills grounded without flattening
+            // the clearcoat into a matte slab (was 0.7).
+            material.SetFloat("_VertexColorStrength", 0.45f);
             Cache[key] = material;
             return material;
         }
@@ -53,12 +55,13 @@ namespace Afareet.Vehicle.Presentation
         /// near-mirror env reflection so the rim ring reads against the
         /// dark tire and wet asphalt exactly as in the target image.</summary>
         public static Material GoldRim(int tier) =>
-            MetalTrim("gold-rim", CarPresentationPolicy.GoldRim, tier, 1.45f);
+            MetalTrim("gold-rim", CarPresentationPolicy.GoldRim, tier, 1.2f);
 
         /// <summary>Concept gold accent (hero default): roof/trim/graphic
         /// slots in metallic gold paint — reflective, not emissive neon.</summary>
         public static Material GoldAccent(int tier) =>
-            MetalTrim("gold-accent", CarPresentationPolicy.GoldAccent, tier, 1.35f);
+            MetalTrim("gold-accent", CarPresentationPolicy.GoldAccent, tier,
+                CarPresentationPolicy.GoldEnvReflection);
 
         /// <summary>Polished chrome rim for rivals, so the hero's gold
         /// wheels stay a hero-only signature.</summary>
@@ -73,8 +76,10 @@ namespace Afareet.Vehicle.Presentation
             if (shader == null) return null;
             var material = new Material(shader) { name = "AFAREET_" + keyName.ToUpperInvariant() };
             material.SetColor("_Color", color);
-            material.SetFloat("_Metallic", 1f);
-            material.SetFloat("_Smoothness", 0.96f);
+            material.SetFloat("_Metallic", CarPresentationPolicy.GoldMetallic);
+            // Brushed gold (0.86), not mirror chrome: concept roof/trim
+            // reads warm metal under neon, not a white reflection.
+            material.SetFloat("_Smoothness", CarPresentationPolicy.GoldSmoothness);
             material.SetFloat("_Clearcoat", 0.4f);
             material.SetFloat("_ClearcoatSmoothness", 0.98f);
             material.SetFloat("_EnvReflection", envReflection);
@@ -103,6 +108,49 @@ namespace Afareet.Vehicle.Presentation
             material.SetFloat("_VertexColorStrength", 0.6f);
             material.SetFloat("_SidewallDetail",
                 CarPresentationPolicy.ClampTier(tier) == CarPresentationPolicy.TierLow ? 0f : 1f);
+            Cache[key] = material;
+            return material;
+        }
+
+        /// <summary>Dark glass canopy: near-black blue, mirror-smooth,
+        /// strong env reflection so neon streaks across the glasshouse
+        /// (concept canopy) instead of a flat grey shell.</summary>
+        public static Material GlassCanopy(int tier) =>
+            TrimMaterial("glass-canopy", CarPresentationPolicy.GlassCanopy, tier,
+                metallic: 0.9f, smoothness: CarPresentationPolicy.GlassSmoothness,
+                env: CarPresentationPolicy.GlassEnvReflection, vertex: 0.15f);
+
+        /// <summary>Satin near-black trim (diffuser, intakes, arch wells,
+        /// exhaust tips): low env so it stays dark against the paint.</summary>
+        public static Material DarkTrim(int tier) =>
+            TrimMaterial("dark-trim", new Color(0.012f, 0.012f, 0.018f), tier,
+                metallic: 0.4f, smoothness: 0.55f, env: 0.5f, vertex: 0.6f);
+
+        /// <summary>Emissive lamp material (tail bar / headlight lens).</summary>
+        public static Material LampEmissive(string keyName, Color emission, int tier)
+        {
+            var material = TrimMaterial(keyName, Color.black, tier,
+                metallic: 0f, smoothness: 0.9f, env: 0.4f, vertex: 0f);
+            if (material != null) material.SetColor("_EmissionColor", emission);
+            return material;
+        }
+
+        private static Material TrimMaterial(string keyName, Color color, int tier,
+            float metallic, float smoothness, float env, float vertex)
+        {
+            var key = $"{keyName}-{CarPresentationPolicy.ClampTier(tier)}";
+            if (Cache.TryGetValue(key, out var cached) && cached != null) return cached;
+            var shader = PaintShader;
+            if (shader == null) return null;
+            var material = new Material(shader) { name = "AFAREET_" + keyName.ToUpperInvariant() };
+            material.SetColor("_Color", color);
+            material.SetFloat("_Metallic", metallic);
+            material.SetFloat("_Smoothness", smoothness);
+            material.SetFloat("_Clearcoat", 0.6f);
+            material.SetFloat("_ClearcoatSmoothness", 0.98f);
+            material.SetFloat("_EnvReflection", env);
+            material.SetFloat("_FlakeStrength", 0f);
+            material.SetFloat("_VertexColorStrength", vertex);
             Cache[key] = material;
             return material;
         }
@@ -138,6 +186,13 @@ namespace Afareet.Vehicle.Presentation
             var rimMaterial = conceptGold ? GoldRim(tier) : ChromeRim(tier);
             var accentMaterial = conceptGold ? GoldAccent(tier) : null;
             var tireMaterial = TireSidewall(tier);
+            var glassMaterial = GlassCanopy(tier);
+            var darkMaterial = DarkTrim(tier);
+            var tailMaterial = LampEmissive("taillight-bar",
+                new Color(1f, 0.05f, 0.09f) *
+                CarPresentationPolicy.TaillightIntensity(false), tier);
+            var headMaterial = LampEmissive("headlight-lens",
+                new Color(0.75f, 0.88f, 1f) * 1.6f, tier);
             if (paintMaterial == null && rimMaterial == null && tireMaterial == null) return 0;
 
             var swapped = 0;
@@ -150,6 +205,20 @@ namespace Afareet.Vehicle.Presentation
                 if (!isWheel && !isBody) continue;
 
                 var changed = false;
+                if (isBody)
+                {
+                    // Glass canopy / dark trim / lamps get the concept
+                    // materials on every car (hero + rivals), not only
+                    // when the gold swap applies.
+                    changed |= Swap(materials,
+                        ProceduralCarMeshBuilder.SubmeshGlass, glassMaterial);
+                    changed |= Swap(materials,
+                        ProceduralCarMeshBuilder.SubmeshDark, darkMaterial);
+                    changed |= Swap(materials,
+                        ProceduralCarMeshBuilder.SubmeshTaillight, tailMaterial);
+                    changed |= Swap(materials,
+                        ProceduralCarMeshBuilder.SubmeshHeadlight, headMaterial);
+                }
                 if (isBody && paintMaterial != null &&
                     materials.Length > ProceduralCarMeshBuilder.SubmeshPaint &&
                     materials[ProceduralCarMeshBuilder.SubmeshPaint] != paintMaterial)
@@ -202,6 +271,14 @@ namespace Afareet.Vehicle.Presentation
                 swapped++;
             }
             return swapped;
+        }
+
+        private static bool Swap(Material[] materials, int slot, Material material)
+        {
+            if (material == null || materials.Length <= slot ||
+                materials[slot] == material) return false;
+            materials[slot] = material;
+            return true;
         }
     }
 }

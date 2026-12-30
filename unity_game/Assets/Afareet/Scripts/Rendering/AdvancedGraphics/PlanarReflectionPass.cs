@@ -7,8 +7,13 @@ namespace Afareet.Rendering.AdvancedGraphics
     /// mirrored camera + oblique near-plane clipping rendered into a
     /// tier-scaled RT, published as global _AfareetPlanarReflection with
     /// _AfareetReflectionMatrix for projective sampling in Afareet/Pbr.
-    /// Low tier: no reflection camera; shader falls back to a fake
-    /// gradient env reflection driven by _AfareetReflectionStrength.
+    /// SINGLE OWNER of reflection amount: the material
+    /// _ReflectionStrength (NeonNightPolicy road targets) is the only
+    /// strength. _AfareetReflectionStrength is now an availability flag
+    /// (1 = planar RT live, 0 = Low/no camera -> fake-env fallback).
+    /// It used to carry tier*grade strength (Mid cairo: 0.35*0.5=0.175)
+    /// which shaders multiplied by material*wetness*fresnel again,
+    /// crushing sign reflections to ~7% — the flat matte screenshot.
     /// Merge point: set PlaneY per stage (road 0, Nile water level).
     /// </summary>
     public sealed class PlanarReflectionPass : MonoBehaviour
@@ -20,13 +25,15 @@ namespace Afareet.Rendering.AdvancedGraphics
         private RenderTexture target;
         private AdvancedGraphicsSettings settings;
         private bool configured;
+        private int frameParity;
 
         public void Configure(AdvancedGraphicsSettings s)
         {
             settings = s;
             configured = true;
             if (!s.PlanarReflections) ReleaseTarget();
-            Shader.SetGlobalFloat("_AfareetReflectionStrength", s.ReflectionStrength);
+            Shader.SetGlobalFloat("_AfareetReflectionStrength",
+                s.PlanarReflections ? 1f : 0f);
         }
 
         private void OnWillRenderObject() { /* marker: pass runs in LateUpdate */ }
@@ -38,9 +45,17 @@ namespace Afareet.Rendering.AdvancedGraphics
             if (cam == null) return;
             if (!settings.PlanarReflections)
             {
+                Shader.SetGlobalFloat("_AfareetReflectionStrength", 0f);
                 Shader.SetGlobalTexture("_AfareetPlanarReflection", Texture2D.blackTexture);
                 return;
             }
+            // Perf guard: small-RT tiers (Mid scale 0.35) render the
+            // reflection on alternate frames; the previous RT/matrix
+            // stay published, ground streaks carry the motion.
+            frameParity++;
+            if (settings.ReflectionResolutionScale < 0.4f &&
+                (frameParity & 1) == 0 && target != null)
+                return;
             EnsureCamera(cam);
             var (w, h) = AdvancedGraphicsPolicy.ReflectionSize(
                 Screen.width, Screen.height, settings);

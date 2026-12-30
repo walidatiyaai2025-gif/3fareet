@@ -172,3 +172,58 @@ reflections + cones, density-layer draw calls per chunk
 weak GPUs, Auto suggestion optimism (guardrail step-down is the
 safety net — watch for tier oscillation), LUT cache memory
 (≤5 × 96 KB), material-boost scan at 1 Hz.
+
+## G95 wave — 95% from first trial (Walid, 2026-12-30)
+Directive: «لا انا مش عاوز افضل اقرب انا عاوز اوامرتنفذ علشان نوصل
+ل 95% من اول تجربة». Six parallel slices on base b70390f, integrated
+locally. Status: EXECUTED IN CODE, NOT Unity-compiled, NOT
+device-verified. 95% is claimed only when the device checklist below
+passes; until then report "G95 executed, awaiting first-trial gate".
+
+Root causes fixed (screenshot defects were bugs, not just tuning):
+- Hero clearcoat/gold swap never applied (stale paint-match value);
+  pink/cyan exhaust orbs + slab cubes deleted; subdivided loft,
+  42° smoothing groups, glass canopy, dark exhaust tips, subtle
+  violet underglow (pool quad + dim light 1.6/range 4.2).
+- Wet reflection crushed to ~7% by 4× strength multiplication;
+  single-owner strength now, effective cairo Mid 0.32 near / 0.71
+  far-puddle; puddle roughness 0.03 vs damp 0.38; ground neon
+  streaks always-on (Low fallback pool 8); dark wet albedo.
+- Arabic signs mirrored by frame handedness (shaping was correct);
+  viewer-right contract + joining connectors; 32-name catalog;
+  upper facades 2–4 floors, ~65% lit windows, balconies/AC/cornice,
+  side-return windows, sign emission 3.6.
+- Sky dome (340 m) was beyond far clip (240/340 m) → flat clear
+  colour; dome 205 m, horizon band at eye level; volumetric cone
+  peak alpha 0.08→~0.25; layered teal-violet fog per stage;
+  saturation 1.16–1.30, bloom thr 0.56–0.66/int 0.95–1.35;
+  Low bloom now ON reduced (quarter-res bright-pass, ×0.45).
+- HUD: touch visuals 88–100×56 glass (hits 100–112×88), banner
+  fades after countdown+3 s to 380×34 chip, PAUSE icon + PHOTO
+  one row no overlap, minimap 132×104, speedo 132×108.
+- Rivals/traffic: sculpted loft bodies, light bars, glass, proper
+  wheels (emissive star-wheel material slot removed), glossy
+  liveries, distance LOD.
+
+### 95% first-trial checklist (measurable, per stage, Mid+High)
+Score each axis 0/1 from device screenshots beside the concept;
+95% = ≥19/20 axes pass on Cairo Night + Corniche, ≥17/20 others,
+FPS High ≥55 / Mid ≥30 sustained 60 s.
+1. Hero silhouette sculpted, no slab facets from chase cam.
+2. Paint clearcoat reflection visible; gold accents brushed.
+3. Glass canopy dark/reflective. 4. Wheels tire+rim, arch fit.
+5. No exhaust orbs; tips dark, flame nitro-only.
+6. Underglow soft violet pool, not blob.
+7. Road mirrors neon signs (streak under each sign).
+8. Puddles brighter/mirror vs damp asphalt; albedo dark.
+9. Lane markings wet-bright. 10. Signs read correct Arabic L→R
+   order (first letter rightmost), joined glyphs, legible at 80 kph.
+11. Facades depth: balconies/AC/cornice, ≥50% windows lit.
+12. Storefront awnings + shop glow spill.
+13. Sky teal gradient + orange horizon, skyline silhouettes.
+14. Fog depth layers, no flat blue. 15. Volumetric cones visible.
+16. Bloom halos on neon, HUD not washed.
+17. Touch controls ≤15% screen height, translucent, centre clear.
+18. No banner after 3 s; PAUSE/PHOTO no overlap.
+19. Rival beside hero same tier (light bar, glass, wheels).
+20. Traffic glossy, headlights/taillights glow, no slab pickup.

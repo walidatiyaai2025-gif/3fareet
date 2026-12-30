@@ -42,7 +42,7 @@ namespace Afareet.Rendering.GradePerf
                 float fr = SCurve(r * inv), fg = SCurve(g * inv), fb = SCurve(b * inv);
 
                 var luma = NightGradePolicy.Luma(fr, fg, fb);
-                const float lutSaturation = 1.07f;
+                const float lutSaturation = 1.12f; // G95
                 fr = luma + (fr - luma) * lutSaturation;
                 fg = luma + (fg - luma) * lutSaturation;
                 fb = luma + (fb - luma) * lutSaturation;
@@ -53,12 +53,12 @@ namespace Afareet.Rendering.GradePerf
                 // Half the composite split-tone weights: LUT + composite
                 // together reach the authored strength, neither alone
                 // doubles it (single-owner, no stacked grade).
-                fr += grade.ShadowR * shadowW * 0.5f;
-                fg += grade.ShadowG * shadowW * 0.5f;
-                fb += grade.ShadowB * shadowW * 0.5f;
-                fr *= 1f + (grade.HighlightR - 1f) * highlightW * 0.5f;
-                fg *= 1f + (grade.HighlightG - 1f) * highlightW * 0.5f;
-                fb *= 1f + (grade.HighlightB - 1f) * highlightW * 0.5f;
+                fr += grade.ShadowR * shadowW * 0.55f;
+                fg += grade.ShadowG * shadowW * 0.55f;
+                fb += grade.ShadowB * shadowW * 0.55f;
+                fr *= 1f + (grade.HighlightR - 1f) * highlightW * 0.55f;
+                fg *= 1f + (grade.HighlightG - 1f) * highlightW * 0.55f;
+                fb *= 1f + (grade.HighlightB - 1f) * highlightW * 0.55f;
 
                 var i = (g * size * size + b * size + r) * 3;
                 lut[i] = NightGradePolicy.Clamp01(fr);
@@ -112,7 +112,7 @@ namespace Afareet.Rendering.GradePerf
         {
             x = NightGradePolicy.Clamp01(x);
             return NightGradePolicy.Clamp01(
-                x + (float)Math.Sin((x - 0.5f) * Math.PI) * 0.055f);
+                x + (float)Math.Sin((x - 0.5f) * Math.PI) * 0.07f);
         }
     }
 }

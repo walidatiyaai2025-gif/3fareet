@@ -20,7 +20,7 @@ namespace Afareet.World.NeonDensity
 
         public static Material Neon(int index)
         {
-            neon ??= BuildPalette(NeonDensityPolicy.NeonPalette, "NeonDensityNeon", 2.4f, .35f);
+            neon ??= BuildPalette(NeonDensityPolicy.NeonPalette, "NeonDensityNeon", 3.6f, .35f);
             return neon[Mathf.Abs(index) % neon.Length];
         }
 
@@ -62,13 +62,13 @@ namespace Afareet.World.NeonDensity
         public static Material Shutter => Fixed("NeonDensityShutter",
             new Color(.3f, .34f, .38f), .75f, .4f);
         public static Material AwningCloth => Fixed("NeonDensityAwning",
-            new Color(.5f, .12f, .18f), 0f, .25f);
+            new Color(.62f, .14f, .2f), 0f, .25f);
         public static Material AwningStripe => Fixed("NeonDensityAwningStripe",
             new Color(.85f, .8f, .7f), 0f, .25f);
         public static Material InteriorWarm => Fixed("NeonDensityInterior",
-            new Color(1f, .72f, .38f), 0f, .2f, 1.15f);
+            new Color(1f, .72f, .38f), 0f, .2f, 1.7f);
         public static Material InteriorCool => Fixed("NeonDensityInteriorCool",
-            new Color(.65f, .85f, 1f), 0f, .2f, .95f);
+            new Color(.65f, .85f, 1f), 0f, .2f, 1.45f);
         public static Material ShopGlass => RuntimeMaterials.Glass(
             "NeonDensityShopGlass", new Color(.35f, .55f, .7f, .35f),
             new Color(.7f, .85f, 1f), 2.2f, .96f);
@@ -91,6 +91,11 @@ namespace Afareet.World.NeonDensity
             new Color(.88f, .88f, .86f), .1f, .45f, .05f);
         public static Material HydrantRed => Fixed("NeonDensityHydrant",
             new Color(.7f, .08f, .08f), .4f, .5f);
+        // Lit-window aliases: reuse interior/sign materials so the
+        // facade layer adds no draw calls beyond MaterialCap.
+        public static Material WindowWarm => InteriorWarm;
+        public static Material WindowCool => InteriorCool;
+        public static Material WindowDark => SignBack;
         public static Material SignBack => Fixed("NeonDensitySignBack",
             new Color(.05f, .06f, .09f), .3f, .4f);
         public static Material TunnelWall => Fixed("NeonDensityTunnelWall",
@@ -143,11 +148,17 @@ namespace Afareet.World.NeonDensity
             float width, float height)
         {
             if (batch == null || string.IsNullOrEmpty(text)) return;
-            float tube = Mathf.Max(.035f, width * .012f);
+            float tube = Mathf.Max(.045f, width * .016f);
+            // LayoutSegments x is viewer-right; NeonFrame.Right runs
+            // along the street and points at the viewer's LEFT on both
+            // road sides (and on blade/gantry frames), so negate via
+            // the frame's actual handedness or Arabic reads mirrored.
+            float sign = ArabicSignageStrokes.ViewerRightSign(
+                frame.Right, frame.Forward);
             foreach (var seg in ArabicSignageStrokes.LayoutSegments(text))
             {
-                var a = frame.P(cx + seg.A.x * width, cy + (seg.A.y - .5f) * height, z);
-                var b = frame.P(cx + seg.B.x * width, cy + (seg.B.y - .5f) * height, z);
+                var a = frame.P(cx + sign * seg.A.x * width, cy + (seg.A.y - .5f) * height, z);
+                var b = frame.P(cx + sign * seg.B.x * width, cy + (seg.B.y - .5f) * height, z);
                 batch.AddBeam(material, a, b, tube, Color.white);
             }
         }
@@ -206,7 +217,7 @@ namespace Afareet.World.NeonDensity
 
         /// <summary>Soft halo disc (lamp head / sign glow in fog).</summary>
         public static void Halo(EnvironmentMeshBatch batch, Vector3 centre,
-            float radius, Vector3 facing, Color color, float alpha = .16f)
+            float radius, Vector3 facing, Color color, float alpha = .22f)
         {
             if (batch == null) return;
             batch.AddDisc(NeonDensityMaterials.Glow(), centre, radius, facing,

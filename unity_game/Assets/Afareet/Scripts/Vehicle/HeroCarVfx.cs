@@ -1,4 +1,5 @@
 using UnityEngine;
+using Afareet.Vehicle.Presentation;
 using Afareet.World;
 
 namespace Afareet.Vehicle
@@ -19,10 +20,10 @@ namespace Afareet.Vehicle
 
             nitroGlow = new GameObject("Nitro Spirit Glow").AddComponent<Light>();
             nitroGlow.transform.SetParent(transform, false);
-            nitroGlow.transform.localPosition = new Vector3(0f, .42f, -1.85f);
+            nitroGlow.transform.localPosition = new Vector3(0f, .38f, -2.05f);
             nitroGlow.type = LightType.Point;
-            nitroGlow.color = new Color(.52f, .02f, 1f);
-            nitroGlow.range = 7f;
+            nitroGlow.color = new Color(.42f, .08f, .92f);
+            nitroGlow.range = CarPresentationPolicy.NitroGlowRange;
             nitroGlow.intensity = 0f;
         }
 
@@ -35,18 +36,21 @@ namespace Afareet.Vehicle
 
             var speedBlend = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 160f);
             var driftPower = drifting ? speedBlend : 0f;
-            var width = Mathf.Lerp(.13f, .23f, driftPower);
-            var life = Mathf.Lerp(.24f, .42f, driftPower);
+            var width = Mathf.Lerp(.06f, .11f, driftPower);
+            var life = Mathf.Lerp(.18f, .30f, driftPower);
             leftDriftGlow.startWidth = width;
             rightDriftGlow.startWidth = width;
             leftDriftGlow.time = life;
             rightDriftGlow.time = life;
 
             var nitro = car.NitroActive && car.NitroEnergy > 0f;
-            var targetIntensity = nitro ? Mathf.Lerp(7.5f, 10f, speedBlend) : 0f;
-            nitroGlow.intensity = Mathf.MoveTowards(nitroGlow.intensity, targetIntensity, Time.deltaTime * 18f);
-            nitroGlow.range = Mathf.Lerp(6.5f, nitro ? 9f : 7f, speedBlend);
-            nitroGlow.color = Color.Lerp(new Color(.52f, .02f, 1f), new Color(.05f, .8f, 1f), 1f - car.NitroEnergy);
+            // Policy-capped wash (was intensity 10 / range 9 floodlight).
+            var targetIntensity = nitro
+                ? Mathf.Lerp(1.4f, CarPresentationPolicy.NitroGlowMaxIntensity, speedBlend)
+                : 0f;
+            nitroGlow.intensity = Mathf.MoveTowards(nitroGlow.intensity, targetIntensity, Time.deltaTime * 10f);
+            nitroGlow.range = CarPresentationPolicy.NitroGlowRange;
+            nitroGlow.color = Color.Lerp(new Color(.42f, .08f, .92f), new Color(.20f, .35f, 1f), 1f - car.NitroEnergy);
         }
 
         private TrailRenderer CreateGlowTrail(string name, Vector3 localPosition)
@@ -55,7 +59,7 @@ namespace Afareet.Vehicle
             trail.transform.SetParent(transform, false);
             trail.transform.localPosition = localPosition;
             trail.time = .34f;
-            trail.startWidth = .19f;
+            trail.startWidth = .09f;
             trail.endWidth = 0f;
             trail.minVertexDistance = .08f;
             trail.widthCurve = new AnimationCurve(
@@ -63,9 +67,9 @@ namespace Afareet.Vehicle
                 new Keyframe(.28f, .92f),
                 new Keyframe(.68f, .48f),
                 new Keyframe(1f, 0f));
-            trail.startColor = new Color(1f, .55f, .05f, 1f);
-            trail.endColor = new Color(.52f, .02f, 1f, 0f);
-            trail.material = RuntimeMaterials.Trail(new Color(.72f, .08f, 1f));
+            trail.startColor = new Color(.55f, .15f, 1f, .8f);
+            trail.endColor = new Color(.42f, .08f, .92f, 0f);
+            trail.material = RuntimeMaterials.Trail(new Color(.50f, .12f, .95f));
             trail.emitting = false;
             return trail;
         }

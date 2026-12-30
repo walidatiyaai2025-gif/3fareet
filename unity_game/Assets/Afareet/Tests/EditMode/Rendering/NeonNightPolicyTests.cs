@@ -33,7 +33,7 @@ namespace Afareet.Tests.Rendering
         {
             var low = NeonNightPolicy.For(MobileRenderTier.Low, "cairo_night");
             var high = NeonNightPolicy.For(MobileRenderTier.High, "cairo_night");
-            Assert.That(low.StreakMax, Is.EqualTo(0));
+            Assert.That(low.StreakMax, Is.EqualTo(8)); // ground-streak fallback pool
             Assert.That(low.ReflectionStrength, Is.LessThan(high.ReflectionStrength * 0.5f));
             Assert.That(low.BloomIntensity, Is.LessThan(high.BloomIntensity));
             Assert.That(low.NeonEmission, Is.GreaterThan(1.5f)); // signs still glow
@@ -109,7 +109,8 @@ namespace Afareet.Tests.Rendering
             Assert.That(NeonNightPolicy.StreakLengthMeters(200f, s),
                 Is.LessThanOrEqualTo(6.01f));
             var low = NeonNightPolicy.For(MobileRenderTier.Low, "cairo_night");
-            Assert.That(NeonNightPolicy.StreakLengthMeters(200f, low), Is.EqualTo(0f));
+            Assert.That(NeonNightPolicy.StreakLengthMeters(200f, low),
+                Is.LessThan(NeonNightPolicy.StreakLengthMeters(200f, s)));
         }
 
         [Test]

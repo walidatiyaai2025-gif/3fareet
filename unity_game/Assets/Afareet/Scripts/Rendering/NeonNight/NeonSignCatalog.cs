@@ -16,7 +16,7 @@ namespace Afareet.Rendering.NeonNight
         }
         public string Name { get; }
         public float R { get; } public float G { get; } public float B { get; }
-        /// <summary>Per-sign variation 0.85..1.1 around NeonEmission.</summary>
+        /// <summary>Per-sign variation 1.05..1.4 around NeonEmission.</summary>
         public float EmissionScale { get; }
         /// <summary>Blade sign perpendicular to the facade (street canyon).</summary>
         public bool Vertical { get; }
@@ -37,7 +37,9 @@ namespace Afareet.Rendering.NeonNight
             "بقالة البركة", "حلاق الشباب", "كشك الصحف", "فندق الليالي",
             "سينما الأحلام", "قهوة بلدي", "فول السعادة", "مكوجي الحارة",
             "عطارة الشام", "حلويات الشرق", "كبابجي الحارة", "مقهى النجوم",
-            "بازار الهدايا", "صالون الأناقة", "مطعم البحر", "شاي العصاري"
+            "بازار الهدايا", "صالون الأناقة", "مطعم البحر", "شاي العصاري",
+            "كافيه كورنيش", "نيل رايدرز", "ورشة الفراعنة", "نيون النيل",
+            "عصائر التحرير", "كشري الحارة", "حلويات النيل", "مقهى الكورنيش"
         };
 
         // Saturated tube colours: pink, cyan, gold, lime, violet,
@@ -66,7 +68,7 @@ namespace Afareet.Rendering.NeonNight
             int s = Math.Abs(seed);
             string name = ShopNames[s % ShopNames.Length];
             PaletteColor(s * 3 + s / ShopNames.Length, out float r, out float g, out float b);
-            float scale = 0.85f + NeonNightPolicy.Hash(s * 17 + 5) * 0.25f;
+            float scale = 1.05f + NeonNightPolicy.Hash(s * 17 + 5) * 0.35f;
             return new NeonSignSpec(name, r, g, b, scale, s % 4 == 3);
         }
 

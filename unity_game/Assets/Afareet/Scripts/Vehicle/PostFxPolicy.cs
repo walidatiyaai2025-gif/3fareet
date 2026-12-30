@@ -18,8 +18,9 @@ namespace Afareet.Vehicle
     ///
     /// Full-screen pass budget (at render scale already applied by the
     /// quality controller):
-    ///   Low : 1 composite pass (grade + vignette + speed lines), no bloom
-    ///         render targets, no HDR, no chromatic aberration, no grain.
+    ///   Low : composite + quarter-res bright-pass bloom (G95: neon must
+    ///         glow on every tier; intensity scaled x0.45 by grade),
+    ///         no HDR, no chromatic aberration, no grain.
     ///   Mid : bright-pass at 1/4 res + 2 blur passes at 1/4 res +
     ///         composite. HDR on. No CA / grain.
     ///   High: bright-pass at 1/2 res, blur pyramid 1/2 -> 1/4 (4 blur
@@ -135,7 +136,7 @@ namespace Afareet.Vehicle
             var budget = VehicleVfxBudgetPolicy.ClampTier(tier) switch
             {
                 VehicleVfxBudgetPolicy.TierLow => new PostFxBudget(
-                    bloomEnabled: false, bloomDivisor: 4, blurIterations: 0,
+                    bloomEnabled: true, bloomDivisor: 4, blurIterations: 0,
                     hdr: false, chromaticAberration: false, grain: false,
                     speedLines: true, rainMaxParticles: 0, headlightConeCars: 1),
                 VehicleVfxBudgetPolicy.TierHigh => new PostFxBudget(
@@ -377,8 +378,8 @@ namespace Afareet.Vehicle
             var low = BudgetForTier(VehicleVfxBudgetPolicy.TierLow, false);
             var mid = BudgetForTier(VehicleVfxBudgetPolicy.TierMid, false);
             var high = BudgetForTier(VehicleVfxBudgetPolicy.TierHigh, false);
-            if (low.BloomEnabled || low.Hdr)
-                throw new InvalidOperationException("Low tier post must stay single-pass LDR.");
+            if (!low.BloomEnabled || low.Hdr || low.BlurIterations != 0)
+                throw new InvalidOperationException("Low tier post must stay LDR with reduced quarter-res bloom.");
             if (!(low.FullScreenPasses < mid.FullScreenPasses &&
                   mid.FullScreenPasses < high.FullScreenPasses))
                 throw new InvalidOperationException("Post pass count must grow Low < Mid < High.");

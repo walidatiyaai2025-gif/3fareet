@@ -1,19 +1,33 @@
 using UnityEngine;
-using Afareet.World;
+using Afareet.Vehicle.Presentation;
 
 namespace Afareet.Vehicle
 {
+    /// <summary>
+    /// Exhaust heat detail only. 95% wave: the pink/cyan "spirit halo"
+    /// discs (the huge glowing orbs at the tail in playtest screenshots),
+    /// the cyan brow cubes, gold chin cube, intake cube and diffuser
+    /// fang cubes are DELETED — fascia detail now lives in the sculpted
+    /// ProceduralCarMeshBuilder mesh (dark exhaust tips, segmented light
+    /// bar, diffuser) and the clearcoat/gold materials.
+    ///
+    /// What remains: two small additive heat glows seated inside the
+    /// exhaust tip bores, alpha 0 off-nitro and policy-capped at 0.32
+    /// on nitro (CarPresentationPolicy.ExhaustHeatAlpha). No standing
+    /// glow, no per-frame allocation (cached property block).
+    /// </summary>
     public sealed class HeroFasciaDetailPass : MonoBehaviour
     {
         private ArcadeCarController car;
-        private Transform leftHalo;
-        private Transform rightHalo;
-        private Renderer leftHaloRenderer;
-        private Renderer rightHaloRenderer;
-        private Vector3 haloBaseScale;
+        private MeshRenderer leftHeat;
+        private MeshRenderer rightHeat;
+        private MaterialPropertyBlock block;
         private float nitroBlend;
         private bool built;
         private float nextScan;
+
+        private static readonly Color HeatColor = new Color(1f, 0.42f, 0.10f);
+        private static Mesh quadMesh;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -40,56 +54,73 @@ namespace Afareet.Vehicle
                 built = true;
             }
 
-            if (leftHalo == null || rightHalo == null || car == null) return;
+            if (leftHeat == null || rightHeat == null || car == null) return;
             var active = car.NitroActive && car.NitroEnergy > 0f;
-            nitroBlend = Mathf.MoveTowards(nitroBlend, active ? 1f : 0f, Time.deltaTime * 5f);
-            var speed = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 180f);
-            var pulse = active ? .5f + .5f * Mathf.Sin(Time.time * 18f) : 0f;
-            var scale = 1f + nitroBlend * (.28f + speed * .20f + pulse * .10f);
-            leftHalo.localScale = haloBaseScale * scale;
-            rightHalo.localScale = haloBaseScale * scale;
-
-            var purple = Color.Lerp(new Color(.52f, .02f, 1f), new Color(.02f, .82f, 1f), nitroBlend * .8f);
-            var cyan = Color.Lerp(new Color(.02f, .82f, 1f), new Color(1f, .48f, .035f), nitroBlend * .65f);
-            leftHaloRenderer.material.SetColor("_Color", purple);
-            rightHaloRenderer.material.SetColor("_Color", cyan);
-            leftHaloRenderer.material.SetColor("_EmissionColor", purple * Mathf.Lerp(2.2f, 5f, nitroBlend));
-            rightHaloRenderer.material.SetColor("_EmissionColor", cyan * Mathf.Lerp(2.2f, 5f, nitroBlend));
+            nitroBlend = Mathf.MoveTowards(nitroBlend, active ? 1f : 0f,
+                Time.deltaTime * (active ? 6f : 3f));
+            var alpha = CarPresentationPolicy.ExhaustHeatAlpha(active, nitroBlend);
+            SetHeat(leftHeat, alpha);
+            SetHeat(rightHeat, alpha);
         }
 
         private void Build(Transform hero)
         {
-            var cyan = RuntimeMaterials.Lit(new Color(.02f, .82f, 1f), .18f, .9f, 3.2f);
-            var purple = RuntimeMaterials.Lit(new Color(.52f, .02f, 1f), .2f, .88f, 3.6f);
-            var gold = RuntimeMaterials.Lit(new Color(1f, .48f, .035f), .25f, .9f, 2.5f);
-            var dark = RuntimeMaterials.Lit(new Color(.01f, .012f, .025f), .45f, .72f);
-
-            Part(hero, "Left Spirit Brow", PrimitiveType.Cube, new Vector3(-.56f, .705f, 2.06f), new Vector3(.58f, .06f, .26f), cyan, Quaternion.Euler(-8f, 26f, -5f));
-            Part(hero, "Right Spirit Brow", PrimitiveType.Cube, new Vector3(.56f, .705f, 2.06f), new Vector3(.58f, .06f, .26f), cyan, Quaternion.Euler(-8f, -26f, 5f));
-            Part(hero, "Gold Chin Blade", PrimitiveType.Cube, new Vector3(0f, .185f, 2.24f), new Vector3(1.55f, .06f, .08f), gold, Quaternion.identity);
-            Part(hero, "Front Dark Intake Bar", PrimitiveType.Cube, new Vector3(0f, .42f, 2.16f), new Vector3(1.10f, .16f, .06f), dark, Quaternion.identity);
-
-            leftHalo = Part(hero, "Left Exhaust Spirit Halo", PrimitiveType.Cylinder, new Vector3(-.58f, .32f, -2.28f), new Vector3(.27f, .055f, .27f), purple, Quaternion.Euler(90f, 0f, 0f)).transform;
-            rightHalo = Part(hero, "Right Exhaust Spirit Halo", PrimitiveType.Cylinder, new Vector3(.58f, .32f, -2.28f), new Vector3(.27f, .055f, .27f), cyan, Quaternion.Euler(90f, 0f, 0f)).transform;
-            haloBaseScale = leftHalo.localScale;
-            leftHaloRenderer = leftHalo.GetComponent<Renderer>();
-            rightHaloRenderer = rightHalo.GetComponent<Renderer>();
-
-            Part(hero, "Rear Diffuser Fang L", PrimitiveType.Cube, new Vector3(-.35f, .21f, -2.18f), new Vector3(.10f, .24f, .22f), gold, Quaternion.Euler(0f, 0f, -16f));
-            Part(hero, "Rear Diffuser Fang R", PrimitiveType.Cube, new Vector3(.35f, .21f, -2.18f), new Vector3(.10f, .24f, .22f), gold, Quaternion.Euler(0f, 0f, 16f));
+            block = new MaterialPropertyBlock();
+            var glow = CarPaintMaterialFactory.AdditiveGlow();
+            if (glow == null) return; // shader missing: dark tips only
+            // Seated in the quad-tip bores (tips at x=±0.44/±0.625,
+            // y=0.315, face z=-2.28 in the body mesh).
+            leftHeat = HeatQuad(hero, "Left Exhaust Heat", -0.53f, glow);
+            rightHeat = HeatQuad(hero, "Right Exhaust Heat", 0.53f, glow);
+            SetHeat(leftHeat, 0f);
+            SetHeat(rightHeat, 0f);
         }
 
-        private static GameObject Part(Transform parent, string name, PrimitiveType type, Vector3 position, Vector3 scale, Material material, Quaternion rotation)
+        private void SetHeat(MeshRenderer renderer, float alpha)
         {
-            var obj = GameObject.CreatePrimitive(type);
-            obj.name = name;
-            Object.Destroy(obj.GetComponent<Collider>());
+            if (renderer == null) return;
+            renderer.GetPropertyBlock(block);
+            block.SetColor("_Color", HeatColor * alpha);
+            block.SetFloat("_Softness", 1.8f);
+            renderer.SetPropertyBlock(block);
+            renderer.enabled = alpha > 0.003f;
+        }
+
+        private static MeshRenderer HeatQuad(Transform parent, string name,
+            float x, Material material)
+        {
+            var obj = new GameObject(name);
             obj.transform.SetParent(parent, false);
-            obj.transform.localPosition = position;
-            obj.transform.localRotation = rotation;
-            obj.transform.localScale = scale;
-            obj.GetComponent<Renderer>().material = material;
-            return obj;
+            obj.transform.localPosition = new Vector3(x, 0.315f, -2.295f);
+            obj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            var size = CarPresentationPolicy.ExhaustTipGlowSize;
+            obj.transform.localScale = new Vector3(size * 2.4f, size, 1f);
+            obj.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
+            var renderer = obj.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.enabled = false;
+            return renderer;
+        }
+
+        private static Mesh QuadMesh()
+        {
+            if (quadMesh != null) return quadMesh;
+            quadMesh = new Mesh { name = "AFAREET_EXHAUST_HEAT_QUAD" };
+            quadMesh.vertices = new[]
+            {
+                new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f),
+                new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f),
+            };
+            quadMesh.uv = new[]
+            {
+                new Vector2(0f, 0f), new Vector2(1f, 0f),
+                new Vector2(1f, 1f), new Vector2(0f, 1f),
+            };
+            quadMesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            quadMesh.RecalculateBounds();
+            return quadMesh;
         }
     }
 }

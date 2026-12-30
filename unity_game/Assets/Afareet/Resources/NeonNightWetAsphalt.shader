@@ -7,12 +7,12 @@ Shader "Afareet/NeonNightWetAsphalt"
     // NeonNightBootstrap already publish; original procedural look.
     Properties
     {
-        _Color ("Asphalt Tint", Color) = (0.10,0.11,0.15,1)
+        _Color ("Asphalt Tint", Color) = (0.055,0.06,0.085,1)
         _MainTex ("Albedo", 2D) = "white" {}
         _BumpMap ("Normal", 2D) = "bump" {}
-        _Wetness ("Wetness (material floor)", Range(0,1)) = 0.85
-        _Smoothness ("Smoothness", Range(0,1)) = 0.9
-        _ReflectionStrength ("Reflection Strength", Range(0,1)) = 0.9
+        _Wetness ("Wetness (material floor)", Range(0,1)) = 0.95
+        _Smoothness ("Smoothness", Range(0,1)) = 0.95
+        _ReflectionStrength ("Reflection Strength", Range(0,1)) = 0.95
         _PuddleScale ("Puddle Noise Scale", Float) = 0.08
     }
     SubShader
@@ -92,29 +92,36 @@ Shader "Afareet/NeonNightWetAsphalt"
             {
                 float wet = max(_Wetness, _NeonNightWetness);
                 // Puddles: smooth mirror patches inside damp asphalt.
-                float puddle = smoothstep(0.55, 0.8,
+                float puddle = smoothstep(0.46, 0.72,
                     noise(i.worldPos.xz * _PuddleScale) * 0.65 +
                     noise(i.worldPos.xz * _PuddleScale * 3.7) * 0.35);
-                float localWet = saturate(wet * (0.55 + 0.45 * puddle) + puddle * 0.25);
+                // Damp film everywhere, mirror inside puddles.
+                float localWet = saturate(wet * (0.74 + 0.26 * puddle) + puddle * 0.30);
 
                 fixed3 albedo = tex2D(_MainTex, i.uv).rgb * _Color.rgb;
-                albedo *= lerp(1.0, 0.55, localWet); // wet asphalt darkens
+                albedo *= lerp(1.0, 0.36, localWet); // wet asphalt darkens hard
 
                 float3 tn = UnpackNormal(tex2D(_BumpMap, i.uv));
                 float3 n = normalize(i.normal + float3(tn.x, 0.0, tn.y) *
                                      (1.0 - localWet * 0.75));
                 float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
                 float ndv = saturate(dot(n, viewDir));
-                float fresnel = pow(1.0 - ndv, 3.0);
+                float fresnel = pow(1.0 - ndv, 2.2);
+                // Single strength owner: material/policy value only.
+                // _AfareetReflectionStrength is availability (1/0),
+                // never multiplied in again (that was the washout).
                 float reflAmount = max(_ReflectionStrength,
                     _NeonNightReflectionStrength) * localWet *
-                    _Smoothness * (0.38 + 0.62 * fresnel);
+                    _Smoothness * (0.45 + 0.55 * fresnel);
 
                 float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
                 half ndotl = saturate(dot(n, lightDir));
                 half atten = LIGHT_ATTENUATION(i);
-                fixed3 diffuse = albedo * (ShadeSH9(half4(n, 1.0)) +
-                    _LightColor0.rgb * ndotl * atten);
+                // Ambient must not lift wet asphalt to blue-grey:
+                // water film kills diffuse, reflection carries it.
+                fixed3 diffuse = albedo * (ShadeSH9(half4(n, 1.0)) * 0.55 +
+                    _LightColor0.rgb * ndotl * atten) *
+                    (1.0 - localWet * 0.45);
 
                 fixed3 reflection = fixed3(0,0,0);
                 if (i.reflClip.w > 0.001 && _AfareetReflectionStrength > 0.001)
@@ -123,31 +130,35 @@ Shader "Afareet/NeonNightWetAsphalt"
                     #if UNITY_UV_STARTS_AT_TOP
                         ruv.y = 1.0 - ruv.y;
                     #endif
-                    float distort = max(_NeonNightReflectionDistort, 0.02) *
-                                    (1.0 - puddle * 0.7);
+                    float distort = max(_NeonNightReflectionDistort, 0.03) *
+                                    (1.0 - puddle * 0.75);
                     ruv += tn.xy * distort;
-                    // Anisotropic smear: taps stretched toward the viewer
-                    // in reflection space = vertical light streaks.
-                    fixed3 acc = tex2D(_AfareetPlanarReflection, saturate(ruv)).rgb * 0.4;
+                    // Anisotropic smear elongated along view: long
+                    // vertical taps = magenta/cyan/orange streaks
+                    // running toward the car (concept), sharp core
+                    // kept inside puddles.
+                    fixed3 acc = tex2D(_AfareetPlanarReflection, saturate(ruv)).rgb * 0.34;
                     acc += tex2D(_AfareetPlanarReflection,
-                        saturate(ruv + float2(0.0, distort * 1.6))).rgb * 0.3;
+                        saturate(ruv + float2(0.0, distort * 2.2))).rgb * 0.26;
                     acc += tex2D(_AfareetPlanarReflection,
-                        saturate(ruv + float2(0.0, distort * 3.4))).rgb * 0.2;
+                        saturate(ruv + float2(0.0, distort * 4.6))).rgb * 0.20;
                     acc += tex2D(_AfareetPlanarReflection,
-                        saturate(ruv - float2(0.0, distort * 1.2))).rgb * 0.1;
-                    reflection = acc * _AfareetReflectionStrength * 2.0;
+                        saturate(ruv + float2(0.0, distort * 8.0))).rgb * 0.12;
+                    acc += tex2D(_AfareetPlanarReflection,
+                        saturate(ruv - float2(0.0, distort * 1.6))).rgb * 0.08;
+                    reflection = acc; // weights sum to 1: no double gain
                 }
                 else
                 {
                     // Low tier fake: saturated city-glow env so the road
                     // still reads wet-neon without a reflection camera.
                     float3 r = reflect(-viewDir, n);
-                    fixed3 sky = lerp(fixed3(0.05,0.06,0.16),
-                                      fixed3(0.20,0.10,0.28), saturate(r.y));
+                    fixed3 sky = lerp(fixed3(0.03,0.04,0.11),
+                                      fixed3(0.16,0.07,0.24), saturate(r.y));
                     float blobs = noise(float2(atan2(r.x, r.z) * 6.0, r.y * 3.0));
                     fixed3 neon = lerp(fixed3(0.9,0.15,0.5), fixed3(0.1,0.8,1.0),
                                        step(0.5, blobs)) * smoothstep(0.55, 0.95, blobs);
-                    reflection = sky + neon * 0.55;
+                    reflection = sky + neon * 1.15;
                 }
 
                 fixed4 col = fixed4(diffuse + reflection * reflAmount, 1.0);

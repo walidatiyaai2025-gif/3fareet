@@ -111,14 +111,21 @@ namespace Afareet.Rendering.NeonNight
             Shader.SetGlobalFloat("_NeonNightBloomThreshold", s.BloomThreshold);
             Shader.SetGlobalFloat("_NeonNightBloomSoftKnee", s.BloomSoftKnee);
             Shader.SetGlobalFloat("_NeonNightBloomIntensity", s.BloomIntensity);
+            // G95 atmosphere: fog globals come from the single fog
+            // source (CairoNightLightingPolicy.FogForStage), matching
+            // RenderSettings exactly; skyline/horizon/volumetric
+            // globals boosted to concept strength.
+            var fog = CairoNightLightingPolicy.FogForStage(stageId);
             Shader.SetGlobalColor("_NeonNightFogColor",
-                new Color(s.FogR, s.FogG, s.FogB, 1f));
-            Shader.SetGlobalFloat("_NeonNightFogDensity", s.FogDensity);
-            Shader.SetGlobalFloat("_NeonNightSkylineGlow", s.SkylineGlow);
+                new Color(fog.R, fog.G, fog.B, 1f));
+            Shader.SetGlobalFloat("_NeonNightFogDensity", fog.Density);
+            Shader.SetGlobalFloat("_NeonNightSkylineGlow",
+                Mathf.Min(1.6f, s.SkylineGlow * 1.45f));
             Shader.SetGlobalFloat("_NeonNightStreakIntensity", s.StreakIntensity);
             Shader.SetGlobalFloat("_NeonNightSignFlicker", s.SignFlicker);
             Shader.SetGlobalFloat("_NeonNightSignDensity", s.SignDensityPer100m);
-            Shader.SetGlobalFloat("_NeonNightVolumetric", s.VolumetricIntensity);
+            Shader.SetGlobalFloat("_NeonNightVolumetric",
+                Mathf.Min(1.2f, s.VolumetricIntensity * 1.3f));
             Shader.SetGlobalFloat("_NeonNightGradeSaturation", s.GradeSaturation);
             Shader.SetGlobalFloat("_NeonNightGradeContrast", s.GradeContrast);
             Shader.SetGlobalFloat("_NeonNightGradeTealShadow", s.GradeTealShadow);
@@ -127,7 +134,8 @@ namespace Afareet.Rendering.NeonNight
             Shader.SetGlobalColor("_NeonNightUnderglowColor",
                 new Color(s.UnderglowR, s.UnderglowG, s.UnderglowB, 1f));
             Shader.SetGlobalFloat("_NeonNightUnderglowIntensity", s.UnderglowIntensity);
-            Shader.SetGlobalFloat("_NeonNightHorizonWarmth", s.HorizonWarmth);
+            Shader.SetGlobalFloat("_NeonNightHorizonWarmth",
+                Mathf.Min(1.7f, s.HorizonWarmth * 1.6f));
             if (streaks != null) streaks.Configure(s);
             if (skyline != null) skyline.Configure(s);
         }

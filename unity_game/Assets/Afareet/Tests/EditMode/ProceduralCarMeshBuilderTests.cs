@@ -284,6 +284,38 @@ namespace Afareet.Tests
         }
 
         [Test]
+        public void Hero95_SubdividedLoftAndSmoothNormals()
+        {
+            var high = ProceduralCarMeshBuilder.BodyMesh(
+                ProceduralCarMeshBuilder.CarStyle.HeroCoupe,
+                ProceduralCarMeshBuilder.CarLod.High);
+            var medium = ProceduralCarMeshBuilder.BodyMesh(
+                ProceduralCarMeshBuilder.CarStyle.HeroCoupe,
+                ProceduralCarMeshBuilder.CarLod.Medium);
+            var low = ProceduralCarMeshBuilder.BodyMesh(
+                ProceduralCarMeshBuilder.CarStyle.HeroCoupe,
+                ProceduralCarMeshBuilder.CarLod.Low);
+            // Subdivided loft: denser at every step down, High is a real
+            // sculpt (not the old slab), still inside the mobile budget.
+            Assert.That(high.vertexCount, Is.GreaterThan(medium.vertexCount));
+            Assert.That(medium.vertexCount, Is.GreaterThan(low.vertexCount));
+            Assert.That(ProceduralCarMeshBuilder.TriangleCount(high),
+                Is.GreaterThan(3200));
+            // Angle-smoothed normals: many normals point diagonally
+            // (curved panels), not just along box axes.
+            var diagonal = 0;
+            foreach (var n in high.normals)
+                if (Mathf.Abs(n.x) > .2f && Mathf.Abs(n.y) > .2f) diagonal++;
+            Assert.That(diagonal, Is.GreaterThan(200),
+                "loft panels must shade smooth, not faceted");
+            // Wheel: torus profile at 36 sides reads round from behind.
+            var wheel = ProceduralCarMeshBuilder.WheelMesh(
+                ProceduralCarMeshBuilder.CarLod.High);
+            Assert.That(ProceduralCarMeshBuilder.TriangleCount(wheel),
+                Is.GreaterThan(1200));
+        }
+
+        [Test]
         public void FactoryKeepsNamingContractAndWiresLodGroup()
         {
             var config = ScriptableObject.CreateInstance<ArcadeCarConfig>();

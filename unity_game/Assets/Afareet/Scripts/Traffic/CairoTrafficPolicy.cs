@@ -54,6 +54,10 @@ namespace Afareet.Traffic
         public const float MinFollowingGap = 14f;
         public const float FullTierDistance = 75f;
         public const float HiddenTierDistance = 130f;
+        // G95 mesh LOD by distance: sculpted High near the player,
+        // Medium mid-field, Low far (still light bars + rim disc).
+        public const float HighLodDistance = 48f;
+        public const float MediumLodDistance = 95f;
         public const float RespawnBehindDistance = 90f;
         public const float RespawnAheadDistance = 170f;
         public const float RespawnLeadDistance = 115f;
@@ -120,6 +124,14 @@ namespace Afareet.Traffic
             return distance <= HiddenTierDistance ? TrafficDistanceTier.Reduced : TrafficDistanceTier.Hidden;
         }
 
+        /// <summary>Mesh LOD index (0 High / 1 Medium / 2 Low) for a
+        /// player distance; pass swaps sharedMesh only on change.</summary>
+        public static int LodIndexForDistance(float distance)
+        {
+            if (distance <= HighLodDistance) return 0;
+            return distance <= MediumLodDistance ? 1 : 2;
+        }
+
         /// <summary>Frame cadence divisor per tier: full rate, 1-in-3, 1-in-6.</summary>
         public static int UpdateCadence(TrafficDistanceTier tier) =>
             tier == TrafficDistanceTier.Full ? 1 : tier == TrafficDistanceTier.Reduced ? 3 : 6;
@@ -183,6 +195,8 @@ namespace Afareet.Traffic
             if (MinCruiseSpeed <= 0f || MaxCruiseSpeed <= MinCruiseSpeed) { reason = "cruise speed band invalid"; return false; }
             if (TrafficPoolSize <= 0 || ParkedCarCount <= 0) { reason = "pool empty"; return false; }
             if (FullTierDistance <= 0f || HiddenTierDistance <= FullTierDistance) { reason = "tier distances invalid"; return false; }
+            if (HighLodDistance <= 0f || MediumLodDistance <= HighLodDistance ||
+                MediumLodDistance >= HiddenTierDistance) { reason = "lod distances invalid"; return false; }
             if (RespawnLeadDistance <= FullTierDistance) { reason = "respawn would pop in at full tier"; return false; }
             if (MinFollowingGap <= 0f) { reason = "following gap invalid"; return false; }
             reason = null;

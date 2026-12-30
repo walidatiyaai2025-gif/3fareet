@@ -727,7 +727,7 @@ namespace Afareet.World.Stages
                 Batch.DeckEdge => RuntimeMaterials.Lit(new Color(.3f, .28f, .3f), .05f, .35f),
                 Batch.Concrete => RuntimeMaterials.Lit(new Color(.42f, .4f, .42f), .05f, .4f),
                 Batch.Steel => RuntimeMaterials.Lit(new Color(.35f, .38f, .44f), .6f, .6f),
-                Batch.LaneMark => RuntimeMaterials.Lit(new Color(.9f, .92f, .95f), 0f, .4f, .35f),
+                Batch.LaneMark => MaterialLibrary.LaneMarkingWet(),
                 Batch.SignPanel => RuntimeMaterials.Lit(new Color(.04f, .3f, .18f), .2f, .5f, .5f),
                 Batch.NeonCyan => RuntimeMaterials.Lit(new Color(0f, .75f, 1f), .25f, .85f, 4.2f),
                 Batch.NeonMagenta => RuntimeMaterials.Lit(new Color(1f, .08f, .5f), .25f, .85f, 3.8f),

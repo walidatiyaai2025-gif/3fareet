@@ -12,15 +12,16 @@ namespace Afareet.Tests
         }
 
         [Test]
-        public void LowTierIsSinglePassLdrAndPassCountGrowsWithTier()
+        public void LowTierIsLdrReducedBloomAndPassCountGrowsWithTier()
         {
             var low = PostFxPolicy.BudgetForTier(VehicleVfxBudgetPolicy.TierLow, false);
             var mid = PostFxPolicy.BudgetForTier(VehicleVfxBudgetPolicy.TierMid, false);
             var high = PostFxPolicy.BudgetForTier(VehicleVfxBudgetPolicy.TierHigh, false);
 
-            Assert.That(low.BloomEnabled, Is.False);
+            Assert.That(low.BloomEnabled, Is.True);
+            Assert.That(low.BlurIterations, Is.EqualTo(0));
             Assert.That(low.Hdr, Is.False);
-            Assert.That(low.FullScreenPasses, Is.EqualTo(1));
+            Assert.That(low.FullScreenPasses, Is.EqualTo(2));
             Assert.That(mid.FullScreenPasses, Is.EqualTo(4));
             Assert.That(high.FullScreenPasses, Is.EqualTo(6));
             Assert.That(low.RainMaxParticles, Is.EqualTo(0));

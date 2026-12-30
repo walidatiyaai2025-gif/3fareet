@@ -82,18 +82,23 @@ namespace Afareet.Rendering.AdvancedGraphics
                 {
                     case PbrSurface.Asphalt:
                         h = grain * 0.7f + detail * 0.3f;
-                        float asphaltLum = Mathf.Lerp(0.62f, 0.98f, patch) *
+                        // Dark: the night road is wet-boosted in place,
+                        // a bright albedo washes reflections to grey.
+                        float asphaltLum = Mathf.Lerp(0.40f, 0.72f, patch) *
                             (0.85f + detail * 0.3f);
                         alb = new Color(asphaltLum, asphaltLum, asphaltLum * 1.04f);
-                        rough = 0.82f + grain * 0.15f; metal = 0f; ao = 0.75f + patch * 0.25f;
+                        rough = 0.68f + grain * 0.18f; metal = 0f; ao = 0.75f + patch * 0.25f;
                         break;
                     case PbrSurface.WetRoad:
                         h = grain * 0.5f + detail * 0.2f;
-                        float puddle = Smooth(0.55f, 0.75f, patch);
-                        float wetLum = Mathf.Lerp(0.5f, 0.85f, patch) *
-                            (0.85f + detail * 0.3f) * Mathf.Lerp(1f, 0.72f, puddle);
+                        // Wide puddle coverage, near-mirror inside
+                        // (rough 0.03), damp-rough between (0.38):
+                        // the contrast is what reads as standing water.
+                        float puddle = Smooth(0.46f, 0.70f, patch);
+                        float wetLum = Mathf.Lerp(0.34f, 0.62f, patch) *
+                            (0.85f + detail * 0.3f) * Mathf.Lerp(1f, 0.55f, puddle);
                         alb = new Color(wetLum, wetLum, wetLum * 1.06f);
-                        rough = Mathf.Lerp(0.55f, 0.08f, puddle);
+                        rough = Mathf.Lerp(0.38f, 0.03f, puddle);
                         metal = 0f; ao = 0.8f + patch * 0.2f;
                         break;
                     case PbrSurface.Concrete:

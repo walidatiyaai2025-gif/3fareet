@@ -116,15 +116,34 @@ namespace Afareet.UI
             safeRoot.anchorMax = Vector2.one;
             safeRoot.offsetMin = safeRoot.offsetMax = Vector2.zero;
 
+            // g95: small 48x40 pause ICON in the single top-right row,
+            // right of PHOTO, right of the time chip (was a 150x56
+            // PAUSE slab stacked under the clock). Hit area is padded
+            // in ContainsPause to RaceHudLayoutPolicy.PauseButtonRect.
             pauseButtonRect = CreateButtonVisual(
                 safeRoot,
                 "Pause Button",
                 new Vector2(1f, 1f),
-                // Below the HUD time panel, which owns the top-right corner;
-                // sharing its offset made pause cover the race clock.
-                new Vector2(-24f, RaceHudLayoutPolicy.PauseButtonTopOffset),
-                new Vector2(150f, RaceHudLayoutPolicy.PauseButtonHeight),
+                new Vector2(-12f, RaceHudLayoutPolicy.PauseButtonTopOffset),
+                new Vector2(48f, RaceHudLayoutPolicy.PauseButtonHeight),
                 out pauseButtonLabel);
+            pauseButtonRect.GetComponent<Image>().color =
+                new Color(.02f, .015f, .06f, RaceHudLayoutPolicy.GlassAlpha);
+            pauseButtonLabel.text = string.Empty;
+            foreach (var barX in new[] { -7f, 7f })
+            {
+                var bar = new GameObject("Pause Bar",
+                    typeof(RectTransform), typeof(Image))
+                    .GetComponent<Image>();
+                bar.transform.SetParent(pauseButtonRect, false);
+                bar.rectTransform.anchorMin = bar.rectTransform.anchorMax =
+                    new Vector2(.5f, .5f);
+                bar.rectTransform.pivot = new Vector2(.5f, .5f);
+                bar.rectTransform.anchoredPosition = new Vector2(barX, 0f);
+                bar.rectTransform.sizeDelta = new Vector2(5f, 18f);
+                bar.color = Color.white;
+                bar.raycastTarget = false;
+            }
 
             pausePanel = CreateCenteredPanel("Pause Panel", new Vector2(620f, 664f), out var pauseRoot);
             pauseTitle = CreateText(pauseRoot, "Pause Title", new Vector2(0f, 294f), new Vector2(440f, 52f), 34, FontStyle.Bold);
@@ -341,7 +360,7 @@ namespace Afareet.UI
             if (HandleSliderDrag(screenPoint))
                 return;
 
-            if (RaceUiPresentationPolicy.CanPause(race.Phase, race.IsPaused) && Contains(pauseButtonRect, screenPoint))
+            if (RaceUiPresentationPolicy.CanPause(race.Phase, race.IsPaused) && ContainsPause(screenPoint))
             {
                 // Pause sound fires from Bootstrap's PauseChanged hook.
                 race.SetPaused(true);
@@ -487,7 +506,8 @@ namespace Afareet.UI
             {
                 labelsInitialized = true;
                 lastLabelLocale = RuntimeLocalization.Locale;
-                pauseButtonLabel.text = RuntimeLocalization.Text("pause");
+                // Pause button is an icon (two bars); the pause panel
+                // title below carries the localised word.
                 pauseTitle.text = RuntimeLocalization.Text("pause");
                 resumeLabel.text = RuntimeLocalization.Text("resume");
                 resultsTitle.text = RuntimeLocalization.Text("results");
@@ -613,6 +633,23 @@ namespace Afareet.UI
 
         private static bool Contains(RectTransform rect, Vector2 screenPoint) =>
             rect != null && rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(rect, screenPoint, null);
+
+        /// <summary>Padded pause hit area: the 48x40 icon visual accepts
+        /// taps across its 72x84 policy hit rect (12 left, 12 right to
+        /// the safe edge, 44 down, 14 up to the safe top), tiling
+        /// exactly against the PHOTO hit rect so no tap can hit both.</summary>
+        private bool ContainsPause(Vector2 screenPoint)
+        {
+            if (pauseButtonRect == null ||
+                !pauseButtonRect.gameObject.activeInHierarchy)
+                return false;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    pauseButtonRect, screenPoint, null, out var local))
+                return false;
+            var rect = pauseButtonRect.rect; // pivot (1,1): x -48..0, y -40..0
+            return local.x >= rect.xMin - 12f && local.x <= rect.xMax + 12f &&
+                   local.y >= rect.yMin - 44f && local.y <= rect.yMax + 14f;
+        }
 
         private void ApplySafeArea()
         {

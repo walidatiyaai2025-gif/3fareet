@@ -24,15 +24,15 @@ namespace Afareet.Vehicle.Presentation
         // Original palette sampled from the concept's mood, no third-party
         // livery/branding. Applied only to the default hero; the spirit
         // unlock and rival liveries keep their own colours.
-        public static readonly Color HeroPaint = new Color(0.13f, 0.01f, 0.34f);
-        public static readonly Color GoldAccent = new Color(0.83f, 0.55f, 0.13f);
+        public static readonly Color HeroPaint = new Color(0.16f, 0.02f, 0.40f);
+        public static readonly Color GoldAccent = new Color(0.85f, 0.58f, 0.16f);
         public static readonly Color GoldRim = new Color(0.62f, 0.42f, 0.14f);
-        public static readonly Color HeroUnderglow = new Color(0.48f, 0.10f, 1f);
+        public static readonly Color HeroUnderglow = new Color(0.42f, 0.08f, 0.92f);
 
         /// <summary>CarFactory's stock hero paint. The pass swaps exactly
         /// this (or its own fallback) for <see cref="HeroPaint"/> so an
         /// equipped/custom livery is never recoloured.</summary>
-        public static readonly Color FactoryHeroPaint = new Color(0.15f, 0.015f, 0.36f);
+        public static readonly Color FactoryHeroPaint = new Color(0.21f, 0.045f, 0.44f);
 
         public static bool IsDefaultHeroPaint(Color paint) =>
             Mathf.Abs(paint.r - FactoryHeroPaint.r) < 0.03f &&
@@ -40,17 +40,17 @@ namespace Afareet.Vehicle.Presentation
             Mathf.Abs(paint.b - FactoryHeroPaint.b) < 0.03f;
 
         /// <summary>Underglow pool footprint (width, length) in metres.
-        /// Concept pool spills well past the sills and trails behind the
-        /// rear bumper on the wet road; rivals stay tighter/dimmer so the
-        /// hero pool is the one the eye lands on.</summary>
+        /// Soft violet pool hugging the car (subtle, not a neon blob);
+        /// rivals stay tighter/dimmer so the hero pool is the one the
+        /// eye lands on.</summary>
         public static Vector2 UnderglowPoolSize(bool isHero) =>
-            isHero ? new Vector2(4.0f, 6.2f) : new Vector2(3.4f, 5.2f);
+            isHero ? new Vector2(3.2f, 5.0f) : new Vector2(2.8f, 4.4f);
 
-        public static float UnderglowCarScale(bool isHero) => isHero ? 1f : 0.7f;
+        public static float UnderglowCarScale(bool isHero) => isHero ? 1f : 0.55f;
 
         /// <summary>Spoiler edge-light multiplier: a dim gold line on the
         /// concept car, not a neon strip competing with the taillight bar.</summary>
-        public static float SpoilerEdgeIntensity(bool braking) => braking ? 0.6f : 0.35f;
+        public static float SpoilerEdgeIntensity(bool braking) => braking ? 0.45f : 0.22f;
 
         // ---- tier gating -------------------------------------------------
         /// <summary>Rival cars that also get a presentation rig (hero always).</summary>
@@ -90,14 +90,14 @@ namespace Afareet.Vehicle.Presentation
         };
 
         // ---- underglow ---------------------------------------------------
-        /// <summary>Steady concept pool: strong base with only a ±6%
+        /// <summary>Steady concept pool: soft base with only a ±4%
         /// breathing pulse (~0.45 Hz) so the wet-asphalt pool reads as
         /// light, not as a blinking effect. Reduced motion / Low = steady.</summary>
         public static float UnderglowIntensity(float timeSeconds, int tier, bool reducedMotion)
         {
-            const float baseIntensity = 1.0f;
+            const float baseIntensity = 0.55f;
             if (reducedMotion || !UnderglowPulses(tier)) return baseIntensity;
-            return baseIntensity * (1f + 0.06f * Mathf.Sin(timeSeconds * 2.83f));
+            return baseIntensity * (1f + 0.04f * Mathf.Sin(timeSeconds * 2.83f));
         }
 
         /// <summary>Ground-pool fade as the car leaves the ground (jumps):
@@ -112,10 +112,10 @@ namespace Afareet.Vehicle.Presentation
         /// <summary>Taillight-bar emissive multiplier. Running light is
         /// always on at night; braking roughly triples it so the rear
         /// silhouette reads instantly from the chase camera.</summary>
-        public static float TaillightIntensity(bool braking) => braking ? 3.4f : 1.6f;
+        public static float TaillightIntensity(bool braking) => braking ? 3.2f : 1.45f;
 
         /// <summary>Brake glow-quad alpha (additive halo over the bar).</summary>
-        public static float BrakeGlowAlpha(bool braking) => braking ? 0.75f : 0.3f;
+        public static float BrakeGlowAlpha(bool braking) => braking ? 0.45f : 0.16f;
 
         /// <summary>Reverse lamp alpha: only when actually rolling backwards
         /// or holding reverse throttle at a standstill.</summary>
@@ -136,8 +136,8 @@ namespace Afareet.Vehicle.Presentation
         public static float ExhaustFlameScale(bool nitroActive, float speedKph)
         {
             if (!nitroActive) return 0f;
-            var speedStretch = Mathf.Clamp01(Mathf.Abs(speedKph) / 220f) * 0.3f;
-            return 0.85f + speedStretch;
+            var speedStretch = Mathf.Clamp01(Mathf.Abs(speedKph) / 220f) * 0.2f;
+            return 0.5f + speedStretch;
         }
 
         /// <summary>Core colour (near-white blue) to outer colour (orange)
@@ -148,6 +148,34 @@ namespace Afareet.Vehicle.Presentation
             var outer = new Color(1f, 0.42f, 0.08f);
             return Color.Lerp(core, outer, Mathf.Clamp01(t));
         }
+
+        // ---- hero sculpt / material / exhaust (95% wave) -----------------
+        /// <summary>Angle (deg) below which adjacent faces share smoothed
+        /// normals; sharper creases (shoulder, box edges) stay hard.</summary>
+        public const float SmoothingAngleDegrees = 42f;
+        /// <summary>Loft subdivision passes per tier: one Catmull-Rom
+        /// pass (27 body stations at High) kills slab facets from the
+        /// chase cam within the mobile triangle budget; Low stays raw.</summary>
+        public static int LoftSubdivisions(int tier) =>
+            ClampTier(tier) == TierLow ? 0 : 1;
+        // Clearcoat paint / gold / glass material values (factory reads these).
+        public const float PaintMetallic = 0.35f;
+        public const float PaintSmoothness = 0.96f;
+        public const float PaintEnvReflection = 1.5f;
+        public const float GoldMetallic = 1f;
+        public const float GoldSmoothness = 0.86f;   // brushed gold, not chrome
+        public const float GoldEnvReflection = 1.25f;
+        public const float GlassSmoothness = 0.98f;
+        public const float GlassEnvReflection = 1.6f;
+        public static readonly Color GlassCanopy = new Color(0.012f, 0.02f, 0.05f);
+        /// <summary>Exhaust tip heat glow: zero off-nitro, capped subtle
+        /// on nitro. The old pink/cyan halo orbs are deleted, not dimmed.</summary>
+        public static float ExhaustHeatAlpha(bool nitroActive, float blend) =>
+            nitroActive ? 0.32f * Mathf.Clamp01(blend) : 0f;
+        public const float ExhaustTipGlowSize = 0.11f; // inside the tip bore
+        /// <summary>Nitro point-light cap (was 10): a wash, not a floodlight.</summary>
+        public const float NitroGlowMaxIntensity = 2.2f;
+        public const float NitroGlowRange = 4.5f;
 
         // ---- speed lines / motion feel -----------------------------------
         /// <summary>Radial streak overlay alpha, deliberately restrained

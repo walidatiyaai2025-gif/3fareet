@@ -73,23 +73,14 @@ namespace Afareet.Rendering
             RenderSettings.reflectionIntensity = h.ReflectionIntensity;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            // Convergence wiring: this applier stays the single fog
-            // owner, but consumes the per-stage neon-night fog values
-            // (the _NeonNightFog* globals' source) when that pass is
-            // installed, instead of the one hierarchy fog for all
-            // stages. Hierarchy fog remains the pre-install fallback.
-            if (NeonNightBootstrap.Instance != null)
-            {
-                var neon = NeonNightBootstrap.Current;
-                RenderSettings.fogColor =
-                    new Color(neon.FogR, neon.FogG, neon.FogB);
-                RenderSettings.fogDensity = neon.FogDensity;
-            }
-            else
-            {
-                RenderSettings.fogColor = new Color(h.FogR, h.FogG, h.FogB);
-                RenderSettings.fogDensity = h.FogDensity;
-            }
+            // G95: single fog owner, per-stage teal-violet layered
+            // depth fog from CairoNightLightingPolicy.FogForStage
+            // (same values NeonNightBootstrap publishes as globals).
+            var stageId = NeonNightBootstrap.Instance != null
+                ? NeonNightBootstrap.Instance.StageId : "cairo_night";
+            var fog = CairoNightLightingPolicy.FogForStage(stageId);
+            RenderSettings.fogColor = new Color(fog.R, fog.G, fog.B);
+            RenderSettings.fogDensity = fog.Density;
 
             // Night sky is deep blue city glow, not the near-black clear
             // colour the bootstrap shipped with.

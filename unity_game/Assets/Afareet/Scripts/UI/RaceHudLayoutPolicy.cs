@@ -6,33 +6,54 @@ using UnityEngine;
 namespace Afareet.UI
 {
     /// <summary>
-    /// Pure layout/formatting rules for the race HUD (U3D-UI-001/002).
-    /// One source of truth so the uGUI telemetry panels, the pause button and
-    /// the IMGUI touch row can never be placed on top of each other again:
-    /// previously the pause button covered the time panel (both anchored
-    /// top-right at the same offset) and the bottom speed/spirit panels sat
-    /// underneath the touch controls.
+    /// Pure layout/formatting rules for the race HUD (U3D-UI-001/002,
+    /// g95 declutter). One source of truth so the uGUI telemetry, the
+    /// pause/photo buttons and the IMGUI touch controls can never be
+    /// placed on top of each other again.
     /// All geometry is in the 1280x720 reference space both canvases use.
+    ///
+    /// g95 concept: clean minimal HUD. Visuals shrank ~40% (touch
+    /// 116-148x92 opaque slabs -> 88-100x56 translucent glass, top panels
+    /// 210x58 -> 84x40, pause 150x56 -> 48x40 icon) while HIT rects stay
+    /// padded to >=84 reference units tall. 720 reference units map to
+    /// roughly 380dp of landscape phone height, so 84 units ~= 44dp:
+    /// small to look at, still a full-size target to hit. Every *Rect
+    /// below is a hit rect unless named *VisualRect.
     /// </summary>
     public static class RaceHudLayoutPolicy
     {
         public const float ReferenceWidth = 1280f;
         public const float ReferenceHeight = 720f;
-        public const float EdgeMargin = 24f;
-        public const float TopPanelHeight = 58f;
-        public const float PauseButtonHeight = 56f;
-        public const float PanelGap = 12f;
+        public const float EdgeMargin = 16f;
+        public const float TopMargin = 14f;
+        public const float TopPanelHeight = 40f;
+        public const float PauseButtonHeight = 40f; // visual; hit is taller
+        public const float PanelGap = 8f;
 
-        // Touch row (PrototypeHud): buttons sit TouchRowBottom above the safe
-        // bottom edge and are TouchRowHeight tall. Bottom telemetry panels
-        // must start above that row, never behind the driver's thumbs.
-        public const float TouchRowBottom = 20f;
-        public const float TouchRowHeight = 92f;
-        public const float BottomPanelBottom = TouchRowBottom + TouchRowHeight + 16f;
+        // Touch controls (PrototypeHud), two tiers per side:
+        //  main tier (steer left, pedals right): hit 88 tall, visual 56;
+        //  secondary tier directly above it (recover left when needed,
+        //  DRIFT/SPIRIT above the pedals): hit 84 tall, visual 40.
+        // The centre of the bottom edge stays completely clear.
+        public const float TouchRowBottom = 10f;
+        public const float TouchRowHeight = 88f;
+        public const float TouchVisualHeight = 56f;
+        public const float SecondaryTouchRowHeight = 84f;
+        public const float SecondaryVisualHeight = 40f;
+        public const float TouchTierGap = 4f;
+        public const float BottomPanelBottom =
+            TouchRowBottom + TouchRowHeight + TouchTierGap +
+            SecondaryTouchRowHeight + 8f; // 194: gauge/toast start here
 
-        // Smallest acceptable touch target in reference units (~9mm on the
-        // HONOR-class target once the canvas scaler is applied).
-        public const float MinimumTouchTarget = 64f;
+        // Smallest acceptable HIT target in reference units (~44dp, see
+        // class summary). Visuals may be smaller; hits may not.
+        public const float MinimumTouchTarget = 84f;
+
+        // Translucent dark glass + neon rim, shared by every HUD surface
+        // so the road stays visible through the furniture.
+        public const float GlassAlpha = .42f;
+        public const float GlassActiveAlpha = .58f;
+        public const float RimAlpha = .75f;
 
         public const float MinimumTextScale = .85f;
         public const float MaximumTextScale = 1.3f;
@@ -42,9 +63,9 @@ namespace Afareet.UI
         public static bool TelemetryVisible(RaceRoundPhase phase, bool isPaused) =>
             !isPaused && (phase == RaceRoundPhase.Countdown || phase == RaceRoundPhase.Racing);
 
-        /// <summary>Pause sits below the time panel instead of covering it.</summary>
-        public static float PauseButtonTopOffset =>
-            -(EdgeMargin + TopPanelHeight + PanelGap);
+        /// <summary>Pause icon shares the single top-right row with the
+        /// time chip and the photo button; nothing stacks or overlaps.</summary>
+        public static float PauseButtonTopOffset => -TopMargin;
 
         /// <summary>
         /// Safe-area anchor fractions with degenerate-input guards: a zero or
@@ -128,48 +149,79 @@ namespace Afareet.UI
         }
 
         // Reference-space rects (origin bottom-left, matching uGUI anchors).
+        // Top row, left to right: minimap+position (PolishHudPolicy.
+        // MinimapRect, top-left), mode banner (top-centre, intro size
+        // below), then time chip / PHOTO / pause icon (top-right).
+        // Position no longer has its own 210x58 panel: it is integrated
+        // into the minimap header. This alias is that minimap rect, kept
+        // so older references resolve to where position actually lives.
         public static Rect PositionPanelRect =>
-            new(EdgeMargin, ReferenceHeight - EdgeMargin - TopPanelHeight, 210f, TopPanelHeight);
+            new(EdgeMargin, ReferenceHeight - TopMargin - 104f, 132f, 104f);
 
         public static Rect TimePanelRect =>
-            new(ReferenceWidth - EdgeMargin - 210f, ReferenceHeight - EdgeMargin - TopPanelHeight, 210f, TopPanelHeight);
+            new(1012f, ReferenceHeight - TopMargin - TopPanelHeight,
+                84f, TopPanelHeight);
 
+        // Pause: 48x40 icon visual, hit padded down/left/right to
+        // 72x84, tiling exactly against the photo hit rect (no overlap,
+        // no dead gap a tap can fall into between them).
+        public static Rect PauseVisualRect =>
+            new(1220f, ReferenceHeight - TopMargin - PauseButtonHeight,
+                48f, PauseButtonHeight);
         public static Rect PauseButtonRect =>
-            new(ReferenceWidth - EdgeMargin - 150f,
-                ReferenceHeight + PauseButtonTopOffset - PauseButtonHeight, 150f, PauseButtonHeight);
+            new(1208f, 622f, 72f, SecondaryTouchRowHeight);
 
-        // Single-owner telemetry (playtest declutter): speed + spirit live
-        // ONLY in the RacePolishHud gauge (bottom-right, above the touch
-        // row). ProductionRaceHud owns position/time/wrong-way only; the
-        // old duplicate speed/spirit panels here are gone. GaugeRect in
-        // PolishHudPolicy is the one speed/spirit rect.
+        // Single-owner telemetry: speed + spirit live ONLY in the
+        // RacePolishHud gauge (bottom-right, above the pedals).
+        // PHOTO: 64x40 visual beside pause (was 150x52 under it),
+        // hit padded to 104x84.
+        public static Rect PhotoVisualRect =>
+            new(1124f, ReferenceHeight - TopMargin - TopPanelHeight,
+                64f, TopPanelHeight);
         public static Rect PhotoButtonRect =>
-            new(ReferenceWidth - EdgeMargin - 150f, 510f, 150f, 52f);
+            new(1104f, 622f, 104f, SecondaryTouchRowHeight);
 
-        // Achievement/leaderboard toast: bottom-centre above the touch
-        // row, clear of the menu title, start lights and wrong-way banner.
+        // Mode banner (ModeRaceController): intro size during countdown
+        // and the first seconds of racing, then it fades/shrinks to the
+        // small chip. Timing lives in RaceUiPresentationPolicy.
+        public static Rect BannerIntroRect =>
+            new(ReferenceWidth * .5f - 280f,
+                ReferenceHeight - 10f - 58f, 560f, 58f);
+        public static Rect BannerChipRect =>
+            new(ReferenceWidth * .5f - 190f,
+                ReferenceHeight - 10f - 34f, 380f, 34f);
+        public static Rect WrongWayRect =>
+            new(ReferenceWidth * .5f - 150f, 604f, 300f, 44f);
+
+        // Achievement toast: bottom-centre above both touch tiers,
+        // clear of the gauge (right) and steer cluster (left).
         public static Rect ToastRect =>
-            new(ReferenceWidth * .5f - 280f, BottomPanelBottom + 8f, 560f, 92f);
+            new(ReferenceWidth * .5f - 200f, BottomPanelBottom, 400f, 56f);
 
-        // Touch clusters mirror PrototypeHud's button geometry.
+        // Touch cluster hit unions (both tiers) mirror PrototypeHud.
         public static Rect LeftTouchClusterRect =>
-            new(24f, TouchRowBottom, 532f, TouchRowHeight);
+            new(EdgeMargin, TouchRowBottom, 204f,
+                TouchRowHeight + TouchTierGap + SecondaryTouchRowHeight);
 
         public static Rect RightTouchClusterRect =>
-            new(ReferenceWidth - 24f - 416f, TouchRowBottom, 416f, TouchRowHeight);
+            new(ReferenceWidth - EdgeMargin - 220f, TouchRowBottom, 220f,
+                TouchRowHeight + TouchTierGap + SecondaryTouchRowHeight);
 
 
-        // ---- Touch-button layout (device-video fix) ----
-        // Preferred widths at the 1280 reference. Labels such as
-        // "BRAKE / REV" at the old fixed 21pt were wider than their 132-wide
-        // box and IMGUI clipped them symmetrically ("RAKE / RE" on device).
-        // The row now shrinks proportionally on narrow usable widths and
-        // every label gets a fitted font size (FitFontSize) so text can
-        // never be wider than its button, in English or Arabic.
-        public const float TouchButtonGap = 12f;
+        // ---- Touch-button layout (g95 declutter) ----
+        // Two tiers, edges only: steer zones bottom-left, pedals
+        // (BRAKE/REV + GO) bottom-right, DRIFT/SPIRIT compact directly
+        // above the pedals, RECOVER tiny above the steer zones and only
+        // shown when needed (RaceUiPresentationPolicy.RecoverVisible).
+        // Fields without the Visual suffix are HIT rects (input);
+        // *Visual fields are the small glass rects actually drawn,
+        // inset inside their hit rect. Labels get a fitted font size
+        // (FitFontSize) so text can never be wider than its visual, in
+        // English or Arabic.
+        public const float TouchButtonGap = 4f;
         public const float TouchClusterCenterGap = 24f;
-        public const int TouchButtonBaseFontSize = 21;
-        public const int TouchButtonMinFontSize = 11;
+        public const int TouchButtonBaseFontSize = 16;
+        public const int TouchButtonMinFontSize = 10;
 
         public struct TouchButtonLayout
         {
@@ -180,38 +232,81 @@ namespace Afareet.UI
             public Rect Drift;
             public Rect Nitro;
             public Rect Throttle;
+            public Rect LeftVisual;
+            public Rect RightVisual;
+            public Rect BrakeReverseVisual;
+            public Rect RecoverVisual;
+            public Rect DriftVisual;
+            public Rect NitroVisual;
+            public Rect ThrottleVisual;
         }
 
-        /// <summary>IMGUI-space rects (origin top-left of the safe area).
-        /// Left cluster grows from x=0, right cluster ends at usableWidth;
-        /// both scale down together when the usable width cannot hold the
-        /// preferred widths plus the centre gap, so clusters never overlap
-        /// or leave the safe area on narrow/foldable/split-screen widths.</summary>
+        /// <summary>Glass visual inset inside a hit rect. Main-tier
+        /// visuals hug the top of their hit rect and secondary visuals
+        /// hug the bottom, so the two drawn tiers sit close together
+        /// while their invisible hit padding extends away from each
+        /// other (down to the screen edge / up into empty road).</summary>
+        public static Rect TouchVisualRect(Rect hit, bool secondary)
+        {
+            var visualHeight = secondary
+                ? SecondaryVisualHeight : TouchVisualHeight;
+            // IMGUI y grows downward: main visual at hit top (+8),
+            // secondary visual at hit bottom (-8 from hit bottom edge).
+            var y = secondary
+                ? hit.yMax - 8f - visualHeight
+                : hit.yMin + 8f;
+            return new Rect(hit.xMin + 6f, y,
+                Mathf.Max(1f, hit.width - 12f), visualHeight);
+        }
+
+        /// <summary>IMGUI-space rects (origin top-left of the safe area);
+        /// rowY is the top of the main-tier hit row. Left cluster grows
+        /// from x=0, right cluster ends at usableWidth, so on wider-than
+        /// -16:9 phones the clusters stay in the corners and the centre
+        /// opens up; on narrower usable widths (taller phones, foldables,
+        /// split-screen) both clusters scale down together and never
+        /// overlap or leave the safe area. Hit heights never scale.</summary>
         public static TouchButtonLayout ComputeTouchButtonLayout(float usableWidth, float rowY)
         {
             if (float.IsNaN(usableWidth) || usableWidth < 320f)
                 usableWidth = 320f;
-            // Steering targets enlarged (116x92): the old 92x76 buttons
-            // with a 21pt '<' glyph read as tiny/broken on device.
-            float[] preferred = { 116f, 116f, 132f, 132f, 112f, 132f, 148f };
-            var gaps = TouchButtonGap * 5f; // 3 left + 2 right internal gaps
-            var preferredTotal = gaps + TouchClusterCenterGap;
-            foreach (var width in preferred) preferredTotal += width;
-            var scale = Mathf.Clamp((usableWidth - gaps - TouchClusterCenterGap) /
-                                    (preferredTotal - gaps - TouchClusterCenterGap), .45f, 1f);
-            var w = new float[preferred.Length];
-            for (var i = 0; i < preferred.Length; i++) w[i] = preferred[i] * scale;
+            // Preferred HIT widths: steer 100, brake 104, throttle 112,
+            // drift matches brake and spirit matches throttle so the
+            // secondary tier aligns in columns above the pedals.
+            const float steerW = 100f, brakeW = 104f, throttleW = 112f;
+            var leftCluster = steerW * 2f + TouchButtonGap;       // 204
+            var rightCluster = brakeW + TouchButtonGap + throttleW; // 220
+            var scale = Mathf.Clamp(
+                (usableWidth - TouchClusterCenterGap) /
+                (leftCluster + rightCluster), .6f, 1f);
+            var steer = steerW * scale;
+            var brake = brakeW * scale;
+            var throttle = throttleW * scale;
+            var gap = TouchButtonGap * scale;
+            var secondaryY = rowY - TouchTierGap - SecondaryTouchRowHeight;
 
             var layout = new TouchButtonLayout();
-            var x = 0f;
-            layout.Left = new Rect(x, rowY, w[0], TouchRowHeight); x += w[0] + TouchButtonGap;
-            layout.Right = new Rect(x, rowY, w[1], TouchRowHeight); x += w[1] + TouchButtonGap;
-            layout.BrakeReverse = new Rect(x, rowY, w[2], TouchRowHeight); x += w[2] + TouchButtonGap;
-            layout.Recover = new Rect(x, rowY, w[3], TouchRowHeight);
-            var rightX = usableWidth - (w[4] + w[5] + w[6] + TouchButtonGap * 2f);
-            layout.Drift = new Rect(rightX, rowY, w[4], TouchRowHeight);
-            layout.Nitro = new Rect(rightX + w[4] + TouchButtonGap, rowY, w[5], TouchRowHeight);
-            layout.Throttle = new Rect(usableWidth - w[6], rowY, w[6], TouchRowHeight);
+            layout.Left = new Rect(0f, rowY, steer, TouchRowHeight);
+            layout.Right = new Rect(steer + gap, rowY, steer, TouchRowHeight);
+            layout.Recover = new Rect(0f, secondaryY, steer,
+                SecondaryTouchRowHeight);
+            var rightX = usableWidth - (brake + gap + throttle);
+            layout.BrakeReverse = new Rect(rightX, rowY, brake, TouchRowHeight);
+            layout.Throttle = new Rect(usableWidth - throttle, rowY,
+                throttle, TouchRowHeight);
+            layout.Drift = new Rect(rightX, secondaryY, brake,
+                SecondaryTouchRowHeight);
+            layout.Nitro = new Rect(usableWidth - throttle, secondaryY,
+                throttle, SecondaryTouchRowHeight);
+
+            layout.LeftVisual = TouchVisualRect(layout.Left, false);
+            layout.RightVisual = TouchVisualRect(layout.Right, false);
+            layout.BrakeReverseVisual = TouchVisualRect(layout.BrakeReverse, false);
+            layout.ThrottleVisual = TouchVisualRect(layout.Throttle, false);
+            layout.RecoverVisual = TouchVisualRect(layout.Recover, true);
+            layout.RecoverVisual.height = 32f; // tiny pill, hit stays 84
+            layout.DriftVisual = TouchVisualRect(layout.Drift, true);
+            layout.NitroVisual = TouchVisualRect(layout.Nitro, true);
             return layout;
         }
 
@@ -263,10 +358,13 @@ namespace Afareet.UI
         /// </summary>
         public static bool ValidateReferenceLayout(out string failure)
         {
+            // Hit rects (PositionPanelRect is the minimap alias, checked
+            // with the polish widgets; banner intro is transient centre
+            // furniture checked against the top row in tests).
             var rects = new[]
             {
-                PositionPanelRect, TimePanelRect, PauseButtonRect,
-                PhotoButtonRect, ToastRect,
+                TimePanelRect, PauseButtonRect,
+                PhotoButtonRect, ToastRect, WrongWayRect,
                 LeftTouchClusterRect, RightTouchClusterRect
             };
             for (var i = 0; i < rects.Length; i++)
@@ -286,9 +384,18 @@ namespace Afareet.UI
                     return false;
                 }
             }
-            if (TouchRowHeight < MinimumTouchTarget)
+            if (TouchRowHeight < MinimumTouchTarget ||
+                SecondaryTouchRowHeight < MinimumTouchTarget ||
+                PauseButtonRect.height < MinimumTouchTarget ||
+                PhotoButtonRect.height < MinimumTouchTarget)
             {
-                failure = "touch row is below the minimum touch target";
+                failure = "a hit rect is below the minimum touch target";
+                return false;
+            }
+            if (TouchVisualHeight >= TouchRowHeight ||
+                SecondaryVisualHeight >= SecondaryTouchRowHeight)
+            {
+                failure = "touch visuals must stay smaller than their hits";
                 return false;
             }
             failure = string.Empty;

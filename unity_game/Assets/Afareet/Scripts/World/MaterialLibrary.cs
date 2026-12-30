@@ -206,19 +206,44 @@ namespace Afareet.World
         {
             var pbr = PbrMaterialFactory.Create(
                 wet ? "EnvAsphaltWetPbr" : "EnvAsphaltPbr",
-                wet ? new Color(.10f, .11f, .15f) : new Color(.20f, .21f, .27f),
+                // Wet asphalt is near-black; the old blue-grey tint
+                // (.20/.21/.27) is the flat matte screenshot. Even the
+                // "dry" variant is wet-boosted at night, so it starts
+                // dark and mirror-ready too.
+                wet ? new Color(.050f, .055f, .080f) : new Color(.085f, .090f, .125f),
                 wet ? PbrSurface.WetRoad : PbrSurface.Asphalt,
-                wet ? 0.9f : 0.15f, .1f, wet ? .9f : .55f,
-                Color.black, new Vector2(3f, 6f), wet ? 0.85f : 0.4f);
+                wet ? 0.96f : 0.85f, .1f, wet ? .95f : .92f,
+                Color.black, new Vector2(3f, 6f), wet ? 0.97f : 0.92f);
             if (pbr != null) return pbr;
             var p = RuntimeMaterials.LitParams.Create(
                 wet ? "EnvAsphaltWet" : "EnvAsphalt",
-                wet ? new Color(.07f, .08f, .11f) : new Color(.17f, .18f, .24f),
-                wet ? .35f : .18f, wet ? .92f : .58f);
+                wet ? new Color(.045f, .050f, .070f) : new Color(.075f, .080f, .110f),
+                wet ? .35f : .18f, wet ? .95f : .90f);
             p.AlbedoMap = ProceduralTextures.Asphalt();
             p.Tiling = new Vector2(3f, 6f);
-            p.Clearcoat = wet ? .8f : .12f;
+            p.Clearcoat = wet ? .9f : .7f;
             p.ClearcoatSmoothness = .9f;
+            return RuntimeMaterials.Lit(p);
+        }
+
+        /// <summary>Wet lane paint: bright, smooth and slightly
+        /// emissive so markings glow through the water film instead
+        /// of going grey (concept: markings stay readable wet).
+        /// Merge point: stage builders adopt this for LaneMark/RoadPaint
+        /// batches; name avoids Asphalt/RoadPbr so the neon bootstrap
+        /// never swaps it to the dark wet-asphalt shader.</summary>
+        public static Material LaneMarkingWet()
+        {
+            var pbr = PbrMaterialFactory.Create(
+                "EnvLaneMarkingWetPbr", new Color(.92f, .93f, .95f),
+                PbrSurface.WetRoad, 0.9f, 0f, .92f,
+                new Color(.20f, .20f, .19f), new Vector2(1f, 1f), 0.80f);
+            if (pbr != null) return pbr;
+            var p = RuntimeMaterials.LitParams.Create(
+                "EnvLaneMarkingWet", new Color(.92f, .93f, .95f), 0f, .92f);
+            p.Emission = .22f; // _EmissionColor = paint colour * this
+            p.Clearcoat = .85f;
+            p.ClearcoatSmoothness = .92f;
             return RuntimeMaterials.Lit(p);
         }
 

@@ -33,6 +33,56 @@ namespace Afareet.Tests.UI
         }
 
         [Test]
+        public void BannerIntroThenFadesToSmallChipAfterThreeSeconds()
+        {
+            var countdown = RaceUiPresentationPolicy.ResolveBanner(
+                RaceRoundPhase.Countdown, false, 0f);
+            Assert.AreEqual(560f, countdown.Width, .01f);
+            Assert.AreEqual(58f, countdown.Height, .01f);
+            Assert.IsTrue(countdown.TitleVisible);
+
+            var early = RaceUiPresentationPolicy.ResolveBanner(
+                RaceRoundPhase.Racing, false, 2.9f);
+            Assert.AreEqual(countdown.Width, early.Width, .01f);
+            Assert.IsTrue(early.TitleVisible);
+
+            var midFade = RaceUiPresentationPolicy.ResolveBanner(
+                RaceRoundPhase.Racing, false, 3.5f);
+            Assert.Less(midFade.Width, countdown.Width);
+            Assert.Greater(midFade.Width, 380f);
+            Assert.Less(midFade.Alpha, countdown.Alpha);
+
+            var chip = RaceUiPresentationPolicy.ResolveBanner(
+                RaceRoundPhase.Racing, false, 30f);
+            Assert.AreEqual(380f, chip.Width, .01f);
+            Assert.AreEqual(34f, chip.Height, .01f);
+            Assert.IsFalse(chip.TitleVisible);
+            Assert.Less(chip.Alpha, .7f);
+
+            Assert.AreEqual(0f, RaceUiPresentationPolicy.ResolveBanner(
+                RaceRoundPhase.Racing, true, 1f).Alpha, .01f);
+            Assert.AreEqual(0f, RaceUiPresentationPolicy.ResolveBanner(
+                RaceRoundPhase.Results, false, 60f).Alpha, .01f);
+        }
+
+        [Test]
+        public void RecoverOnlyWhenWrongWayOrWedged()
+        {
+            Assert.IsFalse(RaceUiPresentationPolicy.RecoverVisible(
+                RaceRoundPhase.Racing, false, false, 1f, 0f)); // start
+            Assert.IsFalse(RaceUiPresentationPolicy.RecoverVisible(
+                RaceRoundPhase.Racing, false, false, 30f, 80f)); // driving
+            Assert.IsTrue(RaceUiPresentationPolicy.RecoverVisible(
+                RaceRoundPhase.Racing, false, true, 30f, 80f)); // wrong way
+            Assert.IsTrue(RaceUiPresentationPolicy.RecoverVisible(
+                RaceRoundPhase.Racing, false, false, 30f, 0f)); // wedged
+            Assert.IsFalse(RaceUiPresentationPolicy.RecoverVisible(
+                RaceRoundPhase.Countdown, false, true, 0f, 0f));
+            Assert.IsFalse(RaceUiPresentationPolicy.RecoverVisible(
+                RaceRoundPhase.Racing, true, true, 30f, 0f));
+        }
+
+        [Test]
         public void ReviewedRoundFlowTransitionsToResultsAndRestart()
         {
             var flow = new RaceRoundFlowState();

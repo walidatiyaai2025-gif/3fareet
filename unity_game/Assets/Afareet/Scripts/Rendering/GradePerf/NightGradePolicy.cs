@@ -128,7 +128,7 @@ namespace Afareet.Rendering.GradePerf
         public const float MinExposure = 1.04f;   // below: dark-slab risk
         public const float MaxExposure = 1.20f;   // above: washed/blown risk
         public const float MinSaturation = 1.06f; // below: grey/washed risk
-        public const float MaxSaturation = 1.26f;
+        public const float MaxSaturation = 1.34f; // G95 concept saturation
         public const float MaxVignette = 0.42f;   // above: corner crush
         public const float MaxGrain = 0.022f;     // subtle, never noisy
         /// <summary>Share of split-tone applied in the composite; the
@@ -151,29 +151,29 @@ namespace Afareet.Rendering.GradePerf
             {
                 case NileCornicheId: // violet-teal river mist, wet road
                     return new NightStageGrade(NileCornicheId,
-                        1.07f, 1.14f, 1.06f, 0.040f, 0.014f, 0.85f,
-                        0.010f, 0.045f, 0.075f, 1.05f, 0.98f, 1.04f,
-                        0.32f, 0.60f, 0.70f, 0.85f);
+                        1.07f, 1.22f, 1.09f, 0.046f, 0.016f, 1.15f,
+                        0.008f, 0.052f, 0.092f, 1.10f, 0.96f, 0.92f,
+                        0.36f, 0.58f, 0.60f, 1.20f);
                 case DowntownId: // magenta/cyan neon, brightest stage
                     return new NightStageGrade(DowntownId,
-                        1.05f, 1.22f, 1.10f, 0.034f, 0.016f, 0.95f,
-                        0.045f, 0.015f, 0.080f, 1.10f, 0.95f, 1.05f,
-                        0.36f, 0.56f, 0.66f, 1.00f);
+                        1.05f, 1.30f, 1.14f, 0.040f, 0.019f, 1.30f,
+                        0.030f, 0.038f, 0.100f, 1.13f, 0.94f, 0.96f,
+                        0.40f, 0.52f, 0.56f, 1.35f);
                 case GizaId: // amber floodlight vs deep blue desert night
                     return new NightStageGrade(GizaId,
-                        1.11f, 1.10f, 1.05f, 0.050f, 0.012f, 0.80f,
-                        0.015f, 0.035f, 0.070f, 1.12f, 1.00f, 0.84f,
-                        0.30f, 0.64f, 0.76f, 0.70f);
+                        1.11f, 1.16f, 1.08f, 0.056f, 0.014f, 1.05f,
+                        0.012f, 0.042f, 0.082f, 1.16f, 1.00f, 0.78f,
+                        0.34f, 0.60f, 0.66f, 0.95f);
                 case RingRoadId: // cold motorway cyan, sodium gantries
                     return new NightStageGrade(RingRoadId,
-                        1.07f, 1.16f, 1.09f, 0.038f, 0.015f, 0.90f,
-                        0.008f, 0.050f, 0.075f, 1.04f, 1.02f, 0.94f,
-                        0.34f, 0.58f, 0.68f, 0.90f);
+                        1.07f, 1.22f, 1.12f, 0.044f, 0.017f, 1.15f,
+                        0.006f, 0.058f, 0.090f, 1.08f, 1.00f, 0.86f,
+                        0.37f, 0.55f, 0.59f, 1.15f);
                 default: // cairo_night: teal shadows, sodium-orange highlights
                     return new NightStageGrade(CairoNightId,
-                        1.09f, 1.18f, 1.08f, 0.042f, 0.015f, 1.00f,
-                        0.008f, 0.048f, 0.078f, 1.10f, 0.98f, 0.86f,
-                        0.34f, 0.58f, 0.68f, 0.92f);
+                        1.09f, 1.26f, 1.10f, 0.048f, 0.016f, 1.25f,
+                        0.006f, 0.055f, 0.095f, 1.14f, 0.97f, 0.80f,
+                        0.38f, 0.55f, 0.58f, 1.25f);
             }
         }
 
@@ -190,24 +190,41 @@ namespace Afareet.Rendering.GradePerf
             MobileRenderTier tier, string stageId,
             bool reducedMotion, bool grainUserEnabled)
         {
-            float aces, lut, grain;
+            float aces, lut, grain, bloomScale, thresholdOffset;
             bool ca;
             switch (tier)
             {
+                // G95 tier gating: Low keeps the full grade identity
+                // (composite always on) with reduced bloom; bloom
+                // grows with tier. HUD is screen-space overlay, drawn
+                // after OnRenderImage, so bloom never washes it.
                 case MobileRenderTier.Low:
-                    aces = 0.35f; lut = 0.50f; grain = 0f; ca = false; break;
+                    aces = 0.35f; lut = 0.50f; grain = 0f; ca = false;
+                    bloomScale = 0.45f; thresholdOffset = 0.10f; break;
                 case MobileRenderTier.Mid:
-                    aces = 0.60f; lut = 0.70f; grain = 0.008f; ca = false; break;
+                    aces = 0.60f; lut = 0.70f; grain = 0.008f; ca = false;
+                    bloomScale = 0.80f; thresholdOffset = 0.04f; break;
                 case MobileRenderTier.High:
-                    aces = 0.80f; lut = 0.82f; grain = 0.016f; ca = true; break;
+                    aces = 0.80f; lut = 0.82f; grain = 0.016f; ca = true;
+                    bloomScale = 1.0f; thresholdOffset = 0f; break;
                 case MobileRenderTier.Ultra:
-                    aces = 0.85f; lut = 0.85f; grain = 0.020f; ca = true; break;
+                    aces = 0.85f; lut = 0.85f; grain = 0.020f; ca = true;
+                    bloomScale = 1.12f; thresholdOffset = -0.02f; break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(tier));
             }
             if (reducedMotion || !grainUserEnabled) grain = 0f;
+            var g = GradeForStage(stageId);
+            var tierGrade = new NightStageGrade(
+                g.StageId, g.Exposure, g.Saturation, g.Contrast,
+                g.ShadowLift, g.BlackPoint, g.SplitToneStrength,
+                g.ShadowR, g.ShadowG, g.ShadowB,
+                g.HighlightR, g.HighlightG, g.HighlightB,
+                g.VignetteIntensity, g.VignetteSmoothness,
+                g.BloomThreshold + thresholdOffset,
+                g.BloomIntensity * bloomScale);
             return new GradeFoldIn(
-                GradeForStage(stageId), aces, acesExposure: 1.25f,
+                tierGrade, aces, acesExposure: 1.25f,
                 acesKnee: 0.55f, lut, grain, ca, compositeAlwaysOn: true);
         }
 
@@ -323,6 +340,12 @@ namespace Afareet.Rendering.GradePerf
                 if (!(grade.HighlightR >= grade.HighlightG && grade.HighlightR > grade.HighlightB) &&
                     id != NileCornicheId && id != DowntownId)
                     throw new InvalidOperationException(id + ": highlight tint is not warm.");
+                if (grade.BloomThreshold < 0.50f || grade.BloomThreshold > 0.75f)
+                    throw new InvalidOperationException(id + ": bloom threshold outside neon band.");
+                if (grade.BloomIntensity < 0.80f || grade.BloomIntensity > 1.45f)
+                    throw new InvalidOperationException(id + ": bloom intensity outside neon band.");
+                if (grade.SplitToneStrength < 0.90f || grade.SplitToneStrength > 1.40f)
+                    throw new InvalidOperationException(id + ": split tone outside teal-orange band.");
                 if (grade.ShadowLift <= grade.BlackPoint)
                     throw new InvalidOperationException(id + ": shadow lift must beat black point.");
             }

@@ -102,6 +102,18 @@ namespace Afareet.Tests.Traffic
         }
 
         [Test]
+        public void LodIndexStepsDownWithDistance()
+        {
+            Assert.That(CairoTrafficPolicy.LodIndexForDistance(10f), Is.EqualTo(0));
+            Assert.That(CairoTrafficPolicy.LodIndexForDistance(
+                CairoTrafficPolicy.HighLodDistance), Is.EqualTo(0));
+            Assert.That(CairoTrafficPolicy.LodIndexForDistance(70f), Is.EqualTo(1));
+            Assert.That(CairoTrafficPolicy.LodIndexForDistance(120f), Is.EqualTo(2));
+            Assert.That(CairoTrafficPolicy.MediumLodDistance,
+                Is.LessThan(CairoTrafficPolicy.HiddenTierDistance));
+        }
+
+        [Test]
         public void RespawnOnlyRecyclesCarsOutsidePlayerWindow()
         {
             Assert.That(CairoTrafficPolicy.TryRespawnArc(150f, 100f, 0, RouteLength, out _),

@@ -69,6 +69,22 @@ namespace Afareet.UI.Polish
         private RectTransform minimapRoot;
         private RectTransform minimapPlot;
         private Text minimapLabel;
+        private string stageLabel = string.Empty;
+        private string lastMinimapLabel = string.Empty;
+
+        // Legacy overlays owned outside this slice (Menu banner/photo,
+        // Content toast) hardcode pre-g95 sizes. Their layout is driven
+        // from RaceHudLayoutPolicy here instead of editing those files:
+        // absolute values every apply, so it is idempotent if those
+        // files later adopt the policy themselves.
+        private RectTransform legacyBanner;
+        private Image legacyBannerBackground;
+        private Text legacyBannerTitle;
+        private Text legacyBannerDetail;
+        private CanvasGroup legacyBannerGroup;
+        private RectTransform legacyPhoto;
+        private RectTransform legacyToast;
+        private float nextLegacySearch;
         private readonly List<Image> routeSegments = new();
         private readonly List<Image> rivalDots = new();
         private Image playerDot;
@@ -116,6 +132,7 @@ namespace Afareet.UI.Polish
             if (root == null) Build();
             PolishUiKit.ApplySafeArea(root, ref lastSafe, ref lastWidth,
                 ref lastHeight);
+            ApplyLegacyDeclutter();
 
             var driving = RaceHudLayoutPolicy.TelemetryVisible(
                 race.Phase, race.IsPaused);
@@ -316,14 +333,17 @@ namespace Afareet.UI.Polish
                 cachedRivals.Clear();
                 cachedRivals.AddRange(RivalCars());
             }
-            if (routePoints.Count < 2)
-            {
-                if (minimapRoot.gameObject.activeSelf)
-                    minimapRoot.gameObject.SetActive(false);
-                return;
-            }
+            // Header (position + stage) always shows while driving: it
+            // replaced the separate position panel, so hiding the whole
+            // widget on a routeless stage would lose position entirely.
             if (!minimapRoot.gameObject.activeSelf)
                 minimapRoot.gameObject.SetActive(true);
+            UpdateMinimapLabel();
+            var hasRoute = routePoints.Count >= 2;
+            if (minimapPlot.gameObject.activeSelf != hasRoute)
+                minimapPlot.gameObject.SetActive(hasRoute);
+            if (!hasRoute)
+                return;
 
             var size = minimapPlot.sizeDelta;
             PlaceDot(playerDot, player.transform.position, size);
@@ -403,20 +423,37 @@ namespace Afareet.UI.Polish
             }
 
             var stage = StageRegistry.Find(AfareetPostFxPass.CurrentStageId);
-            minimapLabel.text = stage == null
+            stageLabel = stage == null
                 ? string.Empty
                 : RuntimeLocalization.Display(
                     stage.DisplayName(RuntimeLocalization.IsRtl));
+            lastMinimapLabel = string.Empty; // force header refresh
+        }
+
+        private void UpdateMinimapLabel()
+        {
+            var position = RaceHudLayoutPolicy.ClampPosition(
+                race.Position, Mathf.Max(1, race.FieldSize));
+            var text = RuntimeLocalization.IsRtl
+                ? RuntimeLocalization.Text("position") + " " + position +
+                  "/" + Mathf.Max(1, race.FieldSize) +
+                  (stageLabel.Length > 0 ? "  " + stageLabel : string.Empty)
+                : "P" + position + "/" + Mathf.Max(1, race.FieldSize) +
+                  (stageLabel.Length > 0 ? "  " + stageLabel : string.Empty);
+            if (text == lastMinimapLabel)
+                return;
+            lastMinimapLabel = text;
+            minimapLabel.text = text;
         }
 
         private void AddSegment(Vector2 from, Vector2 to)
         {
             var segment = PolishUiKit.Image(minimapPlot, "Route Segment",
-                new Color(0.45f, 0.85f, 1f, 0.75f));
+                new Color(0.45f, 0.85f, 1f, 0.6f));
             var delta = to - from;
             var length = Mathf.Max(1f, delta.magnitude);
             PolishUiKit.PlaceInParent(segment.rectTransform,
-                (from + to) * 0.5f, new Vector2(length, 3f));
+                (from + to) * 0.5f, new Vector2(length, 2.5f));
             segment.rectTransform.localRotation = Quaternion.Euler(0f, 0f,
                 Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
             segment.transform.SetAsFirstSibling();
@@ -474,10 +511,15 @@ namespace Afareet.UI.Polish
                     plate.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
 
-                // Screen -> 1280x720 reference space of the safe root.
+                // Screen -> safe-root local space (root size varies with
+                // aspect; assuming 1280x720 misplaced plates on taller
+                // and wider phones).
+                var safe = Screen.safeArea;
                 var reference = new Vector2(
-                    screen.x / Mathf.Max(1, Screen.width) * 1280f,
-                    screen.y / Mathf.Max(1, Screen.height) * 720f);
+                    (screen.x - safe.xMin) / Mathf.Max(1f, safe.width) *
+                        root.rect.width,
+                    (screen.y - safe.yMin) / Mathf.Max(1f, safe.height) *
+                        root.rect.height);
                 plate.Root.anchoredPosition = reference;
                 plate.Root.localScale = Vector3.one *
                     PolishHudPolicy.NameplateScale(distance);
@@ -490,7 +532,7 @@ namespace Afareet.UI.Polish
                 textColor.a = alpha;
                 plate.Label.color = textColor;
                 plate.Backing.color = new Color(0.02f, 0.02f, 0.06f,
-                    alpha * 0.62f);
+                    alpha * 0.45f);
             }
         }
 
@@ -538,11 +580,11 @@ namespace Afareet.UI.Polish
                     if (plate.Car == rivals[i]) { exists = true; break; }
                 if (exists) continue;
                 var backing = PolishUiKit.Image(root, "Rival Nameplate",
-                    new Color(0.02f, 0.02f, 0.06f, 0.62f));
+                    new Color(0.02f, 0.02f, 0.06f, 0.45f));
                 PolishUiKit.Place(backing.rectTransform,
-                    new Vector2(640f, 500f), new Vector2(118f, 30f));
+                    new Vector2(640f, 500f), new Vector2(96f, 24f));
                 var label = PolishUiKit.Label(backing.transform,
-                    "Nameplate Text", 19, Color.white);
+                    "Nameplate Text", 15, Color.white);
                 label.rectTransform.anchorMin = Vector2.zero;
                 label.rectTransform.anchorMax = Vector2.one;
                 label.rectTransform.offsetMin = Vector2.zero;
@@ -591,19 +633,24 @@ namespace Afareet.UI.Polish
 
         private void BuildGauge()
         {
+            // Compact speedo bottom-right above DRIFT/SPIRIT, corner
+            // anchored so it hugs the safe right edge at any aspect
+            // (absolute Place() left it floating on wider phones).
             var rect = PolishHudPolicy.GaugeRect;
             var backing = PolishUiKit.Image(root, "Speedometer",
-                new Color(0.018f, 0.012f, 0.045f, 0.82f));
-            PolishUiKit.Place(backing.rectTransform,
-                new Vector2(rect.center.x, rect.center.y + 18f),
-                new Vector2(rect.width, rect.height + 44f));
+                new Color(0.018f, 0.012f, 0.045f,
+                    RaceHudLayoutPolicy.GlassAlpha));
+            AnchorCorner(backing.rectTransform, new Vector2(1f, 0f),
+                new Vector2(-(RaceHudLayoutPolicy.EdgeMargin + rect.width * .5f),
+                    rect.yMin + rect.height * .5f),
+                rect.size);
             gaugeRoot = backing.rectTransform;
 
             var arcBack = PolishUiKit.Image(gaugeRoot, "Gauge Arc Back",
                 new Color(1f, 1f, 1f, 0.14f));
             arcBack.sprite = PolishUiKit.Ring();
             PolishUiKit.PlaceInParent(arcBack.rectTransform,
-                new Vector2(0f, 26f), new Vector2(150f, 150f));
+                new Vector2(0f, 14f), new Vector2(76f, 76f));
 
             arcFill = PolishUiKit.Image(gaugeRoot, "Gauge Arc Fill",
                 new Color(0.10f, 0.75f, 1f));
@@ -613,7 +660,7 @@ namespace Afareet.UI.Polish
             arcFill.fillOrigin = (int)Image.Origin360.Bottom;
             arcFill.fillClockwise = true;
             PolishUiKit.PlaceInParent(arcFill.rectTransform,
-                new Vector2(0f, 26f), new Vector2(150f, 150f));
+                new Vector2(0f, 14f), new Vector2(76f, 76f));
             // Rotate so the fill starts at the needle's zero (down-left)
             // and sweeps clockwise across the top.
             arcFill.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 135f);
@@ -624,39 +671,40 @@ namespace Afareet.UI.Polish
             needle = needleImage.rectTransform;
             needle.anchorMin = needle.anchorMax = new Vector2(0.5f, 0.5f);
             needle.pivot = new Vector2(0.5f, 0f);
-            needle.anchoredPosition = new Vector2(0f, 26f);
-            needle.sizeDelta = new Vector2(5f, 62f);
+            needle.anchoredPosition = new Vector2(0f, 14f);
+            needle.sizeDelta = new Vector2(4f, 32f);
 
             var hub = PolishUiKit.Image(gaugeRoot, "Gauge Hub", Color.white);
             hub.sprite = PolishUiKit.Disc();
             PolishUiKit.PlaceInParent(hub.rectTransform,
-                new Vector2(0f, 26f), new Vector2(16f, 16f));
+                new Vector2(0f, 14f), new Vector2(11f, 11f));
 
-            digitalSpeed = PolishUiKit.Label(gaugeRoot, "Digital Speed", 34,
+            digitalSpeed = PolishUiKit.Label(gaugeRoot, "Digital Speed", 26,
                 Color.white);
             PolishUiKit.PlaceInParent(digitalSpeed.rectTransform,
-                new Vector2(0f, -22f), new Vector2(120f, 40f));
-            var unit = PolishUiKit.Label(gaugeRoot, "Speed Unit", 15,
+                new Vector2(-13f, -19f), new Vector2(78f, 32f));
+            var unit = PolishUiKit.Label(gaugeRoot, "Speed Unit", 11,
                 new Color(0.75f, 0.85f, 1f));
             unit.text = RuntimeLocalization.Text("speed_unit");
             PolishUiKit.PlaceInParent(unit.rectTransform,
-                new Vector2(0f, -48f), new Vector2(120f, 22f));
+                new Vector2(40f, -23f), new Vector2(38f, 18f));
 
-            nitroFill = BuildBar(gaugeRoot, "Nitro", new Vector2(0f, -80f),
+            // Spirit bar integrated into the speedo foot.
+            nitroFill = BuildBar(gaugeRoot, "Nitro", new Vector2(0f, -43f),
                 new Color(0.62f, 0.20f, 1f));
-            nitroLabel = PolishUiKit.Label(gaugeRoot, "Nitro Label", 16,
-                new Color(0.85f, 0.75f, 1f));
+            nitroLabel = PolishUiKit.Label(gaugeRoot, "Nitro Label", 12,
+                new Color(0.92f, 0.85f, 1f));
             PolishUiKit.PlaceInParent(nitroLabel.rectTransform,
-                new Vector2(0f, -80f), new Vector2(160f, 22f));
+                new Vector2(0f, -43f), new Vector2(116f, 18f));
         }
 
         private static Image BuildBar(Transform parent, string name,
             Vector2 centre, Color color)
         {
             var bg = PolishUiKit.Image(parent, name + " Bar BG",
-                new Color(0.03f, 0.02f, 0.08f, 0.94f));
+                new Color(0.03f, 0.02f, 0.08f, 0.55f));
             PolishUiKit.PlaceInParent(bg.rectTransform, centre,
-                new Vector2(150f, 13f));
+                new Vector2(112f, 11f));
             var fill = PolishUiKit.Image(bg.transform, name + " Bar Fill", color);
             fill.type = Image.Type.Filled;
             fill.fillMethod = Image.FillMethod.Horizontal;
@@ -670,34 +718,38 @@ namespace Afareet.UI.Polish
 
         private void BuildPopSplitWrongWay()
         {
-            positionPop = PolishUiKit.Label(root, "Position Pop", 40,
+            positionPop = PolishUiKit.Label(root, "Position Pop", 28,
                 new Color(0.35f, 1f, 0.55f));
-            PolishUiKit.Place(positionPop.rectTransform,
-                new Vector2(640f, 560f), new Vector2(360f, 56f));
+            AnchorCorner(positionPop.rectTransform, new Vector2(.5f, 1f),
+                new Vector2(0f, -168f), new Vector2(280f, 40f));
             positionPop.gameObject.SetActive(false);
 
-            splitFlash = PolishUiKit.Label(root, "Checkpoint Split", 34,
+            splitFlash = PolishUiKit.Label(root, "Checkpoint Split", 24,
                 Color.white);
-            PolishUiKit.Place(splitFlash.rectTransform,
-                new Vector2(640f, 500f), new Vector2(320f, 48f));
+            AnchorCorner(splitFlash.rectTransform, new Vector2(.5f, 1f),
+                new Vector2(0f, -208f), new Vector2(260f, 36f));
             splitFlash.gameObject.SetActive(false);
 
             // Pulsing frame edges (top/bottom/left/right), text stays with
-            // the production wrong-way banner.
-            var edges = new[]
+            // the production wrong-way banner. Stretch-anchored so they
+            // hug the safe edges at any aspect.
+            var edgeAnchors = new[]
             {
-                new Vector4(640f, 714f, 1280f, 12f),
-                new Vector4(640f, 6f, 1280f, 12f),
-                new Vector4(6f, 360f, 12f, 720f),
-                new Vector4(1274f, 360f, 12f, 720f),
+                (new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), new Vector2(0f, 6f)),
+                (new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 3f), new Vector2(0f, 6f)),
+                (new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(3f, 0f), new Vector2(6f, 0f)),
+                (new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-3f, 0f), new Vector2(6f, 0f)),
             };
-            for (var i = 0; i < edges.Length; i++)
+            for (var i = 0; i < edgeAnchors.Length; i++)
             {
                 wrongWayEdges[i] = PolishUiKit.Image(root,
                     "Wrong Way Edge " + i, new Color(1f, 0.16f, 0.10f, 0.4f));
-                PolishUiKit.Place(wrongWayEdges[i].rectTransform,
-                    new Vector2(edges[i].x, edges[i].y),
-                    new Vector2(edges[i].z, edges[i].w));
+                var edge = wrongWayEdges[i].rectTransform;
+                edge.anchorMin = edgeAnchors[i].Item1;
+                edge.anchorMax = edgeAnchors[i].Item2;
+                edge.pivot = new Vector2(.5f, .5f);
+                edge.anchoredPosition = edgeAnchors[i].Item3;
+                edge.sizeDelta = edgeAnchors[i].Item4;
                 wrongWayEdges[i].gameObject.SetActive(false);
             }
         }
@@ -706,8 +758,9 @@ namespace Afareet.UI.Polish
         {
             var rect = PolishHudPolicy.StartLightsRect;
             var backing = PolishUiKit.Image(root, "Start Lights",
-                new Color(0.01f, 0.01f, 0.03f, 0.88f));
-            PolishUiKit.Place(backing.rectTransform, rect.center, rect.size);
+                new Color(0.01f, 0.01f, 0.03f, 0.55f));
+            AnchorCorner(backing.rectTransform, new Vector2(.5f, 1f),
+                new Vector2(0f, -(720f - rect.center.y)), rect.size);
             lightsRoot = backing.rectTransform;
             for (var i = 0; i < redLamps.Length; i++)
             {
@@ -715,13 +768,13 @@ namespace Afareet.UI.Polish
                     new Color(0.28f, 0.06f, 0.06f, 0.9f));
                 redLamps[i].sprite = PolishUiKit.Disc();
                 PolishUiKit.PlaceInParent(redLamps[i].rectTransform,
-                    new Vector2(-105f + i * 62f, 0f), new Vector2(48f, 48f));
+                    new Vector2(-84f + i * 50f, 0f), new Vector2(38f, 38f));
             }
             greenLamp = PolishUiKit.Image(lightsRoot, "Green Lamp",
                 new Color(0.06f, 0.24f, 0.12f, 0.9f));
             greenLamp.sprite = PolishUiKit.Disc();
             PolishUiKit.PlaceInParent(greenLamp.rectTransform,
-                new Vector2(105f, 0f), new Vector2(52f, 52f));
+                new Vector2(84f, 0f), new Vector2(42f, 42f));
             lightsRoot.gameObject.SetActive(false);
         }
 
@@ -729,8 +782,12 @@ namespace Afareet.UI.Polish
         {
             var rect = PolishHudPolicy.MinimapRect;
             var backing = PolishUiKit.Image(root, "Minimap",
-                new Color(0.018f, 0.012f, 0.045f, 0.78f));
-            PolishUiKit.Place(backing.rectTransform, rect.center, rect.size);
+                new Color(0.018f, 0.012f, 0.045f,
+                    RaceHudLayoutPolicy.GlassAlpha));
+            AnchorCorner(backing.rectTransform, new Vector2(0f, 1f),
+                new Vector2(RaceHudLayoutPolicy.EdgeMargin + rect.width * .5f,
+                    -(RaceHudLayoutPolicy.TopMargin + rect.height * .5f)),
+                rect.size);
             minimapRoot = backing.rectTransform;
 
             var plot = new GameObject("Minimap Plot", typeof(RectTransform))
@@ -738,23 +795,37 @@ namespace Afareet.UI.Polish
             plot.SetParent(minimapRoot, false);
             plot.anchorMin = plot.anchorMax = new Vector2(0.5f, 0.5f);
             plot.pivot = new Vector2(0.5f, 0.5f);
-            plot.anchoredPosition = new Vector2(0f, 10f);
-            plot.sizeDelta = new Vector2(rect.width - 16f, rect.height - 38f);
+            plot.anchoredPosition = new Vector2(0f, 11f);
+            plot.sizeDelta = new Vector2(rect.width - 14f, rect.height - 36f);
             minimapPlot = plot;
 
             checkpointDot = Dot("Checkpoint Dot",
-                new Color(1f, 0.85f, 0.20f), 13f);
+                new Color(1f, 0.85f, 0.20f), 11f);
             for (var i = 0; i < 6; i++)
                 rivalDots.Add(Dot("Rival Dot " + (i + 1),
-                    new Color(1f, 0.40f, 0.30f), 10f));
-            playerDot = Dot("Player Dot", new Color(0.35f, 1f, 0.55f), 13f);
+                    new Color(1f, 0.40f, 0.30f), 8f));
+            playerDot = Dot("Player Dot", new Color(0.35f, 1f, 0.55f), 11f);
 
-            minimapLabel = PolishUiKit.Label(minimapRoot, "Minimap Stage", 15,
-                new Color(0.85f, 0.90f, 1f));
+            // Position + stage header strip at the minimap foot.
+            minimapLabel = PolishUiKit.Label(minimapRoot, "Minimap Stage", 13,
+                new Color(0.9f, 0.94f, 1f));
             PolishUiKit.PlaceInParent(minimapLabel.rectTransform,
-                new Vector2(0f, -rect.height * 0.5f + 13f),
-                new Vector2(rect.width - 12f, 22f));
+                new Vector2(0f, -rect.height * 0.5f + 11f),
+                new Vector2(rect.width - 8f, 20f));
             minimapRoot.gameObject.SetActive(false);
+        }
+
+        /// <summary>Anchors a rect by its centre relative to a safe-root
+        /// corner/edge (anchor 0/0.5/1 per axis), so corner furniture
+        /// hugs the safe area on 16:9 and taller/wider phones alike
+        /// instead of assuming a 1280x720 canvas.</summary>
+        private static void AnchorCorner(RectTransform rect, Vector2 anchor,
+            Vector2 centreOffset, Vector2 size)
+        {
+            rect.anchorMin = rect.anchorMax = anchor;
+            rect.pivot = new Vector2(.5f, .5f);
+            rect.anchoredPosition = centreOffset;
+            rect.sizeDelta = size;
         }
 
         private Image Dot(string name, Color color, float size)
@@ -764,6 +835,181 @@ namespace Afareet.UI.Polish
             PolishUiKit.PlaceInParent(dot.rectTransform, Vector2.zero,
                 new Vector2(size, size));
             return dot;
+        }
+
+        // ------------------------------------------------ legacy declutter
+        /// <summary>
+        /// Drives the pre-g95 hardcoded overlays (Menu mode banner +
+        /// photo button, Content toast) from the shared layout policy
+        /// without editing their files (outside this slice's ownership).
+        /// All values are absolute, so re-applying every frame is
+        /// idempotent and the banner fade stays smooth.
+        /// </summary>
+        private void ApplyLegacyDeclutter()
+        {
+            if ((legacyBanner == null || legacyPhoto == null ||
+                 legacyToast == null) &&
+                Time.unscaledTime >= nextLegacySearch)
+            {
+                nextLegacySearch = Time.unscaledTime + 0.5f;
+                FindLegacyOverlays();
+            }
+            ApplyLegacyBanner();
+            ApplyLegacyPhoto();
+            if (legacyToast != null)
+                legacyToast.localScale = Vector3.one * 0.8f;
+        }
+
+        private void FindLegacyOverlays()
+        {
+            if (legacyBanner == null)
+            {
+                var banner = GameObject.Find("Mode Banner");
+                if (banner != null)
+                {
+                    legacyBanner = banner.GetComponent<RectTransform>();
+                    legacyBannerGroup =
+                        banner.GetComponent<CanvasGroup>() ??
+                        banner.AddComponent<CanvasGroup>();
+                    legacyBannerGroup.blocksRaycasts = false;
+                    legacyBannerGroup.interactable = false;
+                    var background = banner.transform.Find("Background");
+                    if (background != null)
+                        legacyBannerBackground =
+                            background.GetComponent<Image>();
+                    var title = banner.transform.Find("Mode Title");
+                    if (title != null)
+                        legacyBannerTitle = title.GetComponent<Text>();
+                    var detail = banner.transform.Find("Mode Detail");
+                    if (detail != null)
+                        legacyBannerDetail = detail.GetComponent<Text>();
+                }
+            }
+            if (legacyPhoto == null)
+            {
+                // Inactive until racing, so this finds it once it shows.
+                var photo = GameObject.Find("Photo Button");
+                if (photo != null)
+                    legacyPhoto = photo.GetComponent<RectTransform>();
+            }
+            if (legacyToast == null)
+            {
+                var toast = GameObject.Find("Toast Card");
+                if (toast != null)
+                    legacyToast = toast.GetComponent<RectTransform>();
+            }
+        }
+
+        private void ApplyLegacyBanner()
+        {
+            if (legacyBanner == null || race == null)
+                return;
+            var presentation = RaceUiPresentationPolicy.ResolveBanner(
+                race.Phase, race.IsPaused, race.RaceTime);
+            legacyBanner.anchorMin = legacyBanner.anchorMax =
+                new Vector2(.5f, 1f);
+            legacyBanner.pivot = new Vector2(.5f, 1f);
+            legacyBanner.anchoredPosition = new Vector2(0f, -10f);
+            legacyBanner.sizeDelta = new Vector2(
+                presentation.Width, presentation.Height);
+            if (legacyBannerGroup != null)
+                legacyBannerGroup.alpha = presentation.Alpha;
+            if (legacyBannerBackground != null)
+            {
+                var bg = legacyBannerBackground.rectTransform;
+                bg.anchorMin = bg.anchorMax = new Vector2(.5f, .5f);
+                bg.pivot = new Vector2(.5f, .5f);
+                bg.anchoredPosition = Vector2.zero;
+                bg.sizeDelta = legacyBanner.sizeDelta;
+                legacyBannerBackground.color =
+                    new Color(.02f, .01f, .08f, .5f);
+            }
+            if (legacyBannerTitle != null)
+            {
+                if (legacyBannerTitle.gameObject.activeSelf !=
+                    presentation.TitleVisible)
+                    legacyBannerTitle.gameObject.SetActive(
+                        presentation.TitleVisible);
+                legacyBannerTitle.fontSize = 17;
+                legacyBannerTitle.resizeTextMaxSize = 17;
+                PlaceLegacyText(legacyBannerTitle.rectTransform,
+                    new Vector2(0f, presentation.Height * .5f - 15f),
+                    new Vector2(presentation.Width - 20f, 26f));
+            }
+            if (legacyBannerDetail != null)
+            {
+                legacyBannerDetail.fontSize = 15;
+                legacyBannerDetail.resizeTextMaxSize = 15;
+                PlaceLegacyText(legacyBannerDetail.rectTransform,
+                    new Vector2(0f, presentation.TitleVisible
+                        ? -presentation.Height * .5f + 14f
+                        : 0f),
+                    new Vector2(presentation.Width - 20f, 24f));
+            }
+        }
+
+        private static void PlaceLegacyText(RectTransform rect,
+            Vector2 centre, Vector2 size)
+        {
+            rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f);
+            rect.pivot = new Vector2(.5f, .5f);
+            rect.anchoredPosition = centre;
+            rect.sizeDelta = size;
+        }
+
+        private void ApplyLegacyPhoto()
+        {
+            if (legacyPhoto == null)
+                return;
+            // Hit rect 104x84 anchored to the safe top-right corner,
+            // tiling against the pause hit rect; the parent image goes
+            // transparent and a small 64x40 glass visual (rim + fill)
+            // is drawn centred inside it, label on top. The overlay's
+            // own pointer check uses this rect, so the padded hit area
+            // is real input area, not just policy fiction.
+            var hit = RaceHudLayoutPolicy.PhotoButtonRect;
+            var visual = RaceHudLayoutPolicy.PhotoVisualRect;
+            legacyPhoto.anchorMin = legacyPhoto.anchorMax =
+                new Vector2(1f, 1f);
+            legacyPhoto.pivot = new Vector2(.5f, .5f);
+            legacyPhoto.anchoredPosition = new Vector2(
+                -(RaceHudLayoutPolicy.ReferenceWidth - hit.center.x),
+                -(RaceHudLayoutPolicy.ReferenceHeight - hit.center.y));
+            legacyPhoto.sizeDelta = hit.size;
+            var parentImage = legacyPhoto.GetComponent<Image>();
+            if (parentImage != null)
+                parentImage.color = Color.clear;
+
+            EnsureLegacyPhotoGlass(visual.size);
+            var label = legacyPhoto.Find("Photo Button Label");
+            if (label != null)
+            {
+                var text = label.GetComponent<Text>();
+                if (text != null)
+                {
+                    text.fontSize = 13;
+                    text.resizeTextMaxSize = 13;
+                }
+                PlaceLegacyText(label.GetComponent<RectTransform>(),
+                    Vector2.zero, new Vector2(visual.width - 4f, 36f));
+                label.SetAsLastSibling();
+            }
+        }
+
+        private void EnsureLegacyPhotoGlass(Vector2 visualSize)
+        {
+            if (legacyPhoto.Find("Hud Glass") != null)
+                return;
+            var rim = PolishUiKit.Image(legacyPhoto, "Hud Rim",
+                new Color(.35f, .75f, 1f, RaceHudLayoutPolicy.RimAlpha));
+            PlaceLegacyText(rim.rectTransform, Vector2.zero,
+                visualSize + new Vector2(2f, 2f));
+            rim.transform.SetAsFirstSibling();
+            var glass = PolishUiKit.Image(legacyPhoto, "Hud Glass",
+                new Color(.02f, .015f, .06f,
+                    RaceHudLayoutPolicy.GlassAlpha));
+            PlaceLegacyText(glass.rectTransform, Vector2.zero, visualSize);
+            glass.transform.SetSiblingIndex(1);
         }
     }
 }

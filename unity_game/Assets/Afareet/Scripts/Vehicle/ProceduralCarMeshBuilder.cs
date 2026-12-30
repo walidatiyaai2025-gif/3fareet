@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Vehicle.Presentation;
 using UnityEngine;
 
 namespace Afareet.Vehicle
@@ -36,9 +37,14 @@ namespace Afareet.Vehicle
     /// and sit inboard of it so the rear tyres silhouette against them.
     ///
     /// Mobile triangle budgets (body / one wheel / whole car):
-    ///   High   4800 / 2300 / ~11800  (hero + rivals near camera)
-    ///   Medium 3000 / 1300 /  ~6900  (rivals mid-field)
-    ///   Low    1500 /  700 /  ~3500  (far field / low-end devices)
+    ///   High   6800 / 2800 / ~18000  (hero + rivals near camera)
+    ///   Medium 3800 / 1500 /  ~9800  (rivals mid-field)
+    ///   Low    1700 /  800 /  ~4900  (far field / low-end devices)
+    /// 95% wave: High/Medium lofts are Catmull-Rom subdivided and the
+    /// cross-section profile is denser/rounder (26-point ring), with angle-based
+    /// smoothing groups (42 deg) in ToMesh — no slab facets from the
+    /// chase camera, creases stay crisp. Budgets rose only at the
+    /// near-camera LODs; Low is unchanged in spirit.
     /// Draw calls per car at any LOD: 8 body + 4 wheels x 4 = 24.
     /// </summary>
     public static class ProceduralCarMeshBuilder
@@ -78,8 +84,8 @@ namespace Afareet.Vehicle
         public const float WheelWidth = .32f;
 
         /// <summary>Documented per-LOD triangle ceilings (body, wheel).</summary>
-        public static readonly int[] BodyTriangleBudgets = { 4800, 3000, 1500 };
-        public static readonly int[] WheelTriangleBudgets = { 2300, 1300, 700 };
+        public static readonly int[] BodyTriangleBudgets = { 6800, 3800, 1700 };
+        public static readonly int[] WheelTriangleBudgets = { 2800, 1500, 800 };
 
         private static readonly Mesh[,] BodyCache = new Mesh[4, 3];
         private static readonly Mesh[] WheelCache = new Mesh[3];
@@ -136,6 +142,49 @@ namespace Afareet.Vehicle
 
         private static bool AtLeast(CarLod lod, CarLod level) => lod <= level;
 
+        /// <summary>Catmull-Rom subdivision of loft sections: inserts
+        /// smooth interpolated rings so panel curvature reads continuous
+        /// instead of faceted between authored stations. Tier-gated via
+        /// policy (High 2 passes, Medium 1, Low 0); build-time only.</summary>
+        private static Section[] Subdivide(Section[] all, CarLod lod)
+        {
+            var passes = CarPresentationPolicy.LoftSubdivisions(
+                lod == CarLod.High ? 2 : lod == CarLod.Medium ? 1 : 0);
+            var current = all;
+            for (var pass = 0; pass < passes; pass++)
+            {
+                var next = new List<Section>(current.Length * 2 - 1);
+                for (var i = 0; i < current.Length - 1; i++)
+                {
+                    next.Add(current[i]);
+                    var p0 = current[Mathf.Max(0, i - 1)];
+                    var p1 = current[i];
+                    var p2 = current[i + 1];
+                    var p3 = current[Mathf.Min(current.Length - 1, i + 2)];
+                    next.Add(new Section(
+                        (p1.Z + p2.Z) * .5f,
+                        Catmull(p0.HalfWidth, p1.HalfWidth, p2.HalfWidth, p3.HalfWidth),
+                        Catmull(p0.Bottom, p1.Bottom, p2.Bottom, p3.Bottom),
+                        Catmull(p0.Top, p1.Top, p2.Top, p3.Top),
+                        Catmull(p0.TopHalfWidth, p1.TopHalfWidth, p2.TopHalfWidth, p3.TopHalfWidth),
+                        Catmull(p0.Shoulder, p1.Shoulder, p2.Shoulder, p3.Shoulder)));
+                }
+                next.Add(current[current.Length - 1]);
+                current = next.ToArray();
+            }
+            return current;
+        }
+
+        private static float Catmull(float p0, float p1, float p2, float p3)
+        {
+            // Midpoint (t=.5) Catmull-Rom, clamped to the segment range so
+            // haunch/nose stations never overshoot into bulges.
+            var v = .5f * (2f * p1 + (p2 - p0) * .5f
+                + (2f * p0 - 5f * p1 + 4f * p2 - p3) * .25f
+                + (3f * (p1 - p2) + p3 - p0) * .125f);
+            return Mathf.Clamp(v, Mathf.Min(p1, p2) - .01f, Mathf.Max(p1, p2) + .01f);
+        }
+
         private static Section[] Pick(Section[] all, CarLod lod)
         {
             if (lod == CarLod.High) return all;
@@ -169,7 +218,7 @@ namespace Afareet.Vehicle
             var noseTop = wedge ? .50f : muscle ? .72f : .58f;
             var hoodTop = muscle ? .88f : .82f;
             var deckTop = muscle ? .98f : .93f;
-            var haunch = hero ? .975f : .94f; // concept: widest rear haunches
+            var haunch = hero ? .985f : .945f; // concept: widest rear haunches
             var sections = new[]
             {
                 // Tapered tail: narrower and lower than the haunch, deck
@@ -180,21 +229,21 @@ namespace Afareet.Vehicle
                 new Section(-1.78f, .925f, .215f, deckTop - .005f, .67f, .82f),
                 new Section(-1.35f, haunch, .20f, .90f, .70f, .79f), // rear haunch
                 new Section(-.95f, .92f, .185f, .865f, .69f, .765f),
-                new Section(-.55f, .90f, .18f, .85f, .68f, .75f),    // tucked waist
+                new Section(-.55f, .885f, .18f, .85f, .68f, .75f),   // tucked waist
                 new Section(-.10f, .89f, .18f, .84f, .67f, .74f),
                 new Section(.35f, .89f, .18f, .83f, .66f, .73f),
                 new Section(.80f, .91f, .18f, hoodTop - .01f, .67f, .72f),
                 new Section(1.15f, .93f, .19f, hoodTop, .68f, .715f),
                 new Section(1.35f, .945f, .20f, hoodTop - .02f, .68f, .71f), // front fender
                 new Section(1.72f, .915f, .215f, noseTop + .17f, .64f, noseTop + .08f),
-                new Section(1.96f, .875f, .24f, noseTop + .09f, .58f, noseTop + .02f),
-                new Section(2.14f, .74f, .32f, noseTop, .44f, noseTop - .06f),
+                new Section(1.96f, .845f, .24f, noseTop + .07f, .54f, noseTop + .01f),
+                new Section(2.14f, .68f, .34f, noseTop - .02f, .40f, noseTop - .07f),
             };
             // Baked AO: sills and underbody darken toward the road.
             b.TintByPosition = p => Color.Lerp(
                 new Color(.45f, .45f, .5f), Color.white,
                 Mathf.Clamp01((p.y - .15f) / .55f));
-            b.Loft(SubmeshPaint, Pick(sections, lod), lod);
+            b.Loft(SubmeshPaint, Subdivide(Pick(sections, lod), lod), lod);
             b.TintByPosition = null;
 
             // Glasshouse. Muscle cabin sits back, wedge glass runs long.
@@ -212,7 +261,7 @@ namespace Afareet.Vehicle
                 new Section(.70f + cabinShift, .61f, .76f, 1.06f, .40f, .97f),
                 new Section(1.00f + cabinShift, .52f, .76f, .845f, .33f, .825f),
             };
-            b.Loft(SubmeshGlass, PickGlass(glass, lod), lod);
+            b.Loft(SubmeshGlass, Subdivide(PickGlass(glass, lod), lod), lod);
 
             BuildInterior(b, lod, cabinShift, roofTop);
 
@@ -254,16 +303,16 @@ namespace Afareet.Vehicle
                 // of arch clearance over the .37 tyre.
                 var center = new Vector3(side * .95f, .38f, axle * 1.35f);
                 b.Tint = new Color(.62f, .62f, .68f);
-                b.Disc(SubmeshDark, center, .44f, side, archSides);
+                b.Disc(SubmeshDark, center, .425f, side, archSides);
                 b.Tint = Color.white;
                 b.Ring(SubmeshDark, center + new Vector3(side * .012f, 0f, 0f),
-                    .44f, .475f, side, archSides);
+                    .425f, .46f, side, archSides);
                 if (mediumPlus)
                     b.Ring(SubmeshPaint, center + new Vector3(side * .024f, 0f, 0f),
-                        .475f, .505f, side, archSides);
+                        .46f, .492f, side, archSides);
                 if (hero && mediumPlus)
                     b.Ring(SubmeshAccent, center + new Vector3(side * .034f, 0f, 0f),
-                        .505f, .518f, side, archSides);
+                        .492f, .504f, side, archSides);
             }
 
             BuildSides(b, lod, hero, cabinShift);
@@ -514,8 +563,14 @@ namespace Afareet.Vehicle
             // thin dark segment grooves on its face.
             b.Box(SubmeshDark, new Vector3(0f, .795f, -2.115f),
                 new Vector3(1.62f, .16f, .06f), Vector3.zero);
-            b.Box(SubmeshTaillight, new Vector3(0f, .795f, -2.14f),
-                new Vector3(1.56f, .10f, .045f), Vector3.zero);
+            // Five-segment bar wrapping the tail curvature (centre proud,
+            // ends swept forward into the haunches) — one continuous
+            // emissive line, no flat slab, no dark gaps.
+            for (var seg = -2; seg <= 2; seg++)
+                b.Box(SubmeshTaillight,
+                    new Vector3(seg * .315f, .795f, -2.148f + Mathf.Abs(seg) * .022f),
+                    new Vector3(.325f, .095f, .045f),
+                    new Vector3(0f, seg * -9f, 0f));
             if (high)
                 for (var groove = -3; groove <= 3; groove++)
                     if (groove != 0)
@@ -579,11 +634,15 @@ namespace Afareet.Vehicle
                 {
                     var x = side * (.44f + tip * .185f);
                     b.Box(SubmeshDark, new Vector3(x, .315f, -2.14f),
-                        new Vector3(.17f, .17f, .06f), Vector3.zero);
-                    b.PrismZ(SubmeshBrightTrim, new Vector3(x, .315f, -2.17f),
-                        .072f, .22f, high ? 14 : 10);
-                    b.RingZ(SubmeshDark, new Vector3(x, .315f, -2.282f),
-                        .046f, .072f, high ? 14 : 10);
+                        new Vector3(.16f, .16f, .06f), Vector3.zero);
+                    // Dark heat-stained tip body; only a thin machined
+                    // rim catches light. No emissive halo/orb geometry.
+                    b.PrismZ(SubmeshDark, new Vector3(x, .315f, -2.17f),
+                        .068f, .22f, high ? 16 : 12);
+                    b.RingZ(SubmeshBrightTrim, new Vector3(x, .315f, -2.282f),
+                        .056f, .068f, high ? 16 : 12);
+                    b.RingZ(SubmeshDark, new Vector3(x, .315f, -2.283f),
+                        .0f, .056f, high ? 16 : 12);
                 }
             }
         }
@@ -606,9 +665,9 @@ namespace Afareet.Vehicle
                     // haunch width) with gold endplate caps.
                     for (var side = -1; side <= 1; side += 2)
                     {
-                        b.Strip(SubmeshAccent, side * .105f,
+                        b.Strip(SubmeshAccent, side * .075f,
                             new Vector2(2.10f, noseTop + .012f),
-                            new Vector2(.98f, hoodTop + .014f), .085f, .02f);
+                            new Vector2(.98f, hoodTop + .014f), .045f, .016f);
                         if (mediumPlus)
                         {
                             // Dark side intake + gold blade sweeping
@@ -627,12 +686,19 @@ namespace Afareet.Vehicle
                     }
                     // Gold roof panel + gold deck panel (concept's
                     // two-tone crown), following the glasshouse/deck.
-                    b.Strip(SubmeshAccent, 0f,
-                        new Vector2(.30f, roofTop + .040f),
-                        new Vector2(-1.02f, roofTop - .016f), .80f, .02f);
-                    b.Strip(SubmeshAccent, 0f,
-                        new Vector2(-1.40f, .948f),
-                        new Vector2(-1.98f, deckTop + .004f), .74f, .02f);
+                    // Crowned gold roof/deck: centre panel + two
+                    // shoulder panels angled down the glasshouse crown,
+                    // so the gold wraps the form instead of a flat slab.
+                    for (var panel = -1; panel <= 1; panel++)
+                    {
+                        var drop = panel == 0 ? 0f : .045f;
+                        b.Strip(SubmeshAccent, panel * .27f,
+                            new Vector2(.30f, roofTop + .040f - drop),
+                            new Vector2(-1.02f, roofTop - .016f - drop), .28f, .018f);
+                        b.Strip(SubmeshAccent, panel * .25f,
+                            new Vector2(-1.40f, .948f - drop * .7f),
+                            new Vector2(-1.98f, deckTop + .004f - drop * .7f), .26f, .018f);
+                    }
                     Wing(b, lod, 1.20f, 1.86f, -2.02f, true, hero: true);
                     break;
                 case CarStyle.RivalCoupe:
@@ -710,8 +776,20 @@ namespace Afareet.Vehicle
             // the old full-width emissive under-plane and endplates were
             // the glowing slab seen from behind. The wedge rival keeps
             // the loud accent wing as its silhouette signature.
-            b.Box(SubmeshPaint, new Vector3(0f, height, z),
-                new Vector3(width, .045f, .32f), new Vector3(10f, 0f, 0f));
+            // Airfoil read: thick leading edge tapering to a thin
+            // trailing edge, in three spanwise panels with slight
+            // dihedral/sweep so it integrates with the haunches.
+            for (var panel = -1; panel <= 1; panel++)
+            {
+                var px = panel * width * .333f;
+                var lift = Mathf.Abs(panel) * .018f;
+                b.Box(SubmeshPaint, new Vector3(px, height + lift, z + .07f),
+                    new Vector3(width * .34f, .05f, .16f),
+                    new Vector3(10f, panel * -4f, panel * 3f));
+                b.Box(SubmeshPaint, new Vector3(px, height - .012f + lift, z - .08f),
+                    new Vector3(width * .34f, .026f, .17f),
+                    new Vector3(10f, panel * -4f, panel * 3f));
+            }
             b.Box(hero ? SubmeshDark : SubmeshAccent,
                 new Vector3(0f, height - .038f, z + .02f),
                 new Vector3(width, .025f, .28f), new Vector3(10f, 0f, 0f));
@@ -723,9 +801,15 @@ namespace Afareet.Vehicle
                     new Vector3(width * .96f, .05f, .025f), new Vector3(10f, 0f, 0f));
             for (var side = -1; side <= 1; side += 2)
             {
+                // Shaped endplate: tall front, tapered rear (two angled
+                // plates), gold cap on the hero.
                 b.Box(hero ? SubmeshDark : SubmeshAccent,
-                    new Vector3(side * (width * .5f), height - .02f, z),
-                    new Vector3(.035f, hero ? .20f : .24f, .40f), Vector3.zero);
+                    new Vector3(side * (width * .5f), height - .01f, z + .09f),
+                    new Vector3(.032f, hero ? .21f : .24f, .22f), Vector3.zero);
+                b.Box(hero ? SubmeshDark : SubmeshAccent,
+                    new Vector3(side * (width * .5f), height - .045f, z - .12f),
+                    new Vector3(.032f, hero ? .14f : .18f, .22f),
+                    new Vector3(-12f, 0f, 0f));
                 if (hero && AtLeast(lod, CarLod.Medium))
                     b.Box(SubmeshAccent,
                         new Vector3(side * (width * .5f), height + .085f, z),
@@ -753,17 +837,21 @@ namespace Afareet.Vehicle
         {
             var high = lod == CarLod.High;
             var mediumPlus = AtLeast(lod, CarLod.Medium);
-            var sides = high ? 28 : mediumPlus ? 22 : 16;
+            var sides = high ? 36 : mediumPlus ? 26 : 18;
 
             // Tire carcass: (x, radius) profile, inner bead to outer
             // bead. .32 wide so a real band of tyre shows outboard of
             // the haunch from directly behind.
+            // Torus-ish carcass: rounded shoulders rolling into a
+            // slightly crowned tread band, no slab sidewalls.
             var profile = new[]
             {
-                new Vector2(-.16f, .295f), new Vector2(-.158f, .342f),
-                new Vector2(-.11f, .366f), new Vector2(-.045f, WheelRadius),
-                new Vector2(.045f, WheelRadius), new Vector2(.11f, .366f),
-                new Vector2(.158f, .342f), new Vector2(.16f, .295f),
+                new Vector2(-.16f, .292f), new Vector2(-.162f, .322f),
+                new Vector2(-.152f, .348f), new Vector2(-.128f, .362f),
+                new Vector2(-.09f, .369f), new Vector2(-.04f, WheelRadius),
+                new Vector2(.04f, WheelRadius), new Vector2(.09f, .369f),
+                new Vector2(.128f, .362f), new Vector2(.152f, .348f),
+                new Vector2(.162f, .322f), new Vector2(.16f, .292f),
             };
             for (var p = 0; p < profile.Length - 1; p++)
                 b.RevolvedBand(WheelSubmeshTire, profile[p], profile[p + 1], sides);
@@ -1003,31 +1091,40 @@ namespace Afareet.Vehicle
                 switch (lod)
                 {
                     case CarLod.High:
+                        // Rounded crown -> deck-edge roll -> fender
+                        // haunch -> shoulder crease -> door inset curve
+                        // -> sill flare -> underbody tuck. Extra roll
+                        // points + 42deg smoothing = no slab facets.
                         return new[]
                         {
                             new Vector2(0f, s.Top),
-                            new Vector2(s.TopHalfWidth * .55f, s.Top - .008f),
-                            new Vector2(s.TopHalfWidth, s.Top - .032f),
-                            new Vector2(w * .935f, s.Shoulder + .048f),
-                            new Vector2(w * .995f, s.Shoulder),
-                            new Vector2(w, mid + .07f),
-                            new Vector2(w * .972f, mid - .09f),
-                            new Vector2(w * .99f, s.Bottom + .17f),
-                            new Vector2(w * .93f, s.Bottom + .055f),
-                            new Vector2(w * .72f, s.Bottom),
+                            new Vector2(s.TopHalfWidth * .72f, s.Top - .012f),
+                            new Vector2(s.TopHalfWidth, s.Top - .034f),
+                            new Vector2((s.TopHalfWidth + w) * .5f, (s.Top + s.Shoulder) * .5f + .012f),
+                            new Vector2(w * .945f, s.Shoulder + .042f),
+                            new Vector2(w * .992f, s.Shoulder + .008f),
+                            new Vector2(w, s.Shoulder - .045f),
+                            new Vector2(w * .995f, mid + .06f),
+                            new Vector2(w * .972f, mid - .05f),
+                            new Vector2(w * .988f, s.Bottom + .16f),
+                            new Vector2(w * .955f, s.Bottom + .085f),
+                            new Vector2(w * .88f, s.Bottom + .028f),
+                            new Vector2(w * .70f, s.Bottom),
                             new Vector2(0f, s.Bottom),
                         };
                     case CarLod.Medium:
                         return new[]
                         {
                             new Vector2(0f, s.Top),
-                            new Vector2(s.TopHalfWidth, s.Top - .028f),
-                            new Vector2(w * .96f, s.Shoulder + .032f),
-                            new Vector2(w, s.Shoulder - .05f),
-                            new Vector2(w * .982f, mid),
-                            new Vector2(w * .97f, s.Bottom + .13f),
-                            new Vector2(w * .90f, s.Bottom + .045f),
-                            new Vector2(w * .72f, s.Bottom),
+                            new Vector2(s.TopHalfWidth * .6f, s.Top - .008f),
+                            new Vector2(s.TopHalfWidth, s.Top - .03f),
+                            new Vector2(w * .95f, s.Shoulder + .04f),
+                            new Vector2(w * .995f, s.Shoulder - .01f),
+                            new Vector2(w, mid + .04f),
+                            new Vector2(w * .972f, mid - .08f),
+                            new Vector2(w * .985f, s.Bottom + .14f),
+                            new Vector2(w * .93f, s.Bottom + .05f),
+                            new Vector2(w * .71f, s.Bottom),
                             new Vector2(0f, s.Bottom),
                         };
                     default:
@@ -1237,9 +1334,70 @@ namespace Afareet.Vehicle
                 mesh.subMeshCount = triangles.Length;
                 for (var i = 0; i < triangles.Length; i++)
                     mesh.SetTriangles(triangles[i], i);
-                mesh.RecalculateNormals();
+                mesh.SetNormals(SmoothedNormals());
                 mesh.RecalculateBounds();
                 return mesh;
+            }
+
+            /// <summary>Smoothing groups by angle: faces meeting at a
+            /// shared position average their normals only when within
+            /// SmoothingAngleDegrees of the vertex's own faces. Loft /
+            /// profile / revolved surfaces shade smooth (even across
+            /// split cap/strip vertices); shoulder creases and box
+            /// edges stay hard. Build-time only, cached with the mesh.</summary>
+            private Vector3[] SmoothedNormals()
+            {
+                var faceNormals = new List<Vector3>();
+                var incident = new List<int>[vertices.Count];
+                for (var i = 0; i < incident.Length; i++) incident[i] = new List<int>();
+                foreach (var sub in triangles)
+                    for (var t = 0; t + 2 < sub.Count; t += 3)
+                    {
+                        var a = sub[t]; var bIdx = sub[t + 1]; var c = sub[t + 2];
+                        var n = Vector3.Cross(vertices[bIdx] - vertices[a],
+                            vertices[c] - vertices[a]);
+                        if (n.sqrMagnitude < 1e-12f) continue;
+                        var face = faceNormals.Count;
+                        faceNormals.Add(n); // area-weighted (unnormalized)
+                        incident[a].Add(face);
+                        incident[bIdx].Add(face);
+                        incident[c].Add(face);
+                    }
+                // Group vertex indices by quantized position.
+                var byPosition = new Dictionary<long, List<int>>();
+                for (var i = 0; i < vertices.Count; i++)
+                {
+                    var key = PositionKey(vertices[i]);
+                    if (!byPosition.TryGetValue(key, out var group))
+                        byPosition[key] = group = new List<int>();
+                    group.Add(i);
+                }
+                var cosLimit = Mathf.Cos(
+                    CarPresentationPolicy.SmoothingAngleDegrees * Mathf.Deg2Rad);
+                var normals = new Vector3[vertices.Count];
+                for (var i = 0; i < vertices.Count; i++)
+                {
+                    var own = Vector3.zero;
+                    foreach (var f in incident[i]) own += faceNormals[f];
+                    if (own.sqrMagnitude < 1e-12f) { normals[i] = Vector3.up; continue; }
+                    var ownDir = own.normalized;
+                    var sum = Vector3.zero;
+                    foreach (var peer in byPosition[PositionKey(vertices[i])])
+                    foreach (var f in incident[peer])
+                        if (Vector3.Dot(faceNormals[f].normalized, ownDir) >= cosLimit)
+                            sum += faceNormals[f];
+                    normals[i] = sum.sqrMagnitude < 1e-12f ? ownDir : sum.normalized;
+                }
+                return normals;
+            }
+
+            private static long PositionKey(Vector3 v)
+            {
+                // 0.1mm quantization; coordinates are within +-4m.
+                long x = Mathf.RoundToInt(v.x * 10000f) + 50000;
+                long y = Mathf.RoundToInt(v.y * 10000f) + 50000;
+                long z = Mathf.RoundToInt(v.z * 10000f) + 50000;
+                return (x * 100000 + y) * 100000 + z;
             }
         }
     }

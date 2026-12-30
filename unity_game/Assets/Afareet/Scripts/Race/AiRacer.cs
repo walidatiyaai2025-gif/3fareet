@@ -51,6 +51,10 @@ namespace Afareet.Race
             // full-throttle player.
             skill = RivalPacePolicy.ScaledBasePace(rivalIndex, paceScale);
             SynchronizeNavigation(path.Count - rivalIndex * 2);
+            // G95 visual hook only: dress the rival at spawn so the
+            // first frame is the sculpted concept car, not the slab
+            // the periodic RivalVariantPass scan would fix later.
+            RivalVariantPass.EnsureInstalled(gameObject, rivalIndex);
         }
 
         /// <summary>Race-progress gap to the player in metres (+ = ahead), fed by RaceDirector for rubber-banding.</summary>

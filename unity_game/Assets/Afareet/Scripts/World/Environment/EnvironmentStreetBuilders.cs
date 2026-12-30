@@ -189,6 +189,10 @@ namespace Afareet.World.Environment
                 Mathf.Abs(seed + 3) % ArabicSignageStrokes.ShopNames.Length];
             DrawArabicSign(batch, pal.Neon(seed + 3), name, pos, u, w,
                 0f, 1.55f, -0.66f, 3.9f, 1.15f);
+            batch.AddBox(pal.Neon(seed + 3), P(pos, u, w, 0f, 2.42f, -0.66f),
+                new Vector3(4.3f, 0.09f, 0.06f), rot, White);
+            batch.AddBox(pal.Neon(seed + 3), P(pos, u, w, 0f, 0.68f, -0.66f),
+                new Vector3(4.3f, 0.09f, 0.06f), rot, White);
             batch.AddBox(pal.DarkMetal, P(pos, u, w, 0f, 2.62f, -0.05f),
                 new Vector3(4.7f, 0.12f, 1.9f), rot, White);
             batch.AddBox(pal.NeonGold, P(pos, u, w, 0f, 2.52f, 0.88f),
@@ -234,6 +238,12 @@ namespace Afareet.World.Environment
                     P(pos, u, w, x0 + 0.6f, 2.55f, 1.15f), P(pos, u, w, x0, 2.55f, 1.15f),
                     White, true);
             }
+            for (var s = 0; s < 6; s++) // awning valance flap
+                batch.AddQuad(s % 2 == 0 ? pal.AwningA : pal.AwningB,
+                    P(pos, u, w, -1.8f + s * 0.6f, 1.68f, 2.35f),
+                    P(pos, u, w, -1.2f + s * 0.6f, 1.68f, 2.35f),
+                    P(pos, u, w, -1.2f + s * 0.6f, 2.05f, 2.35f),
+                    P(pos, u, w, -1.8f + s * 0.6f, 2.05f, 2.35f), White, true);
             batch.AddBox(pal.SignBoard, P(pos, u, w, 0f, 3.05f, 1.05f),
                 new Vector3(3.6f, 0.72f, 0.14f), rot, White);
             var name = ArabicSignageStrokes.ShopNames[

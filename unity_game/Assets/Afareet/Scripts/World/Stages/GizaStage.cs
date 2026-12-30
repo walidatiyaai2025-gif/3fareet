@@ -371,7 +371,7 @@ namespace Afareet.World.Stages
             public readonly Material StoneLight = Lit(new Color(.78f, .64f, .44f), .02f, .22f);
             public readonly Material StoneDark = Lit(new Color(.64f, .50f, .34f), .02f, .20f);
             public readonly Material StoneWall = Lit(new Color(.58f, .46f, .33f), .02f, .18f);
-            public readonly Material RoadPaint = Lit(new Color(.92f, .88f, .78f), 0f, .30f);
+            public readonly Material RoadPaint = MaterialLibrary.LaneMarkingWet();
             public readonly Material PaintDark = Lit(new Color(.10f, .09f, .09f), 0f, .30f);
             public readonly Material GoldGlow = Glow(new Color(1f, .62f, .16f), 1.6f);
             public readonly Material AmberGlow = Glow(new Color(1f, .48f, .10f), 2.2f);

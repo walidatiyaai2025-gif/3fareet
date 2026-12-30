@@ -1,4 +1,5 @@
 using UnityEngine;
+using Afareet.Rendering.GradePerf;
 
 namespace Afareet.Rendering.AdvancedGraphics
 {
@@ -93,34 +94,26 @@ namespace Afareet.Rendering.AdvancedGraphics
         /// (AfareetPostFxPass), which caches its own instance.</summary>
         public static Texture2D CreateLut()
         {
-            const int size = 32;
+            // G95: same teal-shadow/orange-highlight LUT the single
+            // post owner uses (SplitToneLutPolicy, cairo_night), not
+            // the old near-identity grade. This pass stays disabled
+            // at runtime; it only remains a LUT generator/reference.
+            const int size = SplitToneLutPolicy.DefaultSize;
             var lut = new Texture2D(size * size, size, TextureFormat.RGB24, false, true)
             {
                 name = "AfareetProceduralLut",
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear
             };
+            var data = SplitToneLutPolicy.BuildLut(
+                NightGradePolicy.CairoNightId, size);
             var pixels = new Color[size * size * size];
-            for (int b = 0; b < size; b++)
-            for (int g = 0; g < size; g++)
-            for (int r = 0; r < size; r++)
-            {
-                float fr = r / (size - 1f), fg = g / (size - 1f), fb = b / (size - 1f);
-                // Gentle S-curve + teal-shadow / warm-highlight split tone.
-                fr = SCurve(fr); fg = SCurve(fg); fb = SCurve(fb);
-                float lum = fr * 0.299f + fg * 0.587f + fb * 0.114f;
-                fr += (lum - 0.5f) * 0.04f;
-                fb += (0.5f - lum) * 0.05f;
-                pixels[g * size * size + b * size + r] =
-                    new Color(Mathf.Clamp01(fr), Mathf.Clamp01(fg), Mathf.Clamp01(fb));
-            }
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i] = new Color(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]);
             lut.SetPixels(pixels);
             lut.Apply(false, true);
             return lut;
         }
-
-        private static float SCurve(float x) =>
-            Mathf.Clamp01(x + Mathf.Sin((x - 0.5f) * Mathf.PI) * 0.045f);
 
         private void OnDestroy()
         {

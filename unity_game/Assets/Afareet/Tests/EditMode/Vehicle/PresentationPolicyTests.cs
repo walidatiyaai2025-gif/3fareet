@@ -34,11 +34,11 @@ namespace Afareet.Tests.Vehicle
             for (var t = 0f; t < 10f; t += 0.13f)
             {
                 var v = CarPresentationPolicy.UnderglowIntensity(t, 2, false);
-                Assert.That(v, Is.InRange(0.93f, 1.07f)); // steady pool, ±6%
+                Assert.That(v, Is.InRange(0.52f, 0.58f)); // soft pool, 0.55 base ±4%
                 Assert.That(CarPresentationPolicy.UnderglowIntensity(t, 2, true),
-                    Is.EqualTo(1.0f).Within(0.0001f));
+                    Is.EqualTo(0.55f).Within(0.0001f));
                 Assert.That(CarPresentationPolicy.UnderglowIntensity(t, 0, false),
-                    Is.EqualTo(1.0f).Within(0.0001f));
+                    Is.EqualTo(0.55f).Within(0.0001f));
             }
         }
 
@@ -81,9 +81,9 @@ namespace Afareet.Tests.Vehicle
         {
             Assert.That(CarPresentationPolicy.ExhaustFlameScale(false, 200f), Is.EqualTo(0f));
             Assert.That(CarPresentationPolicy.ExhaustFlameScale(true, 0f),
-                Is.EqualTo(0.85f).Within(0.0001f)); // restrained envelope
+                Is.EqualTo(0.5f).Within(0.0001f)); // small nitro-only flame
             Assert.That(CarPresentationPolicy.ExhaustFlameScale(true, 220f),
-                Is.InRange(1.1f, 1.2f));
+                Is.InRange(0.65f, 0.75f));
             var core = CarPresentationPolicy.ExhaustFlameColor(0f);
             var outer = CarPresentationPolicy.ExhaustFlameColor(1f);
             Assert.That(core.b, Is.GreaterThan(core.r));   // blue core
@@ -129,7 +129,7 @@ namespace Afareet.Tests.Vehicle
             var paint = CarPresentationPolicy.HeroPaint;
             Assert.That(paint.b, Is.GreaterThan(paint.r * 2f)); // violet, not magenta
             Assert.That(paint.g, Is.LessThan(0.05f));
-            Assert.That(paint.maxColorComponent, Is.LessThan(0.4f)); // deep, gloss carries it
+            Assert.That(paint.maxColorComponent, Is.LessThanOrEqualTo(0.42f)); // deep, gloss carries it
             foreach (var gold in new[]
             {
                 CarPresentationPolicy.GoldAccent, CarPresentationPolicy.GoldRim,
@@ -139,7 +139,7 @@ namespace Afareet.Tests.Vehicle
                 Assert.That(gold.g, Is.GreaterThan(gold.b)); // warm gold, never chrome/grey
             }
             var glow = CarPresentationPolicy.HeroUnderglow;
-            Assert.That(glow.b, Is.EqualTo(1f));
+            Assert.That(glow.b, Is.InRange(0.85f, 0.95f)); // violet, not neon-saturated
             Assert.That(glow.r, Is.GreaterThan(glow.g * 3f)); // violet pool, not cyan
             // First-run default is the concept violet; cyan stays a choice.
             Assert.That(UnderglowSettings.Palette[UnderglowSettings.DefaultIndex],
@@ -155,6 +155,42 @@ namespace Afareet.Tests.Vehicle
                 CarPresentationPolicy.FactoryHeroPaint), Is.True);
             Assert.That(CarPresentationPolicy.IsDefaultHeroPaint(
                 new Color(0.015f, 0.28f, 0.36f)), Is.False); // spirit livery kept
+        }
+
+        [Test]
+        public void Hero95_SculptMaterialAndExhaustValues()
+        {
+            // Smoothing groups + loft subdivision tier gating.
+            Assert.That(CarPresentationPolicy.SmoothingAngleDegrees,
+                Is.InRange(35f, 50f));
+            Assert.That(CarPresentationPolicy.LoftSubdivisions(2), Is.EqualTo(1));
+            Assert.That(CarPresentationPolicy.LoftSubdivisions(1), Is.EqualTo(1));
+            Assert.That(CarPresentationPolicy.LoftSubdivisions(0), Is.EqualTo(0));
+            // Clearcoat purple + brushed gold + dark glass canopy.
+            Assert.That(CarPresentationPolicy.PaintSmoothness, Is.GreaterThan(0.9f));
+            Assert.That(CarPresentationPolicy.PaintEnvReflection, Is.GreaterThan(1.2f));
+            Assert.That(CarPresentationPolicy.GoldMetallic, Is.EqualTo(1f));
+            Assert.That(CarPresentationPolicy.GoldSmoothness, Is.InRange(0.8f, 0.92f));
+            Assert.That(CarPresentationPolicy.GlassCanopy.maxColorComponent,
+                Is.LessThan(0.08f));
+            Assert.That(CarPresentationPolicy.GlassEnvReflection, Is.GreaterThan(1.3f));
+            // Exhaust: heat glow is nitro-only and capped; no standing orb.
+            Assert.That(CarPresentationPolicy.ExhaustHeatAlpha(false, 1f), Is.EqualTo(0f));
+            Assert.That(CarPresentationPolicy.ExhaustHeatAlpha(true, 1f),
+                Is.InRange(0.2f, 0.4f));
+            Assert.That(CarPresentationPolicy.ExhaustTipGlowSize, Is.LessThan(0.14f));
+            Assert.That(CarPresentationPolicy.NitroGlowMaxIntensity, Is.LessThan(3f));
+            // Underglow pool is subtle: footprint and base intensity capped.
+            Assert.That(CarPresentationPolicy.UnderglowPoolSize(true).x,
+                Is.LessThanOrEqualTo(3.2f));
+            Assert.That(CarPresentationPolicy.UnderglowIntensity(0f, 0, false),
+                Is.LessThan(0.7f));
+            // Factory-paint match must equal CarFactory's hero paint
+            // (.21,.045,.44) or the concept swap silently never applies.
+            Assert.That(CarPresentationPolicy.FactoryHeroPaint.r,
+                Is.EqualTo(0.21f).Within(0.001f));
+            Assert.That(CarPresentationPolicy.IsDefaultHeroPaint(
+                new Color(0.21f, 0.045f, 0.44f)), Is.True);
         }
 
         [Test]
