@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Rendering;
 using Afareet.Rendering.AdvancedGraphics;
 using UnityEngine;
 
@@ -514,16 +515,17 @@ namespace Afareet.World.Stages
                 batches.AddBox(Batch.NeonCyan, center + Vector3.up * 6.72f, frame,
                     new Vector3(11f, .16f, .34f));
 
-                // Original Arabic legend. NOTE: Unity's default font has no
-                // Arabic shaping; the integrator should swap in an Arabic-
-                // capable TMP/font asset — the text content is final.
+                // Original Arabic legend, shaped into presentation
+                // forms in RTL visual order for TextMesh (which does no
+                // joining/bidi itself). Glyph coverage still depends on
+                // the device font fallback — see ArabicTextShaper.
                 var label = new GameObject($"RingRoad Gantry Sign {g}");
                 label.transform.SetParent(root, false);
                 label.transform.SetPositionAndRotation(
                     center - (frame * Vector3.forward) * .22f + Vector3.up * 5.6f,
                     frame * Quaternion.Euler(0f, 180f, 0f));
                 var text = label.AddComponent<TextMesh>();
-                text.text = GantryLegends[g];
+                text.text = ArabicTextShaper.Shape(GantryLegends[g]);
                 text.fontSize = 64;
                 text.characterSize = .11f;
                 text.anchor = TextAnchor.MiddleCenter;
@@ -565,7 +567,7 @@ namespace Afareet.World.Stages
                 center - frame * Vector3.forward * .3f + Vector3.up * 7.9f,
                 frame * Quaternion.Euler(0f, 180f, 0f));
             var text = label.AddComponent<TextMesh>();
-            text.text = "الطريق الدائري";
+            text.text = ArabicTextShaper.Shape("الطريق الدائري");
             text.fontSize = 80;
             text.characterSize = .13f;
             text.anchor = TextAnchor.MiddleCenter;

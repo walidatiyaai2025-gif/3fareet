@@ -25,16 +25,25 @@ namespace Afareet.Tests.UI
         }
 
         [Test]
-        public void BottomPanelsSitAboveTouchRow()
+        public void ToastAndTouchRowDoNotOverlapAndSteerTargetsAreLarge()
         {
+            // Duplicate speed/spirit panels are gone (gauge owns both);
+            // the toast banner sits above the touch row, clear of it.
             Assert.GreaterOrEqual(
-                RaceHudLayoutPolicy.SpeedPanelRect.yMin,
-                RaceHudLayoutPolicy.TouchRowBottom + RaceHudLayoutPolicy.TouchRowHeight);
-            Assert.GreaterOrEqual(
-                RaceHudLayoutPolicy.SpiritPanelRect.yMin,
+                RaceHudLayoutPolicy.ToastRect.yMin,
                 RaceHudLayoutPolicy.TouchRowBottom + RaceHudLayoutPolicy.TouchRowHeight);
             Assert.GreaterOrEqual(
                 RaceHudLayoutPolicy.TouchRowHeight, RaceHudLayoutPolicy.MinimumTouchTarget);
+            var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(1232f, 0f);
+            Assert.GreaterOrEqual(layout.Left.width, 110f);
+            Assert.GreaterOrEqual(layout.Right.width, 110f);
+            Assert.GreaterOrEqual(layout.Left.height, 88f);
+            // PHOTO clear of minimap (top-left) and pause/time (top-right).
+            Assert.Greater(RaceHudLayoutPolicy.PhotoButtonRect.xMin, 900f);
+            Assert.IsFalse(RaceHudLayoutPolicy.RectsOverlap(
+                RaceHudLayoutPolicy.PhotoButtonRect, RaceHudLayoutPolicy.PauseButtonRect));
+            Assert.IsFalse(RaceHudLayoutPolicy.RectsOverlap(
+                RaceHudLayoutPolicy.PhotoButtonRect, RaceHudLayoutPolicy.TimePanelRect));
         }
 
         [Test]

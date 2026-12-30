@@ -14,10 +14,7 @@ namespace Afareet.UI
         private RectTransform safeRoot;
         private Text positionText;
         private Text timeText;
-        private Text speedText;
-        private Text spiritText;
         private Text wrongWayText;
-        private Image spiritFill;
         private Rect lastSafeArea;
         private int lastScreenWidth;
         private int lastScreenHeight;
@@ -56,26 +53,22 @@ namespace Afareet.UI
                 nextTelemetryRefreshTime = now + TelemetryRefreshIntervalSeconds;
             }
 
-            // Preserve frame-responsive Spirit animation without allocating formatted text.
-            if (spiritFill != null)
-                spiritFill.fillAmount = Mathf.Clamp01(player.NitroEnergy);
+            // Speed/spirit are owned solely by the RacePolishHud gauge;
+            // drawing them here too gave two speed readouts and three
+            // SPIRIT readouts on device (playtest declutter).
         }
 
         private void RefreshTelemetry()
         {
-            positionText.text = race.FieldSize > 1
-                ? $"{RuntimeLocalization.Text("position")}  {RaceHudLayoutPolicy.ClampPosition(race.Position)}/{race.FieldSize}"
-                : $"{RuntimeLocalization.Text("position")}  --";
+            positionText.text = RuntimeLocalization.Display(race.FieldSize > 1
+                ? $"{RuntimeLocalization.LogicalText("position")}  {RaceHudLayoutPolicy.ClampPosition(race.Position)}/{race.FieldSize}"
+                : $"{RuntimeLocalization.LogicalText("position")}  --");
             var wrongWay = race.IsPlayerWrongWay;
             if (wrongWayText.transform.parent.gameObject.activeSelf != wrongWay)
                 wrongWayText.transform.parent.gameObject.SetActive(wrongWay);
             if (wrongWay)
                 wrongWayText.text = RuntimeLocalization.Text("wrong_way");
             timeText.text = RaceHudLayoutPolicy.FormatRaceTime(race.RaceTime);
-            speedText.text = $"{RaceHudLayoutPolicy.FormatSpeedKph(player.SpeedKph)}\n{RuntimeLocalization.Text("speed_unit")}";
-            spiritText.text = $"{RuntimeLocalization.Text("spirit")}  {RaceHudLayoutPolicy.SpiritPercent(player.NitroEnergy)}%";
-            // Spirit drains toward the reading direction in RTL locales.
-            spiritFill.fillOrigin = RuntimeLocalization.IsRtl ? 1 : 0;
         }
 
         private bool ResolveRuntime()
@@ -112,10 +105,6 @@ namespace Afareet.UI
 
             positionText = Panel("Position", new Vector2(24, -24), new Vector2(210, 58), TextAnchor.MiddleCenter, true);
             timeText = Panel("Time", new Vector2(-24, -24), new Vector2(210, 58), TextAnchor.MiddleCenter, false);
-            // Bottom panels start above the touch-control row (see
-            // RaceHudLayoutPolicy) instead of underneath the driver's thumbs.
-            speedText = Panel("Speed", new Vector2(-24, RaceHudLayoutPolicy.BottomPanelBottom), new Vector2(230, 105), TextAnchor.MiddleCenter, false, true);
-            spiritText = Panel("Spirit", new Vector2(24, RaceHudLayoutPolicy.BottomPanelBottom), new Vector2(275, 74), TextAnchor.UpperCenter, true, true);
             wrongWayText = Panel("Wrong Way", new Vector2(0, -110), new Vector2(420, 64), TextAnchor.MiddleCenter, true);
             wrongWayText.transform.parent.GetComponent<RectTransform>().anchorMin =
                 new Vector2(.5f, 1f);
@@ -129,15 +118,6 @@ namespace Afareet.UI
             wrongWayText.fontSize = 30;
             wrongWayText.transform.parent.gameObject.SetActive(false);
 
-            var fillBg = CreateImage("Spirit Bar BG", spiritText.transform.parent, new Color(.03f, .02f, .08f, .94f));
-            SetAnchored(fillBg.rectTransform, new Vector2(16, 12), new Vector2(243, 16), new Vector2(0, 0), new Vector2(0, 0));
-            spiritFill = CreateImage("Spirit Bar Fill", fillBg.transform, new Color(.54f, .05f, 1f, 1f));
-            spiritFill.type = Image.Type.Filled;
-            spiritFill.fillMethod = Image.FillMethod.Horizontal;
-            spiritFill.fillOrigin = 0;
-            spiritFill.rectTransform.anchorMin = Vector2.zero;
-            spiritFill.rectTransform.anchorMax = Vector2.one;
-            spiritFill.rectTransform.offsetMin = spiritFill.rectTransform.offsetMax = Vector2.zero;
         }
 
         private Text Panel(string panelName, Vector2 offset, Vector2 size, TextAnchor alignment, bool left, bool bottom = false)

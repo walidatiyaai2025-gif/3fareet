@@ -265,6 +265,10 @@ namespace Afareet.UI.Polish
         /// <summary>Layout guard: polish widgets (minimap, gauge) must not
         /// overlap the production HUD panels/touch clusters in the
         /// 1280x720 reference space. Rects are bottom-left origin.</summary>
+        // Top-left stack, one owner per row: position panel (y 638..696),
+        // then minimap directly below it (y 476..626). The PHOTO button
+        // used to sit on top of the minimap; it now lives top-right
+        // under pause (RaceHudLayoutPolicy.PhotoButtonRect).
         public static Rect MinimapRect => new Rect(24f, 720f - 94f - 150f, 180f, 150f);
         public static Rect GaugeRect => new Rect(1280f - 24f - 180f, 232f, 180f, 180f);
         public static Rect StartLightsRect =>
@@ -278,8 +282,8 @@ namespace Afareet.UI.Polish
                 RaceHudLayoutPolicy.PositionPanelRect,
                 RaceHudLayoutPolicy.TimePanelRect,
                 RaceHudLayoutPolicy.PauseButtonRect,
-                RaceHudLayoutPolicy.SpeedPanelRect,
-                RaceHudLayoutPolicy.SpiritPanelRect,
+                RaceHudLayoutPolicy.PhotoButtonRect,
+                RaceHudLayoutPolicy.ToastRect,
                 RaceHudLayoutPolicy.LeftTouchClusterRect,
                 RaceHudLayoutPolicy.RightTouchClusterRect,
             };

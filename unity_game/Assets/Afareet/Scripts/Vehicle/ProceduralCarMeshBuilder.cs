@@ -26,6 +26,15 @@ namespace Afareet.Vehicle
     /// Forward is +Z, ground plane y=0, wheel centres y=0.38, z=±1.35,
     /// x=±1.02 — the envelope CarFactory and the grounding rig already use.
     ///
+    /// Rear readability (playtest fix): the deck tapers in plan and
+    /// drops toward the tail while the haunches over the rear axle stay
+    /// the widest point, so from the chase camera the car reads as
+    /// haunches + tapered deck + wing, not a slab. The tail carries a
+    /// full-width light bar with indicator/reverse segments, a bright
+    /// divider strip, a raised diffuser with a bright lower edge and
+    /// protruding exhaust tips; arch wells are lighter than the tyre
+    /// and sit inboard of it so the rear tyres silhouette against them.
+    ///
     /// Mobile triangle budgets (body / one wheel / whole car):
     ///   High   4800 / 2300 / ~11800  (hero + rivals near camera)
     ///   Medium 3000 / 1300 /  ~6900  (rivals mid-field)
@@ -66,7 +75,7 @@ namespace Afareet.Vehicle
         public const int WheelSubmeshCount = 4;
 
         public const float WheelRadius = .37f;
-        public const float WheelWidth = .30f;
+        public const float WheelWidth = .32f;
 
         /// <summary>Documented per-LOD triangle ceilings (body, wheel).</summary>
         public static readonly int[] BodyTriangleBudgets = { 4800, 3000, 1500 };
@@ -163,9 +172,12 @@ namespace Afareet.Vehicle
             var haunch = hero ? .965f : .94f;
             var sections = new[]
             {
-                new Section(-2.14f, .84f, .32f, deckTop - .03f, .58f, .76f),
-                new Section(-2.02f, .90f, .24f, deckTop, .66f, .81f),
-                new Section(-1.78f, .93f, .21f, deckTop - .01f, .69f, .82f),
+                // Tapered tail: narrower and lower than the haunch, deck
+                // crown pulled in, valance raised so the diffuser and
+                // rear tyres are not buried in a full-height slab.
+                new Section(-2.14f, .78f, .37f, deckTop - .065f, .44f, .71f),
+                new Section(-2.02f, .865f, .27f, deckTop - .015f, .58f, .79f),
+                new Section(-1.78f, .925f, .215f, deckTop - .005f, .67f, .82f),
                 new Section(-1.35f, haunch, .20f, .90f, .70f, .79f), // rear haunch
                 new Section(-.95f, .92f, .185f, .865f, .69f, .765f),
                 new Section(-.55f, .90f, .18f, .85f, .68f, .75f),    // tucked waist
@@ -233,18 +245,24 @@ namespace Afareet.Vehicle
             for (var side = -1; side <= 1; side += 2)
             for (var axle = -1; axle <= 1; axle += 2)
             {
-                var center = new Vector3(side * .945f, .38f, axle * 1.35f);
-                b.Tint = new Color(.3f, .3f, .34f);
-                b.Disc(SubmeshDark, center, .455f, side, archSides);
+                // Fake arch well on the body surface (the loft is solid
+                // over the wheel): tinted lighter than the tyre so the
+                // tyre silhouettes against it from behind instead of
+                // merging into a black arch, and well inboard of the
+                // tyre's outer face (x=±1.18). Disc radius leaves ~70mm
+                // of arch clearance over the .37 tyre.
+                var center = new Vector3(side * .95f, .38f, axle * 1.35f);
+                b.Tint = new Color(.62f, .62f, .68f);
+                b.Disc(SubmeshDark, center, .44f, side, archSides);
                 b.Tint = Color.white;
-                b.Ring(SubmeshDark, center + new Vector3(side * .014f, 0f, 0f),
-                    .455f, .50f, side, archSides);
-                if (high)
-                    b.Ring(SubmeshPaint, center + new Vector3(side * .026f, 0f, 0f),
-                        .50f, .525f, side, archSides);
+                b.Ring(SubmeshDark, center + new Vector3(side * .012f, 0f, 0f),
+                    .44f, .475f, side, archSides);
+                if (mediumPlus)
+                    b.Ring(SubmeshPaint, center + new Vector3(side * .024f, 0f, 0f),
+                        .475f, .505f, side, archSides);
                 if (hero && mediumPlus)
                     b.Ring(SubmeshAccent, center + new Vector3(side * .034f, 0f, 0f),
-                        .525f, .54f, side, archSides);
+                        .505f, .518f, side, archSides);
             }
 
             BuildSides(b, lod, hero, cabinShift);
@@ -468,64 +486,105 @@ namespace Afareet.Vehicle
             _ = hero;
         }
 
-        /// <summary>Rear fascia: segmented light bar, diffuser with fins,
-        /// quad exhausts with bright tips, plate, reflectors.</summary>
+        /// <summary>Rear fascia, layered so the tail reads in bands
+        /// from the chase camera instead of one slab: deck lip, dark
+        /// lamp housing with a continuous full-width light bar (amber
+        /// indicator segments at the outer ends, white reverse lamps
+        /// inboard, wrap-around corner lamps), bright divider strip,
+        /// inset valance with plate and reflectors, raised diffuser
+        /// with fins and a bright lower edge, protruding exhaust tips
+        /// in dark surrounds. Every band exists at every LOD; High adds
+        /// segment grooves and extra fins.</summary>
         private static void BuildRearFascia(Builder b, CarLod lod, bool hero, float deckTop)
         {
             var high = lod == CarLod.High;
             var mediumPlus = AtLeast(lod, CarLod.Medium);
-            // Dark housing + emissive bar; High segments it into cells.
-            b.Box(SubmeshDark, new Vector3(0f, .79f, -2.125f),
-                new Vector3(1.52f, .15f, .05f), Vector3.zero);
+
+            // Ducktail deck lip: painted blade overhanging the lamp
+            // housing, thin accent edge on the hero only.
+            b.Box(SubmeshPaint, new Vector3(0f, deckTop - .035f, -2.10f),
+                new Vector3(1.42f, .045f, .22f), new Vector3(14f, 0f, 0f));
+            if (hero)
+                b.Box(SubmeshAccent, new Vector3(0f, deckTop - .062f, -2.185f),
+                    new Vector3(1.42f, .018f, .035f), new Vector3(14f, 0f, 0f));
+
+            // Lamp housing + continuous light bar. The bar is one
+            // emissive strip at every LOD (no dark gaps); High overlays
+            // thin dark segment grooves on its face.
+            b.Box(SubmeshDark, new Vector3(0f, .795f, -2.115f),
+                new Vector3(1.62f, .16f, .06f), Vector3.zero);
+            b.Box(SubmeshTaillight, new Vector3(0f, .795f, -2.14f),
+                new Vector3(1.56f, .10f, .045f), Vector3.zero);
             if (high)
-            {
-                for (var cell = -3; cell <= 3; cell++)
-                    b.Box(SubmeshTaillight, new Vector3(cell * .205f, .79f, -2.145f),
-                        new Vector3(.175f, .095f, .04f), Vector3.zero);
-            }
-            else
-            {
-                b.Box(SubmeshTaillight, new Vector3(0f, .79f, -2.14f),
-                    new Vector3(1.44f, .095f, .05f), Vector3.zero);
-            }
+                for (var groove = -3; groove <= 3; groove++)
+                    if (groove != 0)
+                        b.Box(SubmeshDark,
+                            new Vector3(groove * .20f, .795f, -2.163f),
+                            new Vector3(.016f, .10f, .01f), Vector3.zero);
             for (var side = -1; side <= 1; side += 2)
             {
-                b.Box(SubmeshTaillight, new Vector3(side * .79f, .79f, -2.06f),
-                    new Vector3(.26f, .09f, .22f), new Vector3(0f, side * 24f, 0f));
+                // Amber indicator segment at the outer end of the bar
+                // (accent submesh is the car's gold/amber emitter) and a
+                // white reverse lamp inboard, below the bar.
+                b.Box(SubmeshAccent, new Vector3(side * .705f, .795f, -2.148f),
+                    new Vector3(.15f, .10f, .04f), Vector3.zero);
+                b.Box(SubmeshHeadlight, new Vector3(side * .30f, .662f, -2.135f),
+                    new Vector3(.17f, .045f, .04f), Vector3.zero);
+                // Wrap-around corner lamp tying the bar into the haunch.
+                b.Box(SubmeshTaillight, new Vector3(side * .795f, .795f, -2.03f),
+                    new Vector3(.20f, .09f, .26f), new Vector3(0f, side * 28f, 0f));
+                // Reflector low on the valance corner.
                 if (mediumPlus)
-                    b.Box(SubmeshTaillight, new Vector3(side * .72f, .47f, -2.13f),
-                        new Vector3(.30f, .05f, .04f), Vector3.zero); // reflector
+                    b.Box(SubmeshTaillight, new Vector3(side * .66f, .475f, -2.125f),
+                        new Vector3(.26f, .045f, .04f), Vector3.zero);
             }
-            // Diffuser tray + fins.
-            b.Box(SubmeshDark, new Vector3(0f, .345f, -2.10f),
-                new Vector3(1.54f, .30f, .14f), new Vector3(-8f, 0f, 0f));
+
+            // Bright divider strip: the horizontal break between the
+            // lamp band and the bumper/valance below it.
+            b.Box(SubmeshBrightTrim, new Vector3(0f, .705f, -2.13f),
+                new Vector3(1.50f, .028f, .035f), Vector3.zero);
+
+            // Inset dark valance panel + plate recess + blank plate.
+            b.Box(SubmeshDark, new Vector3(0f, .555f, -2.115f),
+                new Vector3(1.34f, .24f, .05f), Vector3.zero);
+            b.Box(SubmeshBrightTrim, new Vector3(0f, .565f, -2.145f),
+                new Vector3(.48f, .13f, .025f), Vector3.zero);
+
+            // Raised diffuser: narrower than the haunches so the rear
+            // tyres stay visible outboard of it, fins, and a bright
+            // lower edge that catches light against the road.
+            b.Box(SubmeshDark, new Vector3(0f, .36f, -2.06f),
+                new Vector3(1.36f, .26f, .20f), new Vector3(-10f, 0f, 0f));
             var fins = high ? 7 : mediumPlus ? 5 : 3;
             for (var fin = 0; fin < fins; fin++)
             {
-                var x = fins == 1 ? 0f : Mathf.Lerp(-.66f, .66f, fin / (float)(fins - 1));
-                b.Box(SubmeshDark, new Vector3(x, .24f, -2.16f),
-                    new Vector3(.035f, .20f, .21f), Vector3.zero);
+                var x = Mathf.Lerp(-.58f, .58f, fin / (float)(fins - 1));
+                b.Box(SubmeshDark, new Vector3(x, .255f, -2.13f),
+                    new Vector3(.032f, .19f, .24f), Vector3.zero);
             }
-            // Exhausts: quad tips (High/Medium), dual at Low.
+            b.Box(SubmeshBrightTrim, new Vector3(0f, .175f, -2.16f),
+                new Vector3(1.30f, .03f, .05f), Vector3.zero);
+            if (hero)
+                b.Box(SubmeshAccent, new Vector3(0f, .205f, -2.165f),
+                    new Vector3(1.30f, .016f, .04f), Vector3.zero);
+
+            // Exhausts: quad tips (High/Medium), dual at Low, larger and
+            // protruding past the diffuser face, each in a dark surround
+            // so the bright rim reads against the valance.
             for (var side = -1; side <= 1; side += 2)
             {
                 var tips = mediumPlus ? 2 : 1;
                 for (var tip = 0; tip < tips; tip++)
                 {
-                    var x = side * (.50f + tip * .17f);
-                    b.PrismZ(SubmeshBrightTrim, new Vector3(x, .32f, -2.17f),
-                        .066f, .20f, high ? 14 : 10);
-                    b.RingZ(SubmeshDark, new Vector3(x, .32f, -2.272f),
-                        .042f, .066f, high ? 14 : 10);
+                    var x = side * (.44f + tip * .185f);
+                    b.Box(SubmeshDark, new Vector3(x, .315f, -2.14f),
+                        new Vector3(.17f, .17f, .06f), Vector3.zero);
+                    b.PrismZ(SubmeshBrightTrim, new Vector3(x, .315f, -2.17f),
+                        .072f, .22f, high ? 14 : 10);
+                    b.RingZ(SubmeshDark, new Vector3(x, .315f, -2.282f),
+                        .046f, .072f, high ? 14 : 10);
                 }
             }
-            // Plate recess + blank plate.
-            b.Box(SubmeshDark, new Vector3(0f, .60f, -2.14f),
-                new Vector3(.54f, .17f, .03f), Vector3.zero);
-            b.Box(SubmeshBrightTrim, new Vector3(0f, .60f, -2.158f),
-                    new Vector3(.48f, .13f, .02f), Vector3.zero);
-            _ = hero;
-            _ = deckTop;
         }
 
         /// <summary>Original livery geometry + aero per style: this is what
@@ -538,25 +597,27 @@ namespace Afareet.Vehicle
             switch (style)
             {
                 case CarStyle.HeroCoupe:
-                    // Twin centre stripes nose -> hood -> roof -> deck,
-                    // side swoosh, swan-neck wing.
+                    // Slim twin gold pinstripes nose -> hood -> roof ->
+                    // deck (half the old width: accent is a line, not a
+                    // glowing block), thin side swoosh, swan-neck wing
+                    // narrower than the haunches.
                     for (var side = -1; side <= 1; side += 2)
                     {
-                        b.Strip(SubmeshAccent, side * .155f,
+                        b.Strip(SubmeshAccent, side * .105f,
                             new Vector2(2.10f, noseTop + .012f),
-                            new Vector2(.98f, hoodTop + .014f), .17f, .02f);
-                        b.Strip(SubmeshAccent, side * .155f,
+                            new Vector2(.98f, hoodTop + .014f), .085f, .02f);
+                        b.Strip(SubmeshAccent, side * .105f,
                             new Vector2(.32f, roofTop + .038f),
-                            new Vector2(-1.0f, roofTop - .018f), .17f, .02f);
-                        b.Strip(SubmeshAccent, side * .155f,
+                            new Vector2(-1.0f, roofTop - .018f), .085f, .02f);
+                        b.Strip(SubmeshAccent, side * .105f,
                             new Vector2(-1.38f, .945f),
-                            new Vector2(-2.10f, deckTop + .006f), .17f, .02f);
+                            new Vector2(-1.96f, deckTop + .002f), .085f, .02f);
                         if (mediumPlus)
                             b.Strip(SubmeshAccent, side * .922f,
                                 new Vector2(.55f, .52f), new Vector2(-1.30f, .68f),
-                                .04f, .07f);
+                                .04f, .045f);
                     }
-                    Wing(b, lod, 1.16f, 1.88f, -1.96f, true);
+                    Wing(b, lod, 1.13f, 1.74f, -1.98f, true, hero: true);
                     break;
                 case CarStyle.RivalCoupe:
                     // Offset twin stripes, door roundels, low lip spoiler.
@@ -607,7 +668,7 @@ namespace Afareet.Vehicle
                     // Tall wing on a centre fin, diagonal slash livery.
                     b.Box(SubmeshAccent, new Vector3(0f, 1.08f, -1.88f),
                         new Vector3(.045f, .42f, .55f), new Vector3(-10f, 0f, 0f));
-                    Wing(b, lod, 1.32f, 1.72f, -1.94f, false);
+                    Wing(b, lod, 1.32f, 1.72f, -1.94f, false, hero: false);
                     b.Strip(SubmeshAccent, 0f, new Vector2(2.10f, noseTop + .012f),
                         new Vector2(1.15f, hoodTop - .03f), .34f, .02f);
                     if (mediumPlus)
@@ -625,23 +686,43 @@ namespace Afareet.Vehicle
         }
 
         private static void Wing(
-            Builder b, CarLod lod, float height, float width, float z, bool swanSupports)
+            Builder b, CarLod lod, float height, float width, float z,
+            bool swanSupports, bool hero)
         {
-            // Main plane, accent under-plane, endplates, Gurney flap.
+            // Main plane + Gurney flap. The hero wing is painted/dark
+            // with only a thin accent trailing edge and endplate caps —
+            // the old full-width emissive under-plane and endplates were
+            // the glowing slab seen from behind. The wedge rival keeps
+            // the loud accent wing as its silhouette signature.
             b.Box(SubmeshPaint, new Vector3(0f, height, z),
-                new Vector3(width, .045f, .34f), new Vector3(10f, 0f, 0f));
-            b.Box(SubmeshAccent, new Vector3(0f, height - .038f, z + .02f),
-                new Vector3(width, .025f, .30f), new Vector3(10f, 0f, 0f));
+                new Vector3(width, .045f, .32f), new Vector3(10f, 0f, 0f));
+            b.Box(hero ? SubmeshDark : SubmeshAccent,
+                new Vector3(0f, height - .038f, z + .02f),
+                new Vector3(width, .025f, .28f), new Vector3(10f, 0f, 0f));
+            if (hero)
+                b.Box(SubmeshAccent, new Vector3(0f, height - .018f, z - .155f),
+                    new Vector3(width, .02f, .03f), new Vector3(10f, 0f, 0f));
             if (AtLeast(lod, CarLod.Medium))
-                b.Box(SubmeshDark, new Vector3(0f, height + .035f, z - .155f),
+                b.Box(SubmeshDark, new Vector3(0f, height + .035f, z - .145f),
                     new Vector3(width * .96f, .05f, .025f), new Vector3(10f, 0f, 0f));
             for (var side = -1; side <= 1; side += 2)
             {
-                b.Box(SubmeshAccent, new Vector3(side * (width * .5f), height - .02f, z),
-                    new Vector3(.035f, .24f, .42f), Vector3.zero);
+                b.Box(hero ? SubmeshDark : SubmeshAccent,
+                    new Vector3(side * (width * .5f), height - .02f, z),
+                    new Vector3(.035f, hero ? .20f : .24f, .40f), Vector3.zero);
+                if (hero && AtLeast(lod, CarLod.Medium))
+                    b.Box(SubmeshAccent,
+                        new Vector3(side * (width * .5f), height + .085f, z),
+                        new Vector3(.04f, .025f, .40f), Vector3.zero);
                 if (swanSupports)
-                    b.Strip(SubmeshDark, side * .52f, new Vector2(z + .28f, .92f),
-                        new Vector2(z - .02f, height - .03f), .06f, .09f);
+                {
+                    // Swan-neck supports with visible foot pads on the
+                    // deck, so the wing reads as mounted, not floating.
+                    b.Strip(SubmeshDark, side * .50f, new Vector2(z + .30f, .90f),
+                        new Vector2(z - .02f, height - .03f), .085f, .10f);
+                    b.Box(SubmeshDark, new Vector3(side * .50f, .905f, z + .30f),
+                        new Vector3(.13f, .035f, .20f), Vector3.zero);
+                }
             }
         }
 
@@ -658,28 +739,34 @@ namespace Afareet.Vehicle
             var mediumPlus = AtLeast(lod, CarLod.Medium);
             var sides = high ? 28 : mediumPlus ? 22 : 16;
 
-            // Tire carcass: (x, radius) profile, inner bead to outer bead.
+            // Tire carcass: (x, radius) profile, inner bead to outer
+            // bead. .32 wide so a real band of tyre shows outboard of
+            // the haunch from directly behind.
             var profile = new[]
             {
-                new Vector2(-.15f, .295f), new Vector2(-.148f, .342f),
-                new Vector2(-.10f, .366f), new Vector2(-.04f, WheelRadius),
-                new Vector2(.04f, WheelRadius), new Vector2(.10f, .366f),
-                new Vector2(.148f, .342f), new Vector2(.15f, .295f),
+                new Vector2(-.16f, .295f), new Vector2(-.158f, .342f),
+                new Vector2(-.11f, .366f), new Vector2(-.045f, WheelRadius),
+                new Vector2(.045f, WheelRadius), new Vector2(.11f, .366f),
+                new Vector2(.158f, .342f), new Vector2(.16f, .295f),
             };
             for (var p = 0; p < profile.Length - 1; p++)
                 b.RevolvedBand(WheelSubmeshTire, profile[p], profile[p + 1], sides);
             // Outer sidewall down to the rim, inner cap.
-            b.RevolvedBand(WheelSubmeshTire, new Vector2(.15f, .295f),
-                new Vector2(.132f, .218f), sides);
-            b.RevolvedBand(WheelSubmeshTire, new Vector2(-.15f, .10f),
-                new Vector2(-.15f, .295f), sides);
+            b.RevolvedBand(WheelSubmeshTire, new Vector2(.16f, .295f),
+                new Vector2(.140f, .218f), sides);
+            b.RevolvedBand(WheelSubmeshTire, new Vector2(-.16f, .10f),
+                new Vector2(-.16f, .295f), sides);
+            // Gold sidewall ring (rim submesh) at every LOD: the bright
+            // circle that makes the rear wheel read at night.
+            b.RevolvedBand(WheelSubmeshRim, new Vector2(.161f, .286f),
+                new Vector2(.161f, .270f), sides);
             if (mediumPlus)
             {
-                // Raised sidewall rings (lettering hint) + rim protector.
-                b.RevolvedBand(WheelSubmeshTire, new Vector2(.150f, .272f),
-                    new Vector2(.150f, .258f), sides);
-                b.RevolvedBand(WheelSubmeshTire, new Vector2(.138f, .232f),
-                    new Vector2(.146f, .220f), sides);
+                // Raised sidewall ring (lettering hint) + rim protector.
+                b.RevolvedBand(WheelSubmeshTire, new Vector2(.160f, .258f),
+                    new Vector2(.160f, .246f), sides);
+                b.RevolvedBand(WheelSubmeshTire, new Vector2(.146f, .232f),
+                    new Vector2(.154f, .220f), sides);
             }
 
             if (high)
@@ -700,13 +787,17 @@ namespace Afareet.Vehicle
                     }
                 }
             }
-            else if (mediumPlus)
+            else
             {
-                // Circumferential tread grooves (dark recessed bands).
+                // Circumferential tread grooves at Medium AND Low: from
+                // behind, the tread band is most of what shows of the
+                // tyre, so it needs structure at every LOD.
                 b.Tint = new Color(.35f, .35f, .38f);
-                foreach (var x in new[] { -.07f, 0f, .07f })
-                    b.RevolvedBand(WheelSubmeshTire, new Vector2(x - .012f, .371f),
-                        new Vector2(x + .012f, .371f), sides);
+                foreach (var x in mediumPlus
+                             ? new[] { -.075f, 0f, .075f }
+                             : new[] { -.06f, .06f })
+                    b.RevolvedBand(WheelSubmeshTire, new Vector2(x - .013f, .371f),
+                        new Vector2(x + .013f, .371f), sides);
                 b.Tint = Color.white;
             }
 
@@ -742,13 +833,13 @@ namespace Afareet.Vehicle
 
             // Rim barrel, recessed face, polished lip + accent pinstripe.
             b.RevolvedBand(WheelSubmeshRim, new Vector2(.02f, .218f),
-                new Vector2(.132f, .218f), sides);
+                new Vector2(.140f, .218f), sides);
             b.RevolvedBand(WheelSubmeshRim, new Vector2(.02f, .218f),
                 new Vector2(.02f, .06f), sides);
-            b.RevolvedBand(WheelSubmeshRim, new Vector2(.132f, .218f),
-                new Vector2(.148f, .205f), sides);
-            b.RevolvedBand(WheelSubmeshAccent, new Vector2(.140f, .196f),
-                new Vector2(.146f, .212f), sides);
+            b.RevolvedBand(WheelSubmeshRim, new Vector2(.140f, .218f),
+                new Vector2(.156f, .205f), sides);
+            b.RevolvedBand(WheelSubmeshAccent, new Vector2(.148f, .196f),
+                new Vector2(.154f, .212f), sides);
 
             // Spokes: five twin-spokes (High), five single (Medium/Low).
             var spokeCount = 5;
@@ -778,9 +869,9 @@ namespace Afareet.Vehicle
             }
             // Hub, centre cap, lug nuts (High/Medium).
             b.RevolvedBand(WheelSubmeshRim, new Vector2(.065f, .074f),
-                new Vector2(.148f, .074f), sides);
-            b.RevolvedBand(WheelSubmeshAccent, new Vector2(.148f, .050f),
-                new Vector2(.148f, .0f), sides);
+                new Vector2(.156f, .074f), sides);
+            b.RevolvedBand(WheelSubmeshAccent, new Vector2(.156f, .050f),
+                new Vector2(.156f, .0f), sides);
             if (mediumPlus)
                 for (var lug = 0; lug < 5; lug++)
                 {

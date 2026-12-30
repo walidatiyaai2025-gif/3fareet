@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Afareet.Vehicle.Handling;
 using UnityEngine;
 
@@ -22,6 +24,14 @@ namespace Afareet.Vehicle
         private bool nitroWasActive;
         private float nitroCooldownRemaining;
         private float stuckDriveSeconds;
+        private float wedgeSeconds;
+        private float flippedSeconds;
+        private float fallingSeconds;
+        private float offRoadBoggedSeconds;
+        private float lastWedgeNudgeAtTime = -100f;
+        private float ghostRemaining;
+        private CrashResponseRelay crashRelay;
+        private readonly List<(Collider, Collider)> ghostIgnoredPairs = new();
         private float recoveryInputLockRemaining;
         private ArcadeDriveModifier externalDriveModifier = ArcadeDriveModifier.Neutral();
         private ArcadeHandlingAdapter handlingAdapter;
@@ -101,6 +111,21 @@ namespace Afareet.Vehicle
         public bool CurrentNitroInput => nitroInput;
         public bool CurrentDriftInput => driftInput;
         public float RecoveryInputLockRemaining => recoveryInputLockRemaining;
+
+        /// <summary>True during the post-respawn ghost window (no car-car collision).</summary>
+        public bool IsGhosting => ghostRemaining > 0f;
+
+        /// <summary>
+        /// Minimal HUD hook (no layout here): true once the car has been
+        /// stuck/wedged long enough that a "stuck — recovering" prompt should
+        /// show. Wrong-way prompt already exists via RaceDirector/HUD.
+        /// </summary>
+        public bool StuckPromptActive =>
+            stuckDriveSeconds >= VehicleRecoveryPolicy.StuckPromptAfterSeconds ||
+            wedgeSeconds >= VehicleRecoveryPolicy.StuckPromptAfterSeconds;
+
+        /// <summary>Raised on every recovery teleport with its reason string.</summary>
+        public event Action<string> RecoveryTriggered;
         public ArcadeDriveModifier ExternalDriveModifier => externalDriveModifier;
 
         private void Awake()
@@ -154,31 +179,26 @@ namespace Afareet.Vehicle
             if (AcceptsPlayerInput) ReadDesktopInput();
 #endif
             var grounded = surfaceSensor.IsGrounded;
+            AdvanceGhost(Time.fixedDeltaTime);
             if (AcceptsPlayerInput)
             {
                 recoveryInputLockRemaining = Mathf.Max(0f, recoveryInputLockRemaining - Time.fixedDeltaTime);
                 if (recoveryInputLockRemaining > 0f)
                     ClearDriveInputs();
 
-                stuckDriveSeconds = VehicleRecoveryPolicy.AdvanceStuckTimer(
-                    stuckDriveSeconds,
-                    grounded,
-                    SpeedKph,
-                    throttleInput,
-                    brakeInput,
-                    Time.fixedDeltaTime);
-                if (VehicleRecoveryPolicy.ShouldAutoRecover(stuckDriveSeconds))
-                {
-                    RecoverToTrack("auto-stuck");
-                    return;
-                }
+                if (UpdateRecoveryState(grounded))
+                    return; // respawned this step; drive resumes next step
             }
             else
             {
-                // Never carry a partially accumulated stuck timer across countdown, pause,
+                // Never carry partially accumulated recovery timers across countdown, pause,
                 // results or restart boundaries. A later recovery must be earned by a fresh
-                // continuous player drive-intent window.
+                // continuous window.
                 stuckDriveSeconds = 0f;
+                wedgeSeconds = 0f;
+                flippedSeconds = 0f;
+                fallingSeconds = 0f;
+                offRoadBoggedSeconds = 0f;
             }
 
             if (HandlingAuthorityActive)
@@ -329,6 +349,136 @@ namespace Afareet.Vehicle
             foreach (var trail in trails) trail.emitting = IsDrifting || nitroActive;
         }
 
+        /// <summary>
+        /// Anti-wedge + recovery evaluation (player only; rivals use
+        /// RivalResetController). Returns true when a respawn teleport
+        /// happened. The nudge writes velocity/rotation exactly once and
+        /// touches neither nitro nor drive force, so it composes with both
+        /// the legacy controller and the handling-authority adapter (which
+        /// simply reads the new velocity next step) — no double application.
+        /// </summary>
+        private bool UpdateRecoveryState(bool grounded)
+        {
+            var dt = Time.fixedDeltaTime;
+            var velocity = body.linearVelocity;
+            var planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
+
+            stuckDriveSeconds = VehicleRecoveryPolicy.AdvanceStuckTimer(
+                stuckDriveSeconds, grounded, SpeedKph, throttleInput, brakeInput, dt);
+
+            if (crashRelay == null)
+                crashRelay = GetComponent<CrashResponseRelay>();
+            var hasContact = crashRelay != null && crashRelay.HasFreshContact;
+            var normalDotDrive = 0f;
+            if (hasContact)
+            {
+                var driveDirection = transform.forward * Mathf.Sign(throttleInput);
+                driveDirection.y = 0f;
+                if (driveDirection.sqrMagnitude > 0.0001f)
+                    normalDotDrive = Vector3.Dot(
+                        crashRelay.LastContactNormal, driveDirection.normalized);
+            }
+
+            var wedged = AntiWedgePolicy.IsWedged(
+                planarSpeed, throttleInput, hasContact, normalDotDrive);
+            wedgeSeconds = AntiWedgePolicy.AdvanceWedgeTimer(wedgeSeconds, wedged, dt);
+
+            flippedSeconds = VehicleRecoveryPolicy.AdvanceConditionTimer(
+                flippedSeconds,
+                VehicleRecoveryPolicy.IsFlipped(Vector3.Dot(transform.up, Vector3.up)),
+                dt);
+            fallingSeconds = VehicleRecoveryPolicy.AdvanceConditionTimer(
+                fallingSeconds,
+                VehicleRecoveryPolicy.IsFalling(velocity.y, grounded),
+                dt);
+            offRoadBoggedSeconds = VehicleRecoveryPolicy.AdvanceConditionTimer(
+                offRoadBoggedSeconds,
+                VehicleRecoveryPolicy.IsOffRoadBogged(
+                    surfaceSensor.CurrentSurface == ArcadeSurfaceKind.OffRoad,
+                    grounded, planarSpeed),
+                dt);
+
+            var trigger = VehicleRecoveryPolicy.EvaluateRespawn(
+                stuckDriveSeconds, wedgeSeconds, flippedSeconds, fallingSeconds,
+                offRoadBoggedSeconds,
+                VehicleRecoveryPolicy.IsInVoid(transform.position.y - spawnPosition.y));
+            if (trigger != VehicleRecoveryPolicy.RespawnTrigger.None)
+            {
+                RecoverToTrack("auto-" + trigger);
+                return true;
+            }
+
+            // Stage 1 anti-wedge: nudge out before any teleport is earned.
+            if (hasContact &&
+                AntiWedgePolicy.Evaluate(wedgeSeconds, Time.time - lastWedgeNudgeAtTime) ==
+                AntiWedgePolicy.WedgeAction.Nudge)
+            {
+                var normal = crashRelay.LastContactNormal;
+                var nudge = AntiWedgePolicy.ComputeNudge(
+                    normal.x, normal.z,
+                    transform.forward.x, transform.forward.z,
+                    steerInput);
+                body.linearVelocity = new Vector3(
+                    nudge.VelocityX, body.linearVelocity.y, nudge.VelocityZ);
+                body.angularVelocity = Vector3.zero;
+                body.MoveRotation(body.rotation * Quaternion.Euler(0f, nudge.YawDegrees, 0f));
+                lastWedgeNudgeAtTime = Time.time;
+                Debug.Log($"AFAREET_ANTI_WEDGE_NUDGE wedge={wedgeSeconds:0.00}s yaw={nudge.YawDegrees:0}deg");
+            }
+
+            return false;
+        }
+
+        private void AdvanceGhost(float deltaTime)
+        {
+            if (ghostRemaining <= 0f)
+                return;
+            ghostRemaining -= deltaTime;
+            if (ghostRemaining <= 0f)
+                EndGhost();
+        }
+
+        private void BeginGhost()
+        {
+            EndGhost();
+            ghostRemaining = VehicleRecoveryPolicy.PostRecoveryGhostSeconds;
+            var ownColliders = GetComponentsInChildren<Collider>();
+            foreach (var other in FindObjectsByType<ArcadeCarController>(FindObjectsSortMode.None))
+            {
+                if (other == this)
+                    continue;
+                foreach (var own in ownColliders)
+                {
+                    if (own.isTrigger)
+                        continue;
+                    foreach (var theirs in other.GetComponentsInChildren<Collider>())
+                    {
+                        if (theirs.isTrigger)
+                            continue;
+                        Physics.IgnoreCollision(own, theirs, true);
+                        ghostIgnoredPairs.Add((own, theirs));
+                    }
+                }
+            }
+        }
+
+        private void EndGhost()
+        {
+            ghostRemaining = 0f;
+            foreach (var (own, theirs) in ghostIgnoredPairs)
+            {
+                if (own != null && theirs != null)
+                    Physics.IgnoreCollision(own, theirs, false);
+            }
+
+            ghostIgnoredPairs.Clear();
+        }
+
+        private void OnDisable()
+        {
+            EndGhost();
+        }
+
         private void ReadDesktopInput()
         {
             throttleInput = Input.GetAxisRaw("Vertical");
@@ -398,6 +548,11 @@ namespace Afareet.Vehicle
             DriftEnergy = 0f;
             DriftChargeActive = false;
             stuckDriveSeconds = 0f;
+            wedgeSeconds = 0f;
+            flippedSeconds = 0f;
+            fallingSeconds = 0f;
+            offRoadBoggedSeconds = 0f;
+            EndGhost();
             recoveryInputLockRemaining = 0f;
 
             foreach (var trail in trails)
@@ -443,22 +598,55 @@ namespace Afareet.Vehicle
             var targetPosition = spawnPosition + Vector3.up * VehicleRecoveryPolicy.RecoveryUpOffsetMeters;
             var targetRotation = spawnRotation;
 
-            if (checkpoint != null && checkpoint.HasCheckpoint)
+            if (checkpoint != null)
             {
-                targetPosition = checkpoint.RecoveryPosition;
-                targetRotation = checkpoint.Rotation;
-                source = "checkpoint";
+                var selected = VehicleRecoveryPolicy.SelectRespawnSource(
+                    checkpoint.HasCheckpoint,
+                    checkpoint.HasCheckpoint
+                        ? PlanarDistance(transform.position, checkpoint.Position)
+                        : -1f,
+                    checkpoint.HasRespawnCandidate,
+                    checkpoint.HasRespawnCandidate
+                        ? PlanarDistance(transform.position, checkpoint.RespawnCandidatePosition)
+                        : -1f,
+                    checkpoint.RespawnCandidateAdvanceAllowed);
+                if (selected == VehicleRecoveryPolicy.RespawnSource.NearestTrackPoint)
+                {
+                    targetPosition = checkpoint.RespawnCandidateRecoveryPosition;
+                    targetRotation = checkpoint.RespawnCandidateRotation;
+                    source = "nearest-track-point";
+                }
+                else if (selected == VehicleRecoveryPolicy.RespawnSource.LastCheckpoint)
+                {
+                    targetPosition = checkpoint.RecoveryPosition;
+                    targetRotation = checkpoint.Rotation;
+                    source = "checkpoint";
+                }
             }
 
             // Teleport the physics body directly; using Transform.SetPositionAndRotation on
             // an interpolated dynamic Rigidbody can leave the physics pose/contact state one
             // simulation step behind the visual Transform.
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
             body.position = targetPosition;
             body.rotation = targetRotation;
+            // Rolling start facing track direction (never back to 000), plus a
+            // brief ghost window so respawning into traffic cannot instantly
+            // re-wedge the car. Nitro is not refilled or re-triggered here;
+            // the adapter is only notified to end any active boost cleanly.
+            var facing = targetRotation * Vector3.forward;
+            facing.y = 0f;
+            body.linearVelocity = facing.sqrMagnitude > 0.0001f
+                ? facing.normalized * VehicleRecoveryPolicy.RecoveryRollingSpeedMetersPerSecond
+                : Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            BeginGhost();
             ClearDriveInputs();
             stuckDriveSeconds = 0f;
+            wedgeSeconds = 0f;
+            flippedSeconds = 0f;
+            fallingSeconds = 0f;
+            offRoadBoggedSeconds = 0f;
+            RecoveryTriggered?.Invoke(reason);
             recoveryInputLockRemaining = VehicleRecoveryPolicy.PostRecoveryInputLockSeconds;
             DriftEnergy = 0f;
             if (config != null && nitroWasActive)
@@ -471,6 +659,13 @@ namespace Afareet.Vehicle
             Debug.Log(
                 $"AFAREET_UVEH012_RECOVERY reason={reason} source={source} " +
                 $"inputLock={VehicleRecoveryPolicy.PostRecoveryInputLockSeconds:0.00}s");
+        }
+
+        private static float PlanarDistance(Vector3 a, Vector3 b)
+        {
+            var dx = a.x - b.x;
+            var dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
         private void ClearDriveInputs()

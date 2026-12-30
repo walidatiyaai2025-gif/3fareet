@@ -27,7 +27,7 @@ namespace Afareet.UI
         // bottom edge and are TouchRowHeight tall. Bottom telemetry panels
         // must start above that row, never behind the driver's thumbs.
         public const float TouchRowBottom = 20f;
-        public const float TouchRowHeight = 76f;
+        public const float TouchRowHeight = 92f;
         public const float BottomPanelBottom = TouchRowBottom + TouchRowHeight + 16f;
 
         // Smallest acceptable touch target in reference units (~9mm on the
@@ -138,18 +138,25 @@ namespace Afareet.UI
             new(ReferenceWidth - EdgeMargin - 150f,
                 ReferenceHeight + PauseButtonTopOffset - PauseButtonHeight, 150f, PauseButtonHeight);
 
-        public static Rect SpeedPanelRect =>
-            new(ReferenceWidth - EdgeMargin - 230f, BottomPanelBottom, 230f, 105f);
+        // Single-owner telemetry (playtest declutter): speed + spirit live
+        // ONLY in the RacePolishHud gauge (bottom-right, above the touch
+        // row). ProductionRaceHud owns position/time/wrong-way only; the
+        // old duplicate speed/spirit panels here are gone. GaugeRect in
+        // PolishHudPolicy is the one speed/spirit rect.
+        public static Rect PhotoButtonRect =>
+            new(ReferenceWidth - EdgeMargin - 150f, 510f, 150f, 52f);
 
-        public static Rect SpiritPanelRect =>
-            new(EdgeMargin, BottomPanelBottom, 275f, 74f);
+        // Achievement/leaderboard toast: bottom-centre above the touch
+        // row, clear of the menu title, start lights and wrong-way banner.
+        public static Rect ToastRect =>
+            new(ReferenceWidth * .5f - 280f, BottomPanelBottom + 8f, 560f, 92f);
 
         // Touch clusters mirror PrototypeHud's button geometry.
         public static Rect LeftTouchClusterRect =>
-            new(24f, TouchRowBottom, 484f, TouchRowHeight);
+            new(24f, TouchRowBottom, 532f, TouchRowHeight);
 
         public static Rect RightTouchClusterRect =>
-            new(ReferenceWidth - 420f, TouchRowBottom, 396f, TouchRowHeight);
+            new(ReferenceWidth - 24f - 416f, TouchRowBottom, 416f, TouchRowHeight);
 
 
         // ---- Touch-button layout (device-video fix) ----
@@ -184,7 +191,9 @@ namespace Afareet.UI
         {
             if (float.IsNaN(usableWidth) || usableWidth < 320f)
                 usableWidth = 320f;
-            float[] preferred = { 92f, 92f, 132f, 132f, 112f, 132f, 148f };
+            // Steering targets enlarged (116x92): the old 92x76 buttons
+            // with a 21pt '<' glyph read as tiny/broken on device.
+            float[] preferred = { 116f, 116f, 132f, 132f, 112f, 132f, 148f };
             var gaps = TouchButtonGap * 5f; // 3 left + 2 right internal gaps
             var preferredTotal = gaps + TouchClusterCenterGap;
             foreach (var width in preferred) preferredTotal += width;
@@ -257,7 +266,7 @@ namespace Afareet.UI
             var rects = new[]
             {
                 PositionPanelRect, TimePanelRect, PauseButtonRect,
-                SpeedPanelRect, SpiritPanelRect,
+                PhotoButtonRect, ToastRect,
                 LeftTouchClusterRect, RightTouchClusterRect
             };
             for (var i = 0; i < rects.Length; i++)

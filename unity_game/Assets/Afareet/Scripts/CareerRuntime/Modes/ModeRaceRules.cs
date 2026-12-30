@@ -9,14 +9,16 @@ namespace Afareet.CareerRuntime.Modes
     /// decisions, championship cups, the daily event and economy maths.
     /// No UnityEngine dependency so EditMode tests cover all of it.
     ///
-    /// Economy balance (coins): base position reward stays the existing
-    /// 300/200/120/60 (+5/3/2/1 spirit). Longer/harder modes pay a bonus
-    /// on top: mode multiplier 1.0-1.6 plus +8% per stage difficulty step
-    /// above 1, so a Circuit win on Ring Road (difficulty 4) pays
-    /// 300 + round(300*(0.6+0.24)) = 552 total, while a Sprint win on
-    /// Cairo Night pays the plain 300. First garage upgrade costs 200-250
-    /// (one win), a full maxed car costs ~38k (a long-term sink), paints
-    /// 300-1800, daily event 250+streak, cup completion 800-2000.
+    /// Economy balance (coins): base position reward is
+    /// 320/240/160/100 (+5/3/2/1 spirit; StageEconomyPolicy, which
+    /// also owns stage gates and first-finish/star bonuses). Longer/
+    /// harder modes pay a bonus on top: mode multiplier 1.0-1.6 plus
+    /// +8% per stage difficulty step above 1, so a Circuit win on
+    /// Ring Road (difficulty 4) pays 320 + round(320*(0.6+0.24)) =
+    /// 589 total, while a Sprint win on Cairo Night pays the plain
+    /// 320. First garage upgrade costs 200-250 (one win), a full
+    /// maxed car costs ~38k (a long-term sink), paints 300-1800,
+    /// daily event 250+streak, cup completion 800-2000.
     /// </summary>
     public static class ModeRaceRules
     {

@@ -199,12 +199,19 @@ namespace Afareet.UI.Menu
             subtitle.color = MenuUiKit.AccentCyan;
             var wallet = MenuUiKit.CreateText(contentRoot, "Wallet",
                 new Vector2(0f, 214f), new Vector2(1100f, 36f), 21, FontStyle.Bold);
-            wallet.text =
-                $"{MenuUiKit.L("عملات", "COINS")} {PlayerProfileStore.Profile.Coins}   " +
-                $"{MenuUiKit.L("روح", "SPIRIT")} {PlayerProfileStore.Profile.Spirit}   " +
-                $"{MenuUiKit.L("نجوم", "STARS")} {StageCareerStore.TotalStarsForUnlock}   " +
-                $"{MenuUiKit.L("كؤوس", "TROPHIES")} {CareerModesStore.CupTrophies}   " +
-                $"{MenuUiKit.L("انتصارات", "WINS")} {CareerModesStore.TotalModeWins}";
+            // One logical line shaped once, so the Arabic wallet reads
+            // right-to-left with each amount beside its label.
+            wallet.text = MenuUiKit.L(
+                $"عملات {PlayerProfileStore.Profile.Coins}   " +
+                $"روح {PlayerProfileStore.Profile.Spirit}   " +
+                $"نجوم {StageCareerStore.TotalStarsForUnlock}   " +
+                $"كؤوس {CareerModesStore.CupTrophies}   " +
+                $"انتصارات {CareerModesStore.TotalModeWins}",
+                $"COINS {PlayerProfileStore.Profile.Coins}   " +
+                $"SPIRIT {PlayerProfileStore.Profile.Spirit}   " +
+                $"STARS {StageCareerStore.TotalStarsForUnlock}   " +
+                $"TROPHIES {CareerModesStore.CupTrophies}   " +
+                $"WINS {CareerModesStore.TotalModeWins}");
 
             AddButton(new Vector2(548f, 292f), new Vector2(132f, 56f),
                 MenuUiKit.ButtonAltColor, 20,
@@ -240,7 +247,8 @@ namespace Afareet.UI.Menu
             var right = -left;
             AddMenuButton(new Vector2(left, 120f),
                 MenuUiKit.L("العب الآن", "RACE"),
-                $"{mode.DisplayName(rtl)} — {StageCareerStore.SelectedStage.DisplayName(rtl)}",
+                RuntimeLocalization.Display(
+                    $"{mode.DisplayName(rtl)} — {StageCareerStore.SelectedStage.DisplayName(rtl)}"),
                 MenuUiKit.ButtonColor, () =>
                 {
                     AudioSettings.RequestUiSound(
@@ -267,7 +275,8 @@ namespace Afareet.UI.Menu
                 MenuUiKit.ButtonAltColor, () => Go(Screen.Garage));
             AddMenuButton(new Vector2(right, 8f),
                 MenuUiKit.L("محل الدهان", "PAINT SHOP"),
-                CareerModesStore.SelectedPaint.DisplayName(rtl),
+                RuntimeLocalization.Display(
+                    CareerModesStore.SelectedPaint.DisplayName(rtl)),
                 MenuUiKit.ButtonAltColor, () => Go(Screen.Paint));
             AddMenuButton(new Vector2(right, -104f),
                 MenuUiKit.L("حدث اليوم", "DAILY EVENT"),
@@ -275,8 +284,9 @@ namespace Afareet.UI.Menu
                     ? MenuUiKit.L(
                         $"خلصته النهاردة — سلسلة {CareerModesStore.DailyStreak} يوم",
                         $"DONE TODAY — {CareerModesStore.DailyStreak} DAY STREAK")
-                    : $"{dailyMode.DisplayName(rtl)} — {dailyStage.DisplayName(rtl)}  +" +
-                      $"{CareerModesStore.DailyRewardPreviewCoins(DateTime.UtcNow)}",
+                    : RuntimeLocalization.Display(
+                        $"{dailyMode.DisplayName(rtl)} — {dailyStage.DisplayName(rtl)}  +" +
+                        $"{CareerModesStore.DailyRewardPreviewCoins(DateTime.UtcNow)}"),
                 dailyDone ? MenuUiKit.ButtonAltColor : new Color(.55f, .32f, .02f, .96f),
                 () =>
                 {
@@ -339,12 +349,12 @@ namespace Afareet.UI.Menu
                 var name = MenuUiKit.CreateText(card.transform, "Name",
                     new Vector2(0f, 128f), new Vector2(cardWidth - 16f, 44f),
                     25, FontStyle.Bold);
-                name.text = mode.DisplayName(rtl);
+                name.text = RuntimeLocalization.Display(mode.DisplayName(rtl));
                 name.color = MenuUiKit.AccentGold;
                 var desc = MenuUiKit.CreateText(card.transform, "Desc",
                     new Vector2(0f, 52f), new Vector2(cardWidth - 24f, 96f),
                     17, FontStyle.Normal);
-                desc.text = mode.Description(rtl);
+                desc.text = RuntimeLocalization.Display(mode.Description(rtl));
                 desc.color = MenuUiKit.TextDim;
                 var facts = MenuUiKit.CreateText(card.transform, "Facts",
                     new Vector2(0f, -52f), new Vector2(cardWidth - 16f, 76f),
@@ -408,10 +418,11 @@ namespace Afareet.UI.Menu
                 var name = MenuUiKit.CreateText(row.transform, "Name",
                     new Vector2(rtl ? 300f : -300f, 30f), new Vector2(420f, 42f),
                     27, FontStyle.Bold);
-                name.text = cup.DisplayName(rtl) +
+                name.text = RuntimeLocalization.Display(
+                    cup.DisplayName(rtl) +
                     (CareerModesStore.HasCompletedCup(cup.Id)
-                        ? MenuUiKit.L("  ★ كسبته قبل كده", "  ★ WON BEFORE")
-                        : string.Empty);
+                        ? rtl ? "  ★ كسبته قبل كده" : "  ★ WON BEFORE"
+                        : string.Empty));
                 name.color = MenuUiKit.AccentGold;
                 var races = new List<string>();
                 foreach (var race in cup.Races)
@@ -421,7 +432,8 @@ namespace Afareet.UI.Menu
                 var detail = MenuUiKit.CreateText(row.transform, "Races",
                     new Vector2(rtl ? 300f : -300f, -22f), new Vector2(560f, 56f),
                     16, FontStyle.Normal);
-                detail.text = string.Join("  •  ", races);
+                detail.text = RuntimeLocalization.Display(
+                    string.Join("  •  ", races));
                 detail.color = MenuUiKit.TextDim;
                 var action = MenuUiKit.CreateText(row.transform, "Action",
                     new Vector2(rtl ? -380f : 380f, 0f), new Vector2(260f, 80f),
@@ -466,11 +478,13 @@ namespace Afareet.UI.Menu
                 var name = MenuUiKit.CreateText(row.transform, "Name",
                     new Vector2(rtl ? 360f : -360f, 18f), new Vector2(300f, 40f),
                     25, FontStyle.Bold);
-                name.text = GarageCatalog.TrackName(track, rtl);
+                name.text = RuntimeLocalization.Display(
+                    GarageCatalog.TrackName(track, rtl));
                 var effect = MenuUiKit.CreateText(row.transform, "Effect",
                     new Vector2(rtl ? 360f : -360f, -22f), new Vector2(340f, 34f),
                     16, FontStyle.Normal);
-                effect.text = GarageCatalog.TrackEffectSummary(track, rtl);
+                effect.text = RuntimeLocalization.Display(
+                    GarageCatalog.TrackEffectSummary(track, rtl));
                 effect.color = MenuUiKit.TextDim;
                 MenuUiKit.CreatePips(row.transform, level, GarageCatalog.MaxLevel,
                     MenuUiKit.AccentCyan, new Vector2(0f, 0f), 34f, 18f);
@@ -535,7 +549,7 @@ namespace Afareet.UI.Menu
                     new Color(paint.AccentR, paint.AccentG, paint.AccentB));
                 var name = MenuUiKit.CreateText(card.transform, "Name",
                     new Vector2(0f, -34f), new Vector2(232f, 36f), 19, FontStyle.Bold);
-                name.text = paint.DisplayName(rtl);
+                name.text = RuntimeLocalization.Display(paint.DisplayName(rtl));
                 var price = MenuUiKit.CreateText(card.transform, "Price",
                     new Vector2(0f, -66f), new Vector2(232f, 32f), 17, FontStyle.Bold);
                 price.text = selected

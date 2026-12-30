@@ -44,7 +44,7 @@ namespace Afareet.CareerRuntime.Modes
         public float TrafficScale { get; }
 
         /// <summary>Multiplier on the base position coin reward
-        /// (300/200/120/60). The part above 1.0 is paid as a mode bonus
+        /// (320/240/160/100). The part above 1.0 is paid as a mode bonus
         /// on top of the normal settlement, never instead of it.</summary>
         public double RewardMultiplier { get; }
 

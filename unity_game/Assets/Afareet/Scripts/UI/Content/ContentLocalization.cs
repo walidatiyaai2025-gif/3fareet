@@ -29,6 +29,11 @@ namespace Afareet.UI.Content
             ["quality_mid"] = "MEDIUM",
             ["quality_high"] = "HIGH",
             ["quality_ultra"] = "ULTRA",
+            ["quality_desc_low"] = "30 FPS, short shadows, less traffic — lightest on battery",
+            ["quality_desc_mid"] = "60 FPS, soft shadows, post FX, medium traffic",
+            ["quality_desc_high"] = "60 FPS, longer shadows, reflections, more traffic",
+            ["quality_desc_ultra"] = "60 FPS, maximum shadows, detail and traffic",
+            ["quality_auto_desc"] = "Picked for your device; drops a tier only if FPS stays low",
             ["audio_master"] = "MASTER VOLUME",
             ["audio_music"] = "MUSIC VOLUME",
             ["audio_sfx"] = "SFX VOLUME",
@@ -126,6 +131,11 @@ namespace Afareet.UI.Content
             ["quality_mid"] = "متوسطة",
             ["quality_high"] = "عالية",
             ["quality_ultra"] = "فائقة",
+            ["quality_desc_low"] = "30 إطار، ظلال قصيرة، مرور أقل — أخف على البطارية",
+            ["quality_desc_mid"] = "60 إطار، ظلال ناعمة، بوست-إفكتس، مرور متوسط",
+            ["quality_desc_high"] = "60 إطار، ظلال أطول، انعكاسات، مرور أكتر",
+            ["quality_desc_ultra"] = "60 إطار، أقصى ظلال وتفاصيل ومرور",
+            ["quality_auto_desc"] = "مختارة لجهازك؛ بتنزل درجة بس لو الإطارات فضلت واطية",
             ["audio_master"] = "الصوت الرئيسي",
             ["audio_music"] = "الموسيقى",
             ["audio_sfx"] = "المؤثرات الصوتية",
@@ -209,9 +219,21 @@ namespace Afareet.UI.Content
         public static IReadOnlyCollection<string> EnglishKeys => En.Keys;
         public static IReadOnlyCollection<string> ArabicKeys => Ar.Keys;
 
+        /// <summary>Display-ready string: Arabic shaped into RTL visual
+        /// order via the shared localization boundary
+        /// (<see cref="RuntimeLocalization.Display"/>); English unchanged.
+        /// Compose longer lines from <see cref="LogicalText"/> and shape
+        /// the whole line once instead of interpolating this result.</summary>
         public static string Text(string key) => Text(key, RuntimeLocalization.IsRtl);
 
-        public static string Text(string key, bool arabic)
+        public static string Text(string key, bool arabic) =>
+            RuntimeLocalization.Display(LogicalText(key, arabic));
+
+        /// <summary>Unshaped logical-order string, for composition only.</summary>
+        public static string LogicalText(string key) =>
+            LogicalText(key, RuntimeLocalization.IsRtl);
+
+        public static string LogicalText(string key, bool arabic)
         {
             var table = arabic ? Ar : En;
             if (table.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))

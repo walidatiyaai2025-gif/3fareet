@@ -44,11 +44,25 @@ namespace Afareet.UI.Content
             return instance;
         }
 
-        /// <summary>Queue a generic toast (leaderboard rank, etc.).</summary>
+        private const int MaxPendingToasts = 3;
+
+        /// <summary>Queue a generic toast (leaderboard rank, etc.).
+        /// One banner at a time, duplicates coalesced, queue capped so a
+        /// burst of unlocks cannot banner-spam the race.</summary>
         public static void EnqueueMessage(string title, string body)
         {
-            Pending.Enqueue(new Toast { Title = title, Body = body });
+            Enqueue(new Toast { Title = title, Body = body });
             EnsureInstance();
+        }
+
+        private static void Enqueue(Toast toast)
+        {
+            foreach (var pending in Pending)
+                if (pending.Title == toast.Title && pending.Body == toast.Body)
+                    return;
+            while (Pending.Count >= MaxPendingToasts)
+                Pending.Dequeue();
+            Pending.Enqueue(toast);
         }
 
         private void Awake()
@@ -56,8 +70,11 @@ namespace Afareet.UI.Content
             if (instance == null)
                 instance = this;
             var root = MenuUiKit.CreateCanvasRoot(transform, "Toast Canvas", 160);
+            // Bottom-centre above the touch row
+            // (RaceHudLayoutPolicy.ToastRect). At the old top-centre spot
+            // the banner covered the menu title / start lights.
             var image = MenuUiKit.CreateImage(
-                root, "Toast Card", new Vector2(0f, 300f),
+                root, "Toast Card", new Vector2(0f, -178f),
                 new Vector2(560f, 92f), new Color(.05f, .03f, .14f, .96f));
             card = image.rectTransform;
             MenuUiKit.CreateImage(
@@ -87,7 +104,7 @@ namespace Afareet.UI.Content
                 var definition = AchievementCatalog.Find(id);
                 if (definition == null)
                     continue;
-                Pending.Enqueue(new Toast
+                Enqueue(new Toast
                 {
                     Title = ContentLocalization.Text("achievement_unlocked"),
                     Body = ContentLocalization.Text(definition.NameKey)
@@ -103,7 +120,7 @@ namespace Afareet.UI.Content
                     slideFrom = Mathf.Max(
                         0f, slideFrom - Time.unscaledDeltaTime * 420f);
                     card.anchoredPosition =
-                        new Vector2(0f, 300f + slideFrom);
+                        new Vector2(0f, -178f - slideFrom);
                 }
                 if (Time.unscaledTime < shownUntil)
                     return;
@@ -116,7 +133,7 @@ namespace Afareet.UI.Content
             titleLabel.text = toast.Title;
             bodyLabel.text = toast.Body;
             slideFrom = 90f;
-            card.anchoredPosition = new Vector2(0f, 390f);
+            card.anchoredPosition = new Vector2(0f, -268f);
             card.gameObject.SetActive(true);
             shownUntil = Time.unscaledTime + 3.6f;
             Vehicle.AudioSettings.RequestUiClick();

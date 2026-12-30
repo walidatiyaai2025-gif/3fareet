@@ -280,8 +280,9 @@ namespace Afareet.UI.Content
                 if (rank > 0)
                 {
                     AchievementToastOverlay.EnqueueMessage(
-                        ContentLocalization.Text("leaderboard_rank") +
-                        "  #" + rank,
+                        RuntimeLocalization.Display(
+                            ContentLocalization.LogicalText("leaderboard_rank") +
+                            "  #" + rank),
                         LeaderboardStore.LastWasPersonalBest
                             ? ContentLocalization.Text("new_best")
                             : LeaderboardPolicy.FormatValue(
@@ -339,8 +340,9 @@ namespace Afareet.UI.Content
             tutorialPanel.gameObject.SetActive(show);
             if (!show)
                 return;
-            tutorialTitle.text = ContentLocalization.Text("tutorial_title") +
-                "  " + Mathf.Min((int)tutorial.Step + 1, 4) + "/4";
+            tutorialTitle.text = RuntimeLocalization.Display(
+                ContentLocalization.LogicalText("tutorial_title") +
+                "  " + Mathf.Min((int)tutorial.Step + 1, 4) + "/4");
             tutorialBody.text = ContentLocalization.Text(
                 tutorial.Step == TutorialStep.Steer &&
                 !ControlSettings.SteeringButtonsVisible

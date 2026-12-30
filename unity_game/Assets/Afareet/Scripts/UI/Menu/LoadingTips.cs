@@ -43,7 +43,9 @@ namespace Afareet.UI.Menu
             var tips = RuntimeLocalization.IsRtl ? ArabicTips : EnglishTips;
             var index = Mathf.Abs((int)(Time.realtimeSinceStartup / 7f)
                                   + CareerModesStore.TotalModeWins) % tips.Length;
-            return tips[index];
+            // Shaped at the shared localization boundary; English tips
+            // pass through unchanged.
+            return RuntimeLocalization.Display(tips[index]);
         }
     }
 }

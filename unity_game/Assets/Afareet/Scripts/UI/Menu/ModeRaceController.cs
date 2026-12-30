@@ -310,8 +310,8 @@ namespace Afareet.UI.Menu
             if (bannerTitle == null)
                 return;
             var rtl = RuntimeLocalization.IsRtl;
-            bannerTitle.text =
-                $"{mode.DisplayName(rtl)} — {stage.DisplayName(rtl)}";
+            bannerTitle.text = RuntimeLocalization.Display(
+                $"{mode.DisplayName(rtl)} — {stage.DisplayName(rtl)}");
             if (!string.IsNullOrEmpty(bannerFlash) &&
                 Time.unscaledTime < bannerFlashUntil)
             {
@@ -323,10 +323,13 @@ namespace Afareet.UI.Menu
             var lap = player != null
                 ? player.GetComponent<OneLapRaceTracker>()
                 : null;
-            var lapText = lap != null && mode.Laps > 1
-                ? MenuUiKit.L($"لفة {lap.CurrentLap}/{mode.Laps}",
-                              $"LAP {lap.CurrentLap}/{mode.Laps}")
+            // Logical lap fragment: shaped only as part of the whole
+            // banner line below, never interpolated pre-shaped.
+            var lapLogical = lap != null && mode.Laps > 1
+                ? rtl ? $"لفة {lap.CurrentLap}/{mode.Laps}"
+                      : $"LAP {lap.CurrentLap}/{mode.Laps}"
                 : string.Empty;
+            var lapText = RuntimeLocalization.Display(lapLogical);
             switch (mode.Id)
             {
                 case RaceModeId.TimeTrial:
@@ -344,12 +347,12 @@ namespace Afareet.UI.Menu
                     break;
                 case RaceModeId.Elimination:
                     bannerDetail.text = MenuUiKit.L(
-                        $"إقصاء بعد {Mathf.CeilToInt(eliminationTimer)} ثانية — باقي {AliveCount()}  {lapText}",
-                        $"ELIMINATION IN {Mathf.CeilToInt(eliminationTimer)}s — {AliveCount()} LEFT  {lapText}");
+                        $"إقصاء بعد {Mathf.CeilToInt(eliminationTimer)} ثانية — باقي {AliveCount()}  {lapLogical}",
+                        $"ELIMINATION IN {Mathf.CeilToInt(eliminationTimer)}s — {AliveCount()} LEFT  {lapLogical}");
                     break;
                 default:
                     bannerDetail.text = string.IsNullOrEmpty(lapText)
-                        ? mode.Description(rtl)
+                        ? RuntimeLocalization.Display(mode.Description(rtl))
                         : lapText;
                     break;
             }

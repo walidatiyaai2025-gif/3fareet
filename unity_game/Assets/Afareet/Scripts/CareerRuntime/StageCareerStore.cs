@@ -13,10 +13,15 @@ namespace Afareet.CareerRuntime
         public int NewBestStars { get; }
         public int BestStars { get; }
         public int TotalStarsForUnlock { get; }
+        /// <summary>First-finish / new-best-star bonus actually
+        /// granted for this result (0 if already claimed). The
+        /// results screen adds this to its earnings display so the
+        /// number shown always equals the number granted.</summary>
+        public int BonusCoinsGranted { get; }
 
         public StageResultSummary(
             string stageId, int position, int starsEarned, int newBestStars,
-            int bestStars, int totalStarsForUnlock)
+            int bestStars, int totalStarsForUnlock, int bonusCoinsGranted = 0)
         {
             StageId = stageId;
             Position = position;
@@ -24,6 +29,7 @@ namespace Afareet.CareerRuntime
             NewBestStars = newBestStars;
             BestStars = bestStars;
             TotalStarsForUnlock = totalStarsForUnlock;
+            BonusCoinsGranted = bonusCoinsGranted;
         }
     }
 
@@ -151,11 +157,27 @@ namespace Afareet.CareerRuntime
             EnsureLoaded();
             var definition = StageRegistry.FindOrDefault(stageId);
             var stars = PlayerProfileStore.StarsForPosition(position);
+            var runsBefore = state.RunsFor(definition.Id);
             state = state.RecordResult(definition.Id, position, stars, out var newBestStars);
             Save();
+            // Progression bonus (first finish / new best stars),
+            // granted through the same idempotent claim ledger as
+            // every other payout. Existing saves simply have no
+            // claim yet, so their next finish on a stage collects
+            // the star-improvement part; nothing is taken away.
+            var bonus = StageEconomyPolicy.StageResultBonusCoins(
+                runsBefore, newBestStars);
+            var bonusGranted = 0;
+            if (bonus > 0 && PlayerProfileStore.TryGrantBonus(
+                    StageEconomyPolicy.StageBonusClaimId(
+                        definition.Id, runsBefore, newBestStars,
+                        state.BestStarsFor(definition.Id)),
+                    bonus, 0))
+                bonusGranted = bonus;
             return new StageResultSummary(
                 definition.Id, position, stars, newBestStars,
-                state.BestStarsFor(definition.Id), TotalStarsForUnlock);
+                state.BestStarsFor(definition.Id), TotalStarsForUnlock,
+                bonusGranted);
         }
     }
 }

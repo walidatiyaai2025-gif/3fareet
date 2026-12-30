@@ -319,8 +319,11 @@ namespace Afareet.World
             Debug.Log("AFAREET_UART005_EDITOR_PREVIEW_MATERIAL_OVERRIDE production=false player-preserves-source-materials=true");
         }
 
+        private static readonly HashSet<string> MissingLogged = new(StringComparer.Ordinal);
+
         private static void Missing(string path)
         {
+            if (!MissingLogged.Add(path)) return;
             Debug.LogError($"AFAREET_UART005_AUTHORED_RESOURCE_MISSING path={path}");
         }
 

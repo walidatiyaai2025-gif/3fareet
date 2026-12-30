@@ -47,11 +47,23 @@ MobileRenderQualityController.TierChanged += b => ApplyBudget(b);
 
 ## Selection, override, guardrails
 
-- **Auto** (default): `DeviceTierPolicy` classifies by GPU family/model
-  (Adreno 710/720/730 → High, ≥735 → Ultra, 650–709 → High, 610–649 →
-  Medium; Mali G57/G68 → Medium, G77/G78 → High, G710+/Immortalis → Ultra),
-  capped by RAM floors (Ultra needs ≥8 GB, High ≥6 GB; <4 GB or shader
-  level <35 → Low). Unknown GPUs fall back to memory/shader thresholds.
+- **Auto** (default): `DeviceTierPolicy` parses the GPU model numerically
+  into bands (Adreno ≥735 → Ultra, 650–734 → High incl. the 710 target,
+  610–649 → Medium, <610 → Low; Mali G7xx/Immortalis-G715+ → Ultra,
+  G6xx/G77/G78 → High, G5xx/G52–G76 → Medium, G31/G51/G310 → Low;
+  Xclipse ≥900 → Ultra, ≥500 → High; Apple A17+/M → Ultra, A13–A16 →
+  High). RAM caps use **reported** usable RAM, not the marketed size
+  (4/6/8 GB phones report roughly 3.4–3.9 / 5.3–5.8 / 7.3–7.9 GB):
+  Ultra needs ≥7168 MB reported, High ≥5120 MB, and only <3072 MB or
+  shader level <35 is a hard Low floor. Unknown GPUs use a
+  conservative-but-not-Low heuristic over RAM/shader/graphics-memory/
+  refresh-rate/resolution: Medium by default, High only when several
+  signals agree, Low only on multiple weak signals. (Playtest fix:
+  the old 4096 MB floor made every marketed-4 GB phone Low, unlisted
+  Mali models such as G510/G520/G620 fell to Low, and 6/8 GB phones
+  could never hold High/Ultra.) Settings shows "Auto (Medium)" plus
+  the detected GPU/RAM/refresh and a per-tier description
+  (`QualityLabels.TierDescription` / `DetectedDeviceSummary`, EN/AR).
   This is only the starting estimate — sustained frame time is authoritative
   via the guardrails below, per `UNITY_DEVICE_TIERS.md`.
 - **Manual override** (persisted): settings UI calls
@@ -62,8 +74,11 @@ MobileRenderQualityController.TierChanged += b => ApplyBudget(b);
   deadband (over >1.08×, headroom <0.72×). Scale steps 0.05, down-cooldown
   0.5 s, up-cooldown 2 s (asymmetric hysteresis, no pumping). Hitches are
   clamped in the EMA so loading spikes don't crater resolution.
-- **Tier guardrails (Auto only)**: pinned at DRS floor and still over budget
-  for 4 s → step one tier down; pinned at ceiling with headroom for 12 s →
+- **Tier guardrails (Auto only)**: pinned at DRS floor with a **severe**
+  miss (smoothed frame time >1.35× budget, ≈44 FPS at a 60 target)
+  sustained for 8 s past a 6 s post-load/tier-apply grace → step one
+  tier down; marginal misses are absorbed by render scale alone and
+  never demote the tier. Pinned at ceiling with headroom for 12 s →
   step up, never above the auto-detected ceiling.
 
 ## Profiling / QA

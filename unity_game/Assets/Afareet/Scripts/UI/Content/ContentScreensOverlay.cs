@@ -343,7 +343,7 @@ namespace Afareet.UI.Content
                     Refresh();
                 });
             AddCycleRow(rightX, y -= step, "language",
-                rtl ? "العربية" : "ENGLISH",
+                rtl ? RuntimeLocalization.Display("العربية") : "ENGLISH",
                 () =>
                 {
                     RuntimeLocalization.SetLocale(rtl
@@ -362,8 +362,9 @@ namespace Afareet.UI.Content
 
             // Bottom row: name + tutorial replay.
             AddWideButton(new Vector2(leftX, -252f),
-                ContentLocalization.Text("player_name") + ": " +
-                LeaderboardStore.PlayerName,
+                RuntimeLocalization.Display(
+                    ContentLocalization.LogicalText("player_name") + ": " +
+                    LeaderboardStore.PlayerName),
                 ContentLocalization.Text("tap_to_edit"), StartNameEdit);
             AddWideButton(new Vector2(rightX, -252f),
                 ContentLocalization.Text("replay_tutorial"),
@@ -381,16 +382,26 @@ namespace Afareet.UI.Content
         private string QualityLabel()
         {
             if (QualitySettingsService.IsAuto)
-                return ContentLocalization.Text("auto");
+                // Show what Auto actually picked, e.g. "AUTO (MEDIUM)",
+                // instead of a bare AUTO the player cannot judge.
+                // Compose logical, shape whole line once (worker3 boundary).
+                return RuntimeLocalization.Display(
+                    ContentLocalization.LogicalText("auto") + " (" +
+                    ContentLocalization.LogicalText(
+                        QualityTierKey(MobileRenderQualityController.AutoCeilingTier)) +
+                    ")");
             return ContentLocalization.Text(
-                QualitySettingsService.ManualTier switch
-                {
-                    MobileRenderTier.Low => "quality_low",
-                    MobileRenderTier.Mid => "quality_mid",
-                    MobileRenderTier.Ultra => "quality_ultra",
-                    _ => "quality_high"
-                });
+                QualityTierKey(QualitySettingsService.ManualTier.Value));
         }
+
+        private static string QualityTierKey(MobileRenderTier tier) =>
+            tier switch
+            {
+                MobileRenderTier.Low => "quality_low",
+                MobileRenderTier.Mid => "quality_mid",
+                MobileRenderTier.Ultra => "quality_ultra",
+                _ => "quality_high"
+            };
 
         private void CycleQuality()
         {
@@ -414,6 +425,17 @@ namespace Afareet.UI.Content
                         break;
                 }
             }
+            status = QualitySettingsService.IsAuto
+                ? RuntimeLocalization.Display(
+                      QualityLabels.DetectedDeviceSummary(
+                          MobileRenderQualityController.DetectedDevice,
+                          MobileRenderQualityController.AutoCeilingTier,
+                          RuntimeLocalization.IsRtl)
+                      + " · " +
+                      ContentLocalization.LogicalText("quality_auto_desc"))
+                : ContentLocalization.Text(
+                      "quality_desc_" + QualitySettingsService.ManualTier.Value
+                          .ToString().ToLowerInvariant());
             Refresh();
         }
 
@@ -468,8 +490,9 @@ namespace Afareet.UI.Content
                 var name = MenuUiKit.CreateText(card.transform, "Name",
                     new Vector2(rtl ? 150f : -150f, 12f),
                     new Vector2(280f, 28f), 19, FontStyle.Bold);
-                name.text = (unlocked ? "★ " : string.Empty) +
-                            ContentLocalization.Text(definition.NameKey);
+                name.text = RuntimeLocalization.Display(
+                    (unlocked ? "★ " : string.Empty) +
+                    ContentLocalization.LogicalText(definition.NameKey));
                 name.color = unlocked ? MenuUiKit.AccentGold : Color.white;
                 var desc = MenuUiKit.CreateText(card.transform, "Desc",
                     new Vector2(rtl ? 150f : -150f, -14f),
@@ -482,7 +505,8 @@ namespace Afareet.UI.Content
                 var current = Mathf.Min(
                     definition.Progress(stats), definition.Target);
                 progress.text = unlocked
-                    ? ContentLocalization.Text("achievements") + " ★"
+                    ? RuntimeLocalization.Display(
+                        ContentLocalization.LogicalText("achievements") + " ★")
                     : FormatProgress(current) + " / " +
                       FormatProgress(definition.Target);
                 progress.color = unlocked
@@ -506,7 +530,8 @@ namespace Afareet.UI.Content
             var leftX = rtl ? 320f : -320f;
 
             AddWideButton(new Vector2(leftX, 196f),
-                stage.DisplayName(rtl), string.Empty, () =>
+                RuntimeLocalization.Display(stage.DisplayName(rtl)),
+                string.Empty, () =>
                 {
                     var index = StageRegistry.IndexOf(boardStageId);
                     boardStageId = StageRegistry.All[
@@ -514,7 +539,8 @@ namespace Afareet.UI.Content
                     Refresh();
                 });
             AddWideButton(new Vector2(-leftX, 196f),
-                mode.DisplayName(rtl), string.Empty, () =>
+                RuntimeLocalization.Display(mode.DisplayName(rtl)),
+                string.Empty, () =>
                 {
                     var modes = RaceModeCatalog.All;
                     var index = 0;
@@ -552,7 +578,7 @@ namespace Afareet.UI.Content
                 var name = MenuUiKit.CreateText(row.transform, "Name",
                     new Vector2(0f, 0f), new Vector2(520f, 30f), 20,
                     FontStyle.Bold);
-                name.text = entry.Name;
+                name.text = RuntimeLocalization.Display(entry.Name);
                 var value = MenuUiKit.CreateText(row.transform, "Value",
                     new Vector2(rtl ? -330f : 330f, 0f),
                     new Vector2(190f, 30f), 20, FontStyle.Bold);
@@ -561,8 +587,9 @@ namespace Afareet.UI.Content
             }
 
             AddWideButton(new Vector2(0f, -252f),
-                ContentLocalization.Text("player_name") + ": " +
-                LeaderboardStore.PlayerName,
+                RuntimeLocalization.Display(
+                    ContentLocalization.LogicalText("player_name") + ": " +
+                    LeaderboardStore.PlayerName),
                 ContentLocalization.Text("tap_to_edit"), StartNameEdit);
         }
 
@@ -594,7 +621,8 @@ namespace Afareet.UI.Content
         {
             var display = MenuUiKit.CreateText(contentRoot, "Name Draft",
                 new Vector2(0f, 196f), new Vector2(760f, 64f), 40, FontStyle.Bold);
-            display.text = nameDraft.Length == 0 ? "—" : nameDraft;
+            display.text = nameDraft.Length == 0
+                ? "—" : RuntimeLocalization.Display(nameDraft);
             display.color = MenuUiKit.AccentGold;
 
             const string keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";

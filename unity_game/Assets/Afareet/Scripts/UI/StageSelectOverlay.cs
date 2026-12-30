@@ -104,8 +104,8 @@ namespace Afareet.UI
             overlay.EnsureUi();
             overlay.selectPanel.SetActive(false);
             overlay.loadingPanel.SetActive(true);
-            overlay.loadingNameLabel.text =
-                definition.DisplayName(RuntimeLocalization.IsRtl);
+            overlay.loadingNameLabel.text = RuntimeLocalization.Display(
+                definition.DisplayName(RuntimeLocalization.IsRtl));
             if (overlay.loadingTipLabel != null)
                 overlay.loadingTipLabel.text = LoadingTips.TipForNow();
         }
@@ -136,8 +136,11 @@ namespace Afareet.UI
             if (loadingPanel != null && loadingPanel.activeSelf)
             {
                 var dots = 1 + (int)(Time.unscaledTime * 2f) % 3;
-                loadingLabel.text = RuntimeLocalization.Text("loading") +
-                                    new string('.', dots);
+                // Compose logically, shape once: the dots land on the
+                // left of the Arabic word, where RTL reading ends.
+                loadingLabel.text = RuntimeLocalization.Display(
+                    RuntimeLocalization.LogicalText("loading") +
+                    new string('.', dots));
             }
             if (selectPanel == null || !selectPanel.activeSelf)
                 return;
@@ -228,10 +231,10 @@ namespace Afareet.UI
         {
             var rtl = RuntimeLocalization.IsRtl;
             titleLabel.text = RuntimeLocalization.Text("select_stage");
-            walletLabel.text =
-                $"{RuntimeLocalization.Text("coins")} {PlayerProfileStore.Profile.Coins}   " +
-                $"{RuntimeLocalization.Text("stars")} {StageCareerStore.TotalStarsForUnlock}   " +
-                $"{RuntimeLocalization.Text("spirit")} {PlayerProfileStore.Profile.Spirit}";
+            walletLabel.text = RuntimeLocalization.Display(
+                $"{RuntimeLocalization.LogicalText("coins")} {PlayerProfileStore.Profile.Coins}   " +
+                $"{RuntimeLocalization.LogicalText("stars")} {StageCareerStore.TotalStarsForUnlock}   " +
+                $"{RuntimeLocalization.LogicalText("spirit")} {PlayerProfileStore.Profile.Spirit}");
             languageLabel.text = rtl ? "EN" : "AR";
             backLabel.text = RuntimeLocalization.Text("back");
             backButtonRect.gameObject.SetActive(canClose);
@@ -299,7 +302,7 @@ namespace Afareet.UI
             var nameLabel = CreateText(cardRect, "Name",
                 new Vector2(0f, -38f), new Vector2(CardWidth - 14f, 62f), 23,
                 FontStyle.Bold);
-            nameLabel.text = definition.DisplayName(rtl);
+            nameLabel.text = RuntimeLocalization.Display(definition.DisplayName(rtl));
             if (!unlocked)
                 nameLabel.color = new Color(.72f, .72f, .8f);
 
@@ -308,8 +311,8 @@ namespace Afareet.UI
             var difficultyLabel = CreateText(cardRect, "Difficulty",
                 new Vector2(0f, -112f), new Vector2(CardWidth - 16f, 30f), 16,
                 FontStyle.Bold);
-            difficultyLabel.text =
-                $"{RuntimeLocalization.Text("difficulty")} {definition.Difficulty}/5";
+            difficultyLabel.text = RuntimeLocalization.Display(
+                $"{RuntimeLocalization.LogicalText("difficulty")} {definition.Difficulty}/5");
             difficultyLabel.color = new Color(.75f, .8f, .95f);
 
             BuildStars(cardRect, bestStars, new Vector2(0f, -146f));
@@ -320,17 +323,17 @@ namespace Afareet.UI
             if (!unlocked)
             {
                 footer.color = new Color(1f, .55f, .45f);
-                footer.text =
-                    $"{RuntimeLocalization.Text("locked")}\n" +
-                    $"{RuntimeLocalization.Text("need_stars")} {definition.UnlockStars} " +
-                    $"{RuntimeLocalization.Text("or_coins")} {definition.UnlockCoins}";
+                footer.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("locked")}\n" +
+                    $"{RuntimeLocalization.LogicalText("need_stars")} {definition.UnlockStars} " +
+                    $"{RuntimeLocalization.LogicalText("or_coins")} {definition.UnlockCoins}");
             }
             else if (bestPosition > 0)
             {
                 footer.color = new Color(.65f, .95f, .75f);
-                footer.text =
-                    $"{RuntimeLocalization.Text("best")} #{bestPosition}  " +
-                    $"{RuntimeLocalization.Text("race_now")}";
+                footer.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("best")} #{bestPosition}  " +
+                    $"{RuntimeLocalization.LogicalText("race_now")}");
             }
             else
             {
@@ -490,12 +493,12 @@ namespace Afareet.UI
             {
                 AudioSettings.RequestUiSound(SoundBank.Id.UiError);
                 armedPurchaseStageId = null;
-                statusLabel.text =
-                    $"{RuntimeLocalization.Text("locked")}: " +
-                    $"{RuntimeLocalization.Text("need_stars")} " +
+                statusLabel.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("locked")}: " +
+                    $"{RuntimeLocalization.LogicalText("need_stars")} " +
                     $"{StageUnlockPolicy.MissingStars(definition, StageCareerStore.TotalStarsForUnlock)} " +
-                    $"{RuntimeLocalization.Text("or_coins")} {definition.UnlockCoins} " +
-                    $"({RuntimeLocalization.Text("not_enough_coins")})";
+                    $"{RuntimeLocalization.LogicalText("or_coins")} {definition.UnlockCoins} " +
+                    $"({RuntimeLocalization.LogicalText("not_enough_coins")})");
                 return;
             }
 
@@ -503,10 +506,10 @@ namespace Afareet.UI
             {
                 AudioSettings.RequestUiSound(SoundBank.Id.UiConfirm);
                 armedPurchaseStageId = definition.Id;
-                statusLabel.text =
+                statusLabel.text = RuntimeLocalization.Display(
                     $"{definition.DisplayName(RuntimeLocalization.IsRtl)} — " +
-                    $"{definition.UnlockCoins} {RuntimeLocalization.Text("coins")}. " +
-                    RuntimeLocalization.Text("tap_buy");
+                    $"{definition.UnlockCoins} {RuntimeLocalization.LogicalText("coins")}. " +
+                    RuntimeLocalization.LogicalText("tap_buy"));
                 return;
             }
 
@@ -516,9 +519,9 @@ namespace Afareet.UI
                 AudioSettings.RequestUiSound(SoundBank.Id.UiPurchase);
                 SoundBank.Play(SoundBank.Id.UnlockFanfare, .8f);
                 Refresh();
-                statusLabel.text =
-                    $"{RuntimeLocalization.Text("unlocked")}: " +
-                    definition.DisplayName(RuntimeLocalization.IsRtl);
+                statusLabel.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("unlocked")}: " +
+                    definition.DisplayName(RuntimeLocalization.IsRtl));
             }
             else
                 AudioSettings.RequestUiSound(SoundBank.Id.UiError);

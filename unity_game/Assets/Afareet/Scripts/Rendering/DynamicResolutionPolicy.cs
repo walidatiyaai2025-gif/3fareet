@@ -17,7 +17,11 @@ namespace Afareet.Rendering
     /// scale drops fast (protect frame rate), recovers slowly (avoid
     /// oscillation/pumping), and a whole-tier step only happens after the
     /// scale has been pinned at its floor/ceiling while still missing /
-    /// beating the budget for a sustained window. Tier steps are advisory:
+    /// beating the budget for a sustained window. A step DOWN additionally
+    /// requires a severe miss (see SevereOverBudgetRatio) sustained past
+    /// a post-load grace period: marginal misses are absorbed by render
+    /// scale alone, so Auto never drops a tier over a loading hitch, a
+    /// menu, or a few heavy corners. Tier steps are advisory:
     /// the controller only honours them in Auto mode and never steps above
     /// the auto-detected ceiling tier.
     /// </summary>
@@ -31,13 +35,25 @@ namespace Afareet.Rendering
         public const float HeadroomRatio = 0.72f;
         public const float ScaleDownCooldownSeconds = 0.5f;
         public const float ScaleUpCooldownSeconds = 2.0f;
-        public const float TierStepDownAfterSeconds = 4.0f;
+        // Sustained-severe window before a tier step down. Was 4 s at
+        // any over-budget level, which could demote Medium -> Low
+        // during one heavy stretch; now the miss must also be severe.
+        public const float TierStepDownAfterSeconds = 8.0f;
         public const float TierStepUpAfterSeconds = 12.0f;
+        // Step-down severity: smoothed frame time must exceed the
+        // budget by this factor (~44 FPS at a 60 target, ~22 at 30)
+        // while pinned at the scale floor. Between OverBudgetRatio
+        // and this, render scale alone handles the miss.
+        public const float SevereOverBudgetRatio = 1.35f;
+        // No tier-step timers accumulate during this window after a
+        // tier apply / scene load (shader compiles, streaming).
+        public const float TierStepGraceSeconds = 6.0f;
         private const float EmaAlpha = 0.08f;
 
         private float cooldownSeconds;
         private float pinnedAtFloorOverBudgetSeconds;
         private float pinnedAtCeilingWithHeadroomSeconds;
+        private float tierStepGraceSeconds;
 
         public DynamicResolutionPolicy(int targetFps, float initialScale, float minScale, float maxScale)
         {
@@ -71,6 +87,17 @@ namespace Afareet.Rendering
             CurrentScale = ClampScale(initialScale);
             SmoothedFrameMs = 0f;
             ResetTimers();
+            BeginGracePeriod();
+        }
+
+        /// <summary>Scene load / resume: freeze tier-step timers while
+        /// shaders compile and content streams in. Render scale keeps
+        /// adapting; only whole-tier steps wait.</summary>
+        public void BeginGracePeriod()
+        {
+            tierStepGraceSeconds = TierStepGraceSeconds;
+            pinnedAtFloorOverBudgetSeconds = 0f;
+            pinnedAtCeilingWithHeadroomSeconds = 0f;
         }
 
         public DynamicResolutionAction Tick(float frameMs, float deltaSeconds)
@@ -89,10 +116,15 @@ namespace Afareet.Rendering
             var atFloor = CurrentScale <= MinScale + 0.001f;
             var atCeiling = CurrentScale >= MaxScale - 0.001f;
 
-            pinnedAtFloorOverBudgetSeconds = overBudget && atFloor
-                ? pinnedAtFloorOverBudgetSeconds + deltaSeconds : 0f;
-            pinnedAtCeilingWithHeadroomSeconds = headroom && atCeiling
-                ? pinnedAtCeilingWithHeadroomSeconds + deltaSeconds : 0f;
+            tierStepGraceSeconds = Math.Max(0f, tierStepGraceSeconds - deltaSeconds);
+            var severeOverBudget =
+                SmoothedFrameMs > FrameBudgetMs * SevereOverBudgetRatio;
+            pinnedAtFloorOverBudgetSeconds =
+                severeOverBudget && atFloor && tierStepGraceSeconds <= 0f
+                    ? pinnedAtFloorOverBudgetSeconds + deltaSeconds : 0f;
+            pinnedAtCeilingWithHeadroomSeconds =
+                headroom && atCeiling && tierStepGraceSeconds <= 0f
+                    ? pinnedAtCeilingWithHeadroomSeconds + deltaSeconds : 0f;
 
             if (pinnedAtFloorOverBudgetSeconds >= TierStepDownAfterSeconds)
             {

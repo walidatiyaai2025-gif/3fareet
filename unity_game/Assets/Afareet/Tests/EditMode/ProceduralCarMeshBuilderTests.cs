@@ -162,6 +162,127 @@ namespace Afareet.Tests
             }
         }
 
+        // ---- Rear readability (playtest fix) ---------------------------
+
+        private static System.Collections.Generic.List<Vector3> SubmeshVertices(
+            Mesh mesh, int submesh)
+        {
+            var vertices = mesh.vertices;
+            var result = new System.Collections.Generic.List<Vector3>();
+            foreach (var index in mesh.GetTriangles(submesh))
+                result.Add(vertices[index]);
+            return result;
+        }
+
+        [Test]
+        public void HeroRearFasciaBandsExistAtEveryLod()
+        {
+            foreach (var lod in Lods)
+            {
+                var mesh = ProceduralCarMeshBuilder.BodyMesh(
+                    ProceduralCarMeshBuilder.CarStyle.HeroCoupe, lod);
+
+                // Continuous full-width light bar at the tail.
+                var tail = SubmeshVertices(
+                    mesh, ProceduralCarMeshBuilder.SubmeshTaillight);
+                var tailMinX = float.MaxValue;
+                var tailMaxX = float.MinValue;
+                var tailMinZ = float.MaxValue;
+                foreach (var v in tail)
+                {
+                    tailMinX = Mathf.Min(tailMinX, v.x);
+                    tailMaxX = Mathf.Max(tailMaxX, v.x);
+                    tailMinZ = Mathf.Min(tailMinZ, v.z);
+                }
+                Assert.That(tailMaxX - tailMinX, Is.GreaterThan(1.5f),
+                    $"{lod} light bar must span the tail");
+                Assert.That(tailMinZ, Is.LessThan(-2.13f), lod.ToString());
+
+                // White reverse lamps live on the headlight submesh at
+                // the rear, amber indicators on the accent submesh at
+                // the bar's outer ends.
+                var reverse = 0;
+                foreach (var v in SubmeshVertices(
+                             mesh, ProceduralCarMeshBuilder.SubmeshHeadlight))
+                    if (v.z < -2.1f) reverse++;
+                Assert.That(reverse, Is.GreaterThan(0),
+                    $"{lod} reverse lamps missing");
+                var indicators = 0;
+                foreach (var v in SubmeshVertices(
+                             mesh, ProceduralCarMeshBuilder.SubmeshAccent))
+                    if (v.z < -2.1f && Mathf.Abs(v.x) > .6f) indicators++;
+                Assert.That(indicators, Is.GreaterThan(0),
+                    $"{lod} indicator segments missing");
+
+                // Bright divider/diffuser edge spans the tail and the
+                // exhaust tips protrude past the diffuser face.
+                var trimMinX = float.MaxValue;
+                var trimMaxX = float.MinValue;
+                var trimMinZ = float.MaxValue;
+                foreach (var v in SubmeshVertices(
+                             mesh, ProceduralCarMeshBuilder.SubmeshBrightTrim))
+                {
+                    if (v.z > -2.0f) continue;
+                    trimMinX = Mathf.Min(trimMinX, v.x);
+                    trimMaxX = Mathf.Max(trimMaxX, v.x);
+                    trimMinZ = Mathf.Min(trimMinZ, v.z);
+                }
+                Assert.That(trimMaxX - trimMinX, Is.GreaterThan(1.4f),
+                    $"{lod} bright rear divider/edge missing");
+                Assert.That(trimMinZ, Is.LessThan(-2.26f),
+                    $"{lod} exhaust tips must protrude");
+            }
+        }
+
+        [Test]
+        public void HeroDeckTapersBehindTheHaunches()
+        {
+            foreach (var lod in Lods)
+            {
+                var mesh = ProceduralCarMeshBuilder.BodyMesh(
+                    ProceduralCarMeshBuilder.CarStyle.HeroCoupe, lod);
+                var haunch = 0f;
+                var tail = 0f;
+                foreach (var v in SubmeshVertices(
+                             mesh, ProceduralCarMeshBuilder.SubmeshPaint))
+                {
+                    if (v.z >= -1.55f && v.z <= -1.15f)
+                        haunch = Mathf.Max(haunch, Mathf.Abs(v.x));
+                    if (v.z < -2.05f)
+                        tail = Mathf.Max(tail, Mathf.Abs(v.x));
+                }
+                Assert.That(haunch, Is.GreaterThan(.94f),
+                    $"{lod} rear haunch must stay the widest point");
+                Assert.That(haunch - tail, Is.GreaterThan(.08f),
+                    $"{lod} deck must taper behind the haunches");
+            }
+        }
+
+        [Test]
+        public void WheelTyreBandAndSidewallRingReadFromBehind()
+        {
+            foreach (var lod in Lods)
+            {
+                var mesh = ProceduralCarMeshBuilder.WheelMesh(lod);
+                var tireMinX = float.MaxValue;
+                var tireMaxX = float.MinValue;
+                foreach (var v in SubmeshVertices(
+                             mesh, ProceduralCarMeshBuilder.WheelSubmeshTire))
+                {
+                    tireMinX = Mathf.Min(tireMinX, v.x);
+                    tireMaxX = Mathf.Max(tireMaxX, v.x);
+                }
+                Assert.That(tireMaxX - tireMinX, Is.GreaterThan(.315f),
+                    $"{lod} tyre band too narrow to read from behind");
+                var rimMaxX = float.MinValue;
+                foreach (var v in SubmeshVertices(
+                             mesh, ProceduralCarMeshBuilder.WheelSubmeshRim))
+                    rimMaxX = Mathf.Max(rimMaxX, v.x);
+                Assert.That(rimMaxX, Is.GreaterThan(.159f),
+                    $"{lod} sidewall ring must sit on the outer face");
+            }
+        }
+
         [Test]
         public void FactoryKeepsNamingContractAndWiresLodGroup()
         {

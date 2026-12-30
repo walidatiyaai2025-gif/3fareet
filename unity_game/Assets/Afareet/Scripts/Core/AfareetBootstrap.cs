@@ -412,10 +412,13 @@ namespace Afareet.Core
                 // ids derived from this settlement).
                 var modeSummary = modeController?.RecordOutcome(
                     position, finishTime, $"{nodeId}:{claimTicks}");
+                // Displayed earnings = every grant this settlement
+                // made (career + race + stage bonus + mode/cup/daily).
                 race.PublishResultsSummary(
                     position,
                     (modeController?.Mode?.RivalCount ?? 3) + 1,
-                    summary.CoinsGranted + (modeSummary?.BonusCoinsGranted ?? 0),
+                    summary.CoinsGranted + stageSummary.BonusCoinsGranted +
+                        (modeSummary?.BonusCoinsGranted ?? 0),
                     summary.SpiritGranted + (modeSummary?.BonusSpiritGranted ?? 0));
                 // Reward stingers after the finish stinger.
                 if (summary.CoinsGranted +
@@ -433,6 +436,7 @@ namespace Afareet.Core
                     $"stageBestStars={stageSummary.BestStars} " +
                     $"stageNewBestStars={stageSummary.NewBestStars} " +
                     $"totalStars={summary.TotalStars} coins=+{summary.CoinsGranted} " +
+                    $"stageBonus=+{stageSummary.BonusCoinsGranted} " +
                     $"spirit=+{summary.SpiritGranted} " +
                     $"unlock={summary.VehicleUnlockedId ?? "none"} " +
                     $"equipped={summary.EquippedVehicleId} " +

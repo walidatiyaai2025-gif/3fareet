@@ -41,8 +41,11 @@ namespace Afareet.Vehicle
             ArcadeCarConfig config, string equippedVehicleId)
         {
             var spirit = equippedVehicleId == "djinn_spirit";
-            var paint = spirit ? new Color(.015f, .28f, .36f) : new Color(.15f, .015f, .36f);
-            var accent = spirit ? new Color(.02f, .82f, 1f) : new Color(1f, .48f, .035f);
+            // Hero scheme: deep violet paint lifted enough to read as
+            // purple (not black) at night, with a true gold accent
+            // instead of the old orange-yellow blocks.
+            var paint = spirit ? new Color(.015f, .28f, .36f) : new Color(.21f, .045f, .44f);
+            var accent = spirit ? new Color(.02f, .82f, 1f) : new Color(1f, .72f, .18f);
             var car = Create("PLAYER HERO — AFAREET", position, rotation, paint, accent,
                 ProceduralCarMeshBuilder.CarStyle.HeroCoupe, parent, config, true);
             car.AcceptsPlayerInput = true;
@@ -57,7 +60,6 @@ namespace Afareet.Vehicle
             handling.Configure(
                 HandlingActivation.ProfileForEquippedVehicle(equippedVehicleId));
             handling.PhysicsAuthority = HandlingActivation.AuthorityEnabled;
-            car.RegisterHandlingAdapter(handling);
             Debug.Log(
                 "AFAREET_HANDLING_ACTIVE car=player class=" +
                 handling.Profile.Class +

@@ -317,14 +317,16 @@ namespace Afareet.CareerRuntime
             return replay ?? definitions[definitions.Count - 1];
         }
 
+        // Reward tables live in StageEconomyPolicy (pure, simulated
+        // by EditMode tests); these delegates keep the runtime API.
         public static int StarsForPosition(int position) =>
-            position <= 1 ? 3 : position == 2 ? 2 : position == 3 ? 1 : 0;
+            StageEconomyPolicy.StarsForPosition(position);
 
         public static int RaceCoinsForPosition(int position) =>
-            position <= 1 ? 300 : position == 2 ? 200 : position == 3 ? 120 : 60;
+            StageEconomyPolicy.RaceCoinsForPosition(position);
 
         public static int RaceSpiritForPosition(int position) =>
-            position <= 1 ? 5 : position == 2 ? 3 : position == 3 ? 2 : 1;
+            StageEconomyPolicy.RaceSpiritForPosition(position);
 
         private static double ClampMultiplier(double multiplier)
         {

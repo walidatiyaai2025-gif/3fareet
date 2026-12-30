@@ -21,6 +21,17 @@ namespace Afareet.World
         // street-kit props (lamps, barriers, buildings) are untouched.
         private static InstancedPropCollector props;
 
+        // One missing authored resource is hit by every segment/building;
+        // report each fallback category once per session instead of
+        // spamming an error per item (playtest red-text defect).
+        private static readonly HashSet<string> FallbackLogged = new();
+
+        private static void LogFallbackOnce(string category, string message)
+        {
+            if (FallbackLogged.Add(category))
+                Debug.LogError(message);
+        }
+
         private const int SegmentCount = 72;
         private const float EditorFallbackRadiusX = 92f;
         private const float EditorFallbackRadiusZ = 58f;
@@ -165,7 +176,7 @@ namespace Afareet.World
 
             if (!Application.isEditor)
             {
-                Debug.LogError($"AFAREET_UART005_PLAYER_PRIMITIVE_ROAD_FALLBACK_DISABLED segment={segmentIndex}");
+                LogFallbackOnce("road", $"AFAREET_UART005_PLAYER_PRIMITIVE_ROAD_FALLBACK_DISABLED segment={segmentIndex} furtherSegmentsSuppressed=true");
                 return;
             }
 
@@ -203,7 +214,7 @@ namespace Afareet.World
 
             if (!Application.isEditor)
             {
-                Debug.LogError($"AFAREET_UART005_PLAYER_PRIMITIVE_RAIL_FALLBACK_DISABLED segment={segmentIndex} side={side}");
+                LogFallbackOnce("rail", $"AFAREET_UART005_PLAYER_PRIMITIVE_RAIL_FALLBACK_DISABLED segment={segmentIndex} side={side} furtherSegmentsSuppressed=true");
                 return;
             }
 
@@ -241,7 +252,7 @@ namespace Afareet.World
 
             if (!Application.isEditor)
             {
-                Debug.LogError("AFAREET_UART005_PLAYER_PRIMITIVE_LAMP_FALLBACK_DISABLED");
+                LogFallbackOnce("lamp", "AFAREET_UART005_PLAYER_PRIMITIVE_LAMP_FALLBACK_DISABLED furtherLampsSuppressed=true");
                 return;
             }
 
@@ -262,7 +273,7 @@ namespace Afareet.World
 
             if (!Application.isEditor)
             {
-                Debug.LogError($"AFAREET_UART005_PLAYER_PRIMITIVE_BUILDING_FALLBACK_DISABLED seed={seed}");
+                LogFallbackOnce("building", $"AFAREET_UART005_PLAYER_PRIMITIVE_BUILDING_FALLBACK_DISABLED seed={seed} furtherBuildingsSuppressed=true");
                 return;
             }
 

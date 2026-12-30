@@ -11,8 +11,9 @@ namespace Afareet.UI.Polish
     /// Self-installing race HUD polish on its own canvas (sorting 55: above
     /// ProductionRaceHud 50, below the flow overlay 80). It does not edit
     /// the production HUD; it layers beside it:
-    ///  - animated speedometer (arc + needle + digital) with RPM bar and a
-    ///    pulsing nitro bar,
+    ///  - animated speedometer (arc + needle + digital): the ONE speed
+    ///    readout, plus the ONE spirit bar/percent (production HUD no
+    ///    longer duplicates either; RPM bar removed as clutter),
     ///  - position pop on overtake/loss, checkpoint split flash,
     ///  - wrong-way pulsing frame (the production banner stays the text),
     ///  - 3-2-1-GO start lights synced to RaceDirector.CountdownText with
@@ -44,7 +45,6 @@ namespace Afareet.UI.Polish
         private Image arcFill;
         private RectTransform needle;
         private Text digitalSpeed;
-        private Image rpmFill;
         private Image nitroFill;
         private Text nitroLabel;
         private float displayedKph;
@@ -154,18 +154,6 @@ namespace Afareet.UI.Polish
             digitalSpeed.text =
                 RaceHudLayoutPolicy.FormatSpeedKph(player.SpeedKph);
 
-            var rpm = PolishHudPolicy.Rpm01(player.SpeedKph,
-                Mathf.Max(0f, player.CurrentThrottleInput), player.NitroActive);
-            rpmFill.fillAmount = rpm;
-            var redline = PolishHudPolicy.RpmRedline(rpm);
-            rpmFill.color = redline
-                ? new Color(1f, 0.22f, 0.15f)
-                : new Color(1f, 0.72f, 0.15f);
-            rpmFill.transform.localScale = Vector3.one *
-                (redline && !ReducedMotion
-                    ? PolishHudPolicy.BarPulse(Time.unscaledTime, true) * 0.5f + 0.5f
-                    : 1f);
-
             var nitroReady = player.NitroEnergy >= 0.99f;
             nitroFill.fillAmount = Mathf.Clamp01(player.NitroEnergy);
             nitroFill.fillOrigin = RuntimeLocalization.IsRtl ? 1 : 0;
@@ -173,7 +161,11 @@ namespace Afareet.UI.Polish
                 (nitroReady || player.NitroActive) && !ReducedMotion);
             nitroFill.color = new Color(0.62f * pulse, 0.20f * pulse,
                 1f, 1f);
-            nitroLabel.text = RuntimeLocalization.Text("spirit") +
+            // The single SPIRIT percent readout in the whole HUD.
+            // Arabic shaping: Text() shapes the label only; the percent
+            // digits/% stay unshaped LTR after it (integration keep-both).
+            nitroLabel.text = RuntimeLocalization.Text("spirit") + "  " +
+                RaceHudLayoutPolicy.SpiritPercent(player.NitroEnergy) + "%" +
                 (nitroReady ? " !" : string.Empty);
         }
 
@@ -413,7 +405,8 @@ namespace Afareet.UI.Polish
             var stage = StageRegistry.Find(AfareetPostFxPass.CurrentStageId);
             minimapLabel.text = stage == null
                 ? string.Empty
-                : stage.DisplayName(RuntimeLocalization.IsRtl);
+                : RuntimeLocalization.Display(
+                    stage.DisplayName(RuntimeLocalization.IsRtl));
         }
 
         private void AddSegment(Vector2 from, Vector2 to)
@@ -489,10 +482,10 @@ namespace Afareet.UI.Polish
                 plate.Root.localScale = Vector3.one *
                     PolishHudPolicy.NameplateScale(distance);
                 var position = race.PositionOf(plate.Car);
-                plate.Label.text =
+                plate.Label.text = RuntimeLocalization.Display(
                     PolishHudPolicy.RivalName(plate.RivalIndex,
                         RuntimeLocalization.IsRtl) +
-                    (position > 0 ? "  P" + position : string.Empty);
+                    (position > 0 ? "  P" + position : string.Empty));
                 var textColor = plate.Label.color;
                 textColor.a = alpha;
                 plate.Label.color = textColor;
@@ -649,14 +642,12 @@ namespace Afareet.UI.Polish
             PolishUiKit.PlaceInParent(unit.rectTransform,
                 new Vector2(0f, -48f), new Vector2(120f, 22f));
 
-            rpmFill = BuildBar(gaugeRoot, "RPM", new Vector2(0f, -74f),
-                new Color(1f, 0.72f, 0.15f));
-            nitroFill = BuildBar(gaugeRoot, "Nitro", new Vector2(0f, -94f),
+            nitroFill = BuildBar(gaugeRoot, "Nitro", new Vector2(0f, -80f),
                 new Color(0.62f, 0.20f, 1f));
-            nitroLabel = PolishUiKit.Label(gaugeRoot, "Nitro Label", 14,
+            nitroLabel = PolishUiKit.Label(gaugeRoot, "Nitro Label", 16,
                 new Color(0.85f, 0.75f, 1f));
             PolishUiKit.PlaceInParent(nitroLabel.rectTransform,
-                new Vector2(0f, -94f), new Vector2(150f, 20f));
+                new Vector2(0f, -80f), new Vector2(160f, 22f));
         }
 
         private static Image BuildBar(Transform parent, string name,

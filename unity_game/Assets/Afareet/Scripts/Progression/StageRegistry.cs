@@ -117,7 +117,7 @@ namespace Afareet.Progression
                 NileCornicheId,
                 "\u0643\u0648\u0631\u0646\u064a\u0634 \u0627\u0644\u0646\u064a\u0644",
                 "Nile Corniche",
-                difficulty: 2, unlockStars: 2, unlockCoins: 800,
+                difficulty: 2, unlockStars: 1, unlockCoins: 400,
                 rivalPaceScale: 1.03f, trafficDensity: 0.80f,
                 builderTypeName: "Afareet.World.Stages.NileCornicheStage",
                 previewRoute: Route(
@@ -128,7 +128,7 @@ namespace Afareet.Progression
                 DowntownId,
                 "\u0648\u0633\u0637 \u0627\u0644\u0628\u0644\u062f",
                 "Downtown Cairo",
-                difficulty: 3, unlockStars: 5, unlockCoins: 2000,
+                difficulty: 3, unlockStars: 4, unlockCoins: 1000,
                 rivalPaceScale: 1.06f, trafficDensity: 1.30f,
                 builderTypeName: "Afareet.World.Stages.DowntownStage",
                 previewRoute: Route(
@@ -139,7 +139,7 @@ namespace Afareet.Progression
                 GizaId,
                 "\u0627\u0644\u0623\u0647\u0631\u0627\u0645\u0627\u062a \u0648\u0627\u0644\u062c\u064a\u0632\u0629",
                 "Pyramids of Giza",
-                difficulty: 3, unlockStars: 8, unlockCoins: 3500,
+                difficulty: 3, unlockStars: 7, unlockCoins: 2000,
                 rivalPaceScale: 1.06f, trafficDensity: 0.70f,
                 builderTypeName: "Afareet.World.Stages.GizaStage",
                 previewRoute: Route(
@@ -149,7 +149,7 @@ namespace Afareet.Progression
                 RingRoadId,
                 "\u0627\u0644\u0637\u0631\u064a\u0642 \u0627\u0644\u062f\u0627\u0626\u0631\u064a",
                 "Ring Road",
-                difficulty: 4, unlockStars: 12, unlockCoins: 6000,
+                difficulty: 4, unlockStars: 10, unlockCoins: 3000,
                 rivalPaceScale: 1.10f, trafficDensity: 1.50f,
                 builderTypeName: "Afareet.World.Stages.RingRoadStage",
                 previewRoute: Route(
@@ -199,7 +199,10 @@ namespace Afareet.Progression
     /// player's total stars reach its gate, or when its unlock was bought
     /// with coins (persisted in <see cref="StageCareerState"/>). Buying is
     /// the early-access path; stars remain the free path, so no stage can
-    /// soft-lock behind the wallet.
+    /// soft-lock behind the wallet. Gates were only ever lowered in the
+    /// playtest rebalance (see StageEconomyPolicy), so a save that had a
+    /// stage open under the old gates keeps it open: grandfathering is
+    /// structural, not a migration.
     /// </summary>
     public static class StageUnlockPolicy
     {

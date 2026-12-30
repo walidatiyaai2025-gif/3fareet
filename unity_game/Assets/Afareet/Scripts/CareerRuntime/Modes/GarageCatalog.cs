@@ -186,7 +186,7 @@ namespace Afareet.CareerRuntime.Modes
         public static readonly IReadOnlyList<PaintDefinition> All = new[]
         {
             new PaintDefinition(DefaultPaintId, "بنفسجي نص الليل", "MIDNIGHT VIOLET", 0,
-                .15f, .015f, .36f, 1f, .48f, .035f),
+                .21f, .045f, .44f, 1f, .72f, .18f),
             new PaintDefinition("nile_cyan", "سماوي النيل", "NILE CYAN", 300,
                 .015f, .28f, .36f, .02f, .82f, 1f),
             new PaintDefinition("sunset_copper", "نحاسي الغروب", "SUNSET COPPER", 300,

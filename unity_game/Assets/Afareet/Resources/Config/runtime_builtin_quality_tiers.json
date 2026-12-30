@@ -1,13 +1,13 @@
 {
   "schemaVersion": 2,
   "selection": {
-    "lowBelowSystemMemoryMb": 4096,
-    "highAtOrAboveSystemMemoryMb": 6144,
-    "lowBelowGraphicsMemoryMb": 1024,
+    "lowBelowSystemMemoryMb": 3072,
+    "highAtOrAboveSystemMemoryMb": 5120,
+    "lowBelowGraphicsMemoryMb": 512,
     "highAtOrAboveGraphicsMemoryMb": 2048,
     "lowBelowShaderLevel": 35,
     "highAtOrAboveShaderLevel": 45,
-    "ultraAtOrAboveSystemMemoryMb": 8192
+    "ultraAtOrAboveSystemMemoryMb": 7168
   },
   "low": {
     "targetFps": 30,

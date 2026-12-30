@@ -67,9 +67,12 @@ namespace Afareet.UI.Menu
             if (panel != null)
                 return;
             var root = MenuUiKit.CreateCanvasRoot(transform, "Photo Mode Canvas", 110);
+            // Top-right under pause (RaceHudLayoutPolicy.PhotoButtonRect:
+            // x 1106..1256, y 510..562 in 1280x720 reference). It used to
+            // sit top-left ON the minimap/position stack.
             openButtonRect = MenuUiKit.CreateButton(
-                root, "Photo Button", new Vector2(-548f, 196f),
-                new Vector2(132f, 52f), MenuUiKit.ButtonAltColor, 19,
+                root, "Photo Button", new Vector2(541f, 176f),
+                new Vector2(150f, 52f), MenuUiKit.ButtonAltColor, 19,
                 out var openLabel);
             openLabel.text = MenuUiKit.L("تصوير", "PHOTO");
             openButtonRect.gameObject.SetActive(false);

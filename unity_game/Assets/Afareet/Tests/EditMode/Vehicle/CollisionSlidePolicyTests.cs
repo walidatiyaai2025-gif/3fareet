@@ -46,7 +46,87 @@ namespace Afareet.Tests.Vehicle
             var result = CollisionSlidePolicy.ResolveScrape(25f, 3f, 0f, -1f);
             Assert.That(result.Applied, Is.True);
             Assert.That(result.VelocityX, Is.GreaterThan(24f));
-            Assert.That(result.VelocityZ, Is.EqualTo(0f).Within(.0001f));
+            // Into-wall component stripped, plus small separation along the
+            // normal (0,-1) so contact breaks instead of friction-locking.
+            Assert.That(result.VelocityZ, Is.EqualTo(
+                -CollisionSlidePolicy.ScrapeSeparationSpeedMetersPerSecond).Within(.0001f));
+        }
+
+        [Test]
+        public void Scrape_NoseInWedge_PushesBackAlongNormal()
+        {
+            // Pinned nose-in: no tangential speed, throttle holding it at 0.
+            var result = CollisionSlidePolicy.ResolveScrape(0f, 0.5f, 0f, -1f);
+            Assert.That(result.Applied, Is.True);
+            Assert.That(result.VelocityZ, Is.EqualTo(
+                -CollisionSlidePolicy.WedgePushbackSpeedMetersPerSecond).Within(.0001f));
+            Assert.That(result.Speed, Is.GreaterThan(1f));
+        }
+
+        [Test]
+        public void RetainedFloorRatio_SteeperAndSlowerHitsKeepLess()
+        {
+            var graze = CollisionSlidePolicy.RetainedFloorRatio(0f, 30f);
+            var angled = CollisionSlidePolicy.RetainedFloorRatio(0.7f, 30f);
+            var headOn = CollisionSlidePolicy.RetainedFloorRatio(1f, 30f);
+            Assert.That(graze, Is.GreaterThan(angled));
+            Assert.That(angled, Is.GreaterThan(headOn));
+            Assert.That(headOn, Is.EqualTo(
+                CollisionSlidePolicy.MinimumRetainedSpeedRatio).Within(.0001f));
+            Assert.That(CollisionSlidePolicy.RetainedFloorRatio(1f, 10f),
+                Is.LessThan(headOn));
+        }
+
+        [Test]
+        public void HeadOnAtSpeed_DeflectsSidewaysTowardSteer_NeverZeroes()
+        {
+            // 30 m/s dead head-on, steering right: must keep floor speed and
+            // gain a rightward (+X) component instead of bouncing straight back.
+            var right = CollisionSlidePolicy.ResolveImpact(0f, 30f, 0f, -1f, 0f, 1f, 1f);
+            Assert.That(right.Applied, Is.True);
+            Assert.That(right.Speed, Is.GreaterThanOrEqualTo(
+                30f * CollisionSlidePolicy.MinimumRetainedSpeedRatio - .001f));
+            Assert.That(right.VelocityX, Is.GreaterThan(1f));
+
+            var left = CollisionSlidePolicy.ResolveImpact(0f, 30f, 0f, -1f, 0f, 1f, -1f);
+            Assert.That(left.VelocityX, Is.LessThan(-1f));
+            Assert.That(left.Speed, Is.EqualTo(right.Speed).Within(.001f));
+        }
+
+        [Test]
+        public void LowSpeedTrueHeadOn_MayStop()
+        {
+            // Parking-speed head-on is the one hit allowed to kill momentum.
+            var result = CollisionSlidePolicy.ResolveImpact(0f, 4f, 0f, -1f, 0f, 1f, 1f);
+            Assert.That(result.Applied, Is.True);
+            Assert.That(result.Speed, Is.LessThan(1f));
+        }
+
+        [Test]
+        public void AngledHit_KeepsMoreThanHeadOnFloor()
+        {
+            // 45-degree hit at 30 m/s keeps well over the head-on floor.
+            var v = 30f / 1.41421356f;
+            var result = CollisionSlidePolicy.ResolveImpact(v, v, 0f, -1f, 0f, 1f, 0f);
+            Assert.That(result.Speed, Is.GreaterThan(30f * 0.5f));
+            Assert.That(result.Speed, Is.LessThanOrEqualTo(30f));
+        }
+
+        [Test]
+        public void AggregateNormal_CornerBisector_AndOppositeCancels()
+        {
+            var xs = new[] { 0f, -1f };
+            var zs = new[] { -1f, 0f };
+            Assert.That(CollisionSlidePolicy.AggregateNormal(xs, zs, 2, out var nx, out var nz),
+                Is.True);
+            Assert.That(nx, Is.EqualTo(-0.7071f).Within(.001f));
+            Assert.That(nz, Is.EqualTo(-0.7071f).Within(.001f));
+
+            var oppositeX = new[] { 1f, -1f };
+            var oppositeZ = new[] { 0f, 0f };
+            Assert.That(CollisionSlidePolicy.AggregateNormal(
+                oppositeX, oppositeZ, 2, out _, out _), Is.False);
+            Assert.That(CollisionSlidePolicy.AggregateNormal(xs, zs, 0, out _, out _), Is.False);
         }
 
         [Test]

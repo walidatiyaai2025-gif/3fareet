@@ -511,16 +511,16 @@ namespace Afareet.UI
                     SliderTrackWidth * AudioSettings.SfxVolumeSetting, 28f);
                 hapticsFill.sizeDelta = new Vector2(
                     SliderTrackWidth * HapticsSettings.Intensity, 28f);
-                muteLabel.text =
-                    $"{RuntimeLocalization.Text("mute")}  {OnOff(AudioSettings.Muted)}";
-                vehicleLabel.text =
-                    $"{RuntimeLocalization.Text("vehicle")}  {PlayerProfileStore.EquippedVehicleId}";
-                hapticsButtonLabel.text =
-                    $"{RuntimeLocalization.Text("haptics")}  {OnOff(HapticsSettings.Enabled)}";
-                qualityLabel.text =
-                    $"{RuntimeLocalization.Text("quality")}  {QualityText()}";
-                handlingLabel.text =
-                    $"{RuntimeLocalization.Text("handling")}  {OnOff(HandlingActivation.AuthorityEnabled)}";
+                muteLabel.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("mute")}  {OnOff(AudioSettings.Muted)}");
+                vehicleLabel.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("vehicle")}  {PlayerProfileStore.EquippedVehicleId}");
+                hapticsButtonLabel.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("haptics")}  {OnOff(HapticsSettings.Enabled)}");
+                qualityLabel.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("quality")}  {QualityText()}");
+                handlingLabel.text = RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("handling")}  {OnOff(HandlingActivation.AuthorityEnabled)}");
                 walletLabel.text = WalletText();
             }
 
@@ -539,25 +539,29 @@ namespace Afareet.UI
             var fieldSize = race.HasResultsSummary
                 ? race.ResultsFieldSize
                 : race.FieldSize;
-            positionLabel.text = fieldSize > 1
-                ? $"{RuntimeLocalization.Text("position")}  {finalPosition}/{fieldSize}"
-                : $"{RuntimeLocalization.Text("position")}  {finalPosition}";
-            timeLabel.text = $"{RuntimeLocalization.Text("time")}  {RaceHudLayoutPolicy.FormatRaceTime(race.FinishTime)}";
+            positionLabel.text = RuntimeLocalization.Display(fieldSize > 1
+                ? $"{RuntimeLocalization.LogicalText("position")}  {finalPosition}/{fieldSize}"
+                : $"{RuntimeLocalization.LogicalText("position")}  {finalPosition}");
+            timeLabel.text = RuntimeLocalization.Display(
+                $"{RuntimeLocalization.LogicalText("time")}  {RaceHudLayoutPolicy.FormatRaceTime(race.FinishTime)}");
             var starsEarned = PlayerProfileStore.StarsForPosition(finalPosition);
-            resultsStarsLabel.text =
-                $"{RuntimeLocalization.Text("stars_earned")}  {starsEarned}/3" +
-                (starsEarned == 0 ? $"\n{RuntimeLocalization.Text("top3_hint")}" : string.Empty);
+            resultsStarsLabel.text = RuntimeLocalization.Display(
+                $"{RuntimeLocalization.LogicalText("stars_earned")}  {starsEarned}/3" +
+                (starsEarned == 0 ? $"\n{RuntimeLocalization.LogicalText("top3_hint")}" : string.Empty));
             // Earnings first (what this race paid), wallet total second.
             resultsEarnedLabel.text = race.HasResultsSummary
-                ? $"{RuntimeLocalization.Text("earned")}  " +
-                  $"+{race.ResultsCoinsEarned} {RuntimeLocalization.Text("coins")}   " +
-                  $"+{race.ResultsSpiritEarned} {RuntimeLocalization.Text("spirit")}"
+                ? RuntimeLocalization.Display(
+                    $"{RuntimeLocalization.LogicalText("earned")}  " +
+                    $"+{race.ResultsCoinsEarned} {RuntimeLocalization.LogicalText("coins")}   " +
+                    $"+{race.ResultsSpiritEarned} {RuntimeLocalization.LogicalText("spirit")}")
                 : string.Empty;
-            resultsWalletLabel.text = $"{RuntimeLocalization.Text("total")}  {WalletText()}";
+            resultsWalletLabel.text = RuntimeLocalization.Display(
+                $"{RuntimeLocalization.LogicalText("total")}  {WalletLogical()}");
         }
 
+        // Logical fragment: callers shape the composed line once.
         private static string OnOff(bool value) =>
-            RuntimeLocalization.Text(value ? "on" : "off");
+            RuntimeLocalization.LogicalText(value ? "on" : "off");
 
         private static string QualityText()
         {
@@ -600,9 +604,12 @@ namespace Afareet.UI
         }
 
         private static string WalletText() =>
-            $"{RuntimeLocalization.Text("coins")} {PlayerProfileStore.Profile.Coins}   " +
-            $"{RuntimeLocalization.Text("spirit")} {PlayerProfileStore.Profile.Spirit}   " +
-            $"{RuntimeLocalization.Text("stars")} {PlayerProfileStore.Career.Stars}";
+            RuntimeLocalization.Display(WalletLogical());
+
+        private static string WalletLogical() =>
+            $"{RuntimeLocalization.LogicalText("coins")} {PlayerProfileStore.Profile.Coins}   " +
+            $"{RuntimeLocalization.LogicalText("spirit")} {PlayerProfileStore.Profile.Spirit}   " +
+            $"{RuntimeLocalization.LogicalText("stars")} {PlayerProfileStore.Career.Stars}";
 
         private static bool Contains(RectTransform rect, Vector2 screenPoint) =>
             rect != null && rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(rect, screenPoint, null);

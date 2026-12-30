@@ -18,6 +18,7 @@ namespace Afareet.UI
         private GUIStyle micro;
         private Texture2D purple;
         private Texture2D gold;
+        private Texture2D white;
         private Texture2D darkOverlay;
         private float canvasScale;
         private float canvasWidth;
@@ -57,6 +58,7 @@ namespace Afareet.UI
         {
             purple = Solid(new Color(.48f, .035f, .9f, .94f));
             gold = Solid(new Color(1f, .55f, .05f, .96f));
+            white = Solid(Color.white);
             darkOverlay = Solid(new Color(0f, 0f, .02f, .72f));
 
             if (Application.isMobilePlatform && SystemInfo.supportsGyroscope)
@@ -294,32 +296,29 @@ namespace Afareet.UI
 
         private void DrawTouchControls()
         {
-            var motionDriving = MotionDrivingActive;
-
             // Hybrid mode: motion steering/auto-cruise remains available, but the driver
             // always keeps explicit LEFT/RIGHT/GO controls. This avoids a hidden mode switch
             // and lets touch input override the sensor in the same frame.
             if (ControlSettings.SteeringButtonsVisible)
             {
-                DrawTouchButton(LeftRect(), "<", steerInput < 0f);
-                DrawTouchButton(RightRect(), ">", steerInput > 0f);
+                DrawSteerButton(LeftRect(), -1, steerInput < 0f);
+                DrawSteerButton(RightRect(), 1, steerInput > 0f);
             }
             DrawTouchButton(BrakeReverseRect(), RuntimeLocalization.Text("brake_rev"), brakeReverseInput);
             DrawTouchButton(RecoverRect(), RuntimeLocalization.Text("recover"), false);
             DrawTouchButton(DriftRect(), RuntimeLocalization.Text("drift"), player.IsDrifting);
-            // Live percent on the button itself + gold only while nitro is
-            // actually firing, so a press that cannot activate (too slow /
-            // cooldown / airborne) is visibly different from a real drain.
+            // Action label only: the spirit percent readout lives solely
+            // on the gauge (three SPIRIT readouts was playtest clutter).
+            // Gold only while nitro is actually firing, so a press that
+            // cannot activate is visibly different from a real drain.
+            // NOTE for Arabic shaping (worker3): label string unchanged.
             DrawTouchButton(NitroRect(),
-                $"{RuntimeLocalization.Text("spirit")}\n{RaceHudLayoutPolicy.SpiritPercent(player.NitroEnergy)}%",
+                RuntimeLocalization.Text("spirit"),
                 player.NitroActive);
             DrawTouchButton(ThrottleRect(), RuntimeLocalization.Text("go"), throttleInput > 0f);
 
-            micro.fontSize = 16;
-            GUI.Label(
-                new Rect(canvasWidth * .5f - 170f, canvasHeight - safeBottom - 42f, 340f, 24f),
-                motionDriving ? "HYBRID DRIVE • TILT + TOUCH" : "TOUCH DRIVE",
-                micro);
+            // No drive-mode caption: "HYBRID DRIVE" text was pure clutter
+            // over the road; the buttons themselves show the mode.
         }
 
         private void ApplyPointer(Vector2 point)
@@ -401,6 +400,37 @@ namespace Afareet.UI
         private Rect ThrottleRect() => Offset(touchLayout.Throttle);
 
         private Rect Offset(Rect rect) => new(rect.x + safeLeft + RaceHudLayoutPolicy.EdgeMargin, rect.y, rect.width, rect.height);
+
+        /// <summary>Steering button with a large drawn chevron instead of
+        /// a text glyph: '<' at the fitted 21pt in a wide box rendered
+        /// tiny/broken on device. Two rotated bars, ~52px tall, white on
+        /// purple / black on gold while held. Direction is physical
+        /// (left button points left) in both locales.</summary>
+        private void DrawSteerButton(Rect rect, int direction, bool active)
+        {
+            GUI.Box(rect, GUIContent.none, active ? activeButton : button);
+            var center = rect.center;
+            var armLength = 34f;
+            var thickness = 11f;
+            var tip = new Vector2(center.x + direction * 16f, center.y);
+            var previousColor = GUI.color;
+            GUI.color = active ? Color.black : Color.white;
+            foreach (var sign in new[] { -1f, 1f })
+            {
+                var end = new Vector2(center.x - direction * 14f,
+                    center.y + sign * 26f);
+                var mid = (tip + end) * .5f;
+                var angle = Mathf.Atan2(end.y - tip.y, end.x - tip.x) *
+                    Mathf.Rad2Deg;
+                var matrix = GUI.matrix;
+                GUIUtility.RotateAroundPivot(angle, mid);
+                GUI.DrawTexture(
+                    new Rect(mid.x - armLength * .5f, mid.y - thickness * .5f,
+                        armLength, thickness), white);
+                GUI.matrix = matrix;
+            }
+            GUI.color = previousColor;
+        }
 
         private void DrawTouchButton(Rect rect, string label, bool active)
         {

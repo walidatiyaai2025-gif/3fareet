@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Afareet.Rendering;
 using UnityEngine;
 
 namespace Afareet.UI
@@ -119,11 +120,40 @@ namespace Afareet.UI
             PlayerPrefs.Save();
         }
 
-        public static string Text(string key)
+        /// <summary>
+        /// Display-ready string for a standalone label: Arabic is shaped
+        /// into presentation forms in RTL visual order (see
+        /// <see cref="ArabicTextShaper"/>), English passes through
+        /// unchanged. Do NOT interpolate the result into a longer string
+        /// with numbers/names — fragment order would be wrong. Compose
+        /// with <see cref="LogicalText"/> and shape the whole line once
+        /// via <see cref="Display"/>.
+        /// </summary>
+        public static string Text(string key) => Text(key, IsRtl);
+
+        public static string Text(string key, bool arabic) =>
+            ArabicTextShaper.Shape(LogicalText(key, arabic));
+
+        /// <summary>Unshaped logical-order string, for composition only.
+        /// Never assign this directly to a label.</summary>
+        public static string LogicalText(string key) =>
+            LogicalText(key, IsRtl);
+
+        public static string LogicalText(string key, bool arabic)
         {
-            var table = IsRtl ? Ar : En;
+            var table = arabic ? Ar : En;
             return table.TryGetValue(key, out var value) ? value : key;
         }
+
+        /// <summary>
+        /// Shapes one composed logical-order line (catalog names, numbers
+        /// and Latin words embedded in Arabic included) for display.
+        /// This is the single display boundary for every string that does
+        /// not come from a localization table — stage/mode/paint names,
+        /// rival names, tips — so no screen shapes text on its own.
+        /// </summary>
+        public static string Display(string logical) =>
+            ArabicTextShaper.Shape(logical);
 
         private static AfareetLocale Detect()
         {

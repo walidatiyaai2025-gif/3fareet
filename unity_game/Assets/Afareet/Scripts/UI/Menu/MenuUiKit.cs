@@ -132,8 +132,14 @@ namespace Afareet.UI.Menu
             RectTransformUtility.RectangleContainsScreenPoint(rect, screenPoint, null);
 
         /// <summary>Localised string picker: Arabic when the runtime locale
-        /// is Arabic, English otherwise.</summary>
+        /// is Arabic, English otherwise. The Arabic argument is a complete
+        /// logical-order line (interpolated numbers/names included) and is
+        /// shaped into RTL visual order here, at the shared boundary, so
+        /// callers never shape text themselves. Pass logical text only —
+        /// never an already-shaped RuntimeLocalization.Text result.</summary>
         public static string L(string arabic, string english) =>
-            RuntimeLocalization.IsRtl ? arabic : english;
+            RuntimeLocalization.IsRtl
+                ? RuntimeLocalization.Display(arabic)
+                : english;
     }
 }

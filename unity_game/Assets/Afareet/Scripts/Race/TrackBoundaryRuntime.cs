@@ -48,7 +48,36 @@ namespace Afareet.Race
 
     public static class TrackBoundaryRuntimeBuilder
     {
-        public static IReadOnlyList<BoxCollider> BuildEdges(TrackRuntime track, Transform parent, float roadHalfWidth = 7f, float edgeHeight = 1.4f, float edgeThickness = .45f)
+        // Invisible guide walls must slide, not trap: near-frictionless with
+        // Minimum combine (same character as the car slide material), so a
+        // scrape along the barrier keeps tangential momentum and the
+        // CollisionSlidePolicy separation pushback can break contact.
+        // Default height 1.6m so a bouncing car cannot hop the barrier onto
+        // the sidewalk/void; segment boxes overlap by their thickness so
+        // sharp corners have no gap to wedge into or slip through.
+        private static PhysicsMaterial guideMaterial;
+
+        public static PhysicsMaterial GuideMaterial
+        {
+            get
+            {
+                if (guideMaterial == null)
+                {
+                    guideMaterial = new PhysicsMaterial("AfareetTrackGuideSlide")
+                    {
+                        dynamicFriction = 0.05f,
+                        staticFriction = 0.05f,
+                        bounciness = 0f,
+                        frictionCombine = PhysicsMaterialCombine.Minimum,
+                        bounceCombine = PhysicsMaterialCombine.Minimum
+                    };
+                }
+
+                return guideMaterial;
+            }
+        }
+
+        public static IReadOnlyList<BoxCollider> BuildEdges(TrackRuntime track, Transform parent, float roadHalfWidth = 7f, float edgeHeight = 1.6f, float edgeThickness = .45f)
         {
             if (track == null) throw new ArgumentNullException(nameof(track));
             if (parent == null) throw new ArgumentNullException(nameof(parent));
@@ -93,8 +122,10 @@ namespace Afareet.Race
             obj.transform.SetParent(parent, false);
             obj.transform.SetPositionAndRotation(position, rotation);
             var collider = obj.AddComponent<BoxCollider>();
-            collider.size = new Vector3(thickness, height, length + .25f);
+            // Overlap neighbours by the wall thickness: no corner gaps.
+            collider.size = new Vector3(thickness, height, length + thickness);
             collider.isTrigger = false;
+            collider.sharedMaterial = GuideMaterial;
             return collider;
         }
     }

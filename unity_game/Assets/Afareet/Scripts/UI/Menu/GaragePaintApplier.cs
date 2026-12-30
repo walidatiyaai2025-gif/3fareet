@@ -84,7 +84,8 @@ namespace Afareet.UI.Menu
                             : null;
                     SetMaterialColor(clones[0], bodyColor, 0.22f);
                     if (clones.Length > 3)
-                        SetMaterialColor(clones[3], accentColor, 1.9f);
+                        // Matches MaterialLibrary.CarAccentEmissive.
+                        SetMaterialColor(clones[3], accentColor, 1.15f);
                 }
                 renderer.sharedMaterials = clones;
             }

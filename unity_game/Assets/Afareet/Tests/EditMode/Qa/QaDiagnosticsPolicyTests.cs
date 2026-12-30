@@ -94,5 +94,14 @@ namespace Afareet.Tests.Qa
             Assert.That(line, Does.Contain("Cairo \\\"Night\\\""));
             Assert.That(line, Does.EndWith("}"));
         }
+
+        [Test]
+        public void DeveloperConsoleHiddenInNormalAndTrialPlay()
+        {
+            // Red bottom-left playtest text = Unity dev console.
+            Assert.IsFalse(AfareetLog.DeveloperConsoleVisible(false, false));
+            Assert.IsTrue(AfareetLog.DeveloperConsoleVisible(true, false));
+            Assert.IsTrue(AfareetLog.DeveloperConsoleVisible(false, true));
+        }
     }
 }

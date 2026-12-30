@@ -51,8 +51,10 @@ namespace Afareet.World
 
         public static Material CarDarkTrim()
         {
+            // Lifted off near-black: diffuser/valance/arch wells must
+            // separate from the road and the tyre at night.
             var p = RuntimeMaterials.LitParams.Create(
-                "CarDarkTrim", new Color(.014f, .014f, .022f), .35f, .55f);
+                "CarDarkTrim", new Color(.035f, .035f, .05f), .35f, .55f);
             p.AlbedoMap = ProceduralTextures.Weave();
             p.Tiling = new Vector2(6f, 6f);
             p.UseVertexColor = true;
@@ -63,7 +65,9 @@ namespace Afareet.World
         {
             var p = RuntimeMaterials.LitParams.Create(
                 $"CarAccentEmissive_{Hex(accent)}", accent, .25f, .9f);
-            p.Emission = 1.9f;
+            // Accent is a pinstripe/indicator emitter, not a floodlight:
+            // 1.9 turned every accent panel into a glowing block.
+            p.Emission = 1.15f;
             p.UseVertexColor = true;
             return RuntimeMaterials.Lit(p);
         }
@@ -115,8 +119,10 @@ namespace Afareet.World
 
         public static Material CarTire()
         {
+            // Dark grey, not black: the rear tyres must read against
+            // the asphalt and the arch well from the chase camera.
             var p = RuntimeMaterials.LitParams.Create(
-                "CarTire", new Color(.009f, .009f, .013f), .05f, .38f);
+                "CarTire", new Color(.05f, .05f, .06f), .05f, .5f);
             p.AlbedoMap = ProceduralTextures.Weave();
             p.Tiling = new Vector2(10f, 3f);
             p.UseVertexColor = true;
@@ -127,7 +133,7 @@ namespace Afareet.World
         {
             var p = RuntimeMaterials.LitParams.Create(
                 hero ? "CarRimHero" : "CarRimRival",
-                hero ? new Color(.55f, .34f, .08f) : new Color(.32f, .34f, .38f),
+                hero ? new Color(.62f, .42f, .12f) : new Color(.32f, .34f, .38f),
                 .9f, .82f);
             p.AlbedoMap = ProceduralTextures.BrushedMetal();
             p.Clearcoat = .4f;

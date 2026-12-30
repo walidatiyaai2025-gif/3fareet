@@ -37,9 +37,14 @@ namespace Afareet.Editor
         }
 
         /// <summary>
-        /// Produces a unified ARM64 development APK from the current code/content snapshot
+        /// Produces a unified ARM64 trial APK from the current code/content snapshot
         /// without claiming production visual or device-evidence readiness. Production
         /// Android remains fail-closed through BuildAndroid().
+        /// Deliberately NOT BuildOptions.Development: a development player
+        /// renders Unity's red error console bottom-left over gameplay
+        /// (playtest defect). The AFAREET_EXPERIMENTAL_APK define + the
+        /// explicit build-context scope keep the experimental fallbacks;
+        /// QA diagnostics remain available via PlayerPrefs opt-in.
         /// </summary>
         public static void BuildAndroidExperimental()
         {
@@ -52,7 +57,7 @@ namespace Afareet.Editor
                 Build(
                     BuildTarget.Android,
                     "Builds/Android/afareet-unity3d-experimental.apk",
-                    BuildOptions.Development,
+                    BuildOptions.None,
                     new[] { "AFAREET_EXPERIMENTAL_APK" }
                 );
             }
