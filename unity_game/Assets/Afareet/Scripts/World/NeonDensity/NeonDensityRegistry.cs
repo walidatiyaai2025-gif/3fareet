@@ -126,7 +126,7 @@ namespace Afareet.World.NeonDensity
             for (int i = 0; i < chunkCount; i++)
             {
                 batches[i] = new EnvironmentMeshBatch();
-                centres[i] = route.Sample((i + .5f) * chunkLength).Position;
+                centres[i] = route.SampleAt((i + .5f) * chunkLength).Position;
             }
             EnvironmentMeshBatch BatchAt(float arc) =>
                 batches[Mathf.Clamp((int)(arc / chunkLength), 0, chunkCount - 1)];
@@ -145,7 +145,7 @@ namespace Afareet.World.NeonDensity
                     float a = arc + (side > 0f ? 0f : budget.StorefrontSpacing * .5f);
                     if (a >= route.Length) continue;
                     if (!NeonDensityPolicy.Keep(seed, index, .97f, 71)) { index++; continue; }
-                    var s = route.Sample(a);
+                    var s = route.SampleAt(a);
                     // Varied setback so the street wall steps in/out
                     // instead of one flat slab line.
                     float setback = 4.1f + 1.1f *
@@ -164,7 +164,7 @@ namespace Afareet.World.NeonDensity
                 Vector3[] lastAnchors = null; float lastPoleArc = -999f;
                 for (float arc = 6f; arc < route.Length; arc += 11f, index++)
                 {
-                    var s = route.Sample(arc);
+                    var s = route.SampleAt(arc);
                     float side = index % 2 == 0 ? 1f : -1f;
                     if (NeonDensityPolicy.Keep(seed, index, budget.PropKeep01, 72))
                     {
@@ -188,7 +188,7 @@ namespace Afareet.World.NeonDensity
                                 NeonStreetProps.Cone(BatchAt(arc), collector,
                                     SideFrame(s, side, half + .55f));
                                 NeonStreetProps.Cone(BatchAt(arc), collector,
-                                    SideFrame(route.Sample(arc + 2.2f), side, half + .55f));
+                                    SideFrame(route.SampleAt(arc + 2.2f), side, half + .55f));
                             }
                             else if (roll < .88f) NeonStreetProps.BusStop(BatchAt(arc), collector, f, seed, index);
                             else NeonStreetProps.TrafficLight(BatchAt(arc), collector, f,
@@ -221,7 +221,7 @@ namespace Afareet.World.NeonDensity
                 {
                     if (!NeonDensityPolicy.Keep(seed, index * 2 + (side > 0f ? 0 : 1), .8f, 75))
                         continue;
-                    var s = route.Sample(arc);
+                    var s = route.SampleAt(arc);
                     // Car forward = travel direction on its side of road.
                     var right = s.Tangent * side;
                     var forward = Vector3.Cross(right, Vector3.up);
@@ -242,7 +242,7 @@ namespace Afareet.World.NeonDensity
                 for (float arc = budget.BillboardEveryMeters * .6f;
                      arc < route.Length; arc += budget.BillboardEveryMeters, index++)
                 {
-                    var s = route.Sample(arc);
+                    var s = route.SampleAt(arc);
                     float side = index % 2 == 0 ? 1f : -1f;
                     var size = (NeonBillboardBuilder.Size)
                         NeonDensityPolicy.Pick(seed, index, 3, 76);
@@ -258,7 +258,7 @@ namespace Afareet.World.NeonDensity
                 for (float arc = budget.GantryEveryMeters * .5f;
                      arc < route.Length; arc += budget.GantryEveryMeters, index++)
                 {
-                    var s = route.Sample(arc);
+                    var s = route.SampleAt(arc);
                     var frame = new NeonFrame(s.Position, s.SideRight, s.Tangent);
                     if (index % 3 == 2)
                         NeonStructures.Arch(BatchAt(arc), frame, half, seed, index);
@@ -339,7 +339,7 @@ namespace Afareet.World.NeonDensity
                 Length = cumulative[segments];
             }
 
-            public Sample Sample(float arc)
+            public Sample SampleAt(float arc)
             {
                 if (Length <= 0f) return new Sample(points[0], Vector3.forward);
                 arc = closed ? Mathf.Repeat(arc, Length)
