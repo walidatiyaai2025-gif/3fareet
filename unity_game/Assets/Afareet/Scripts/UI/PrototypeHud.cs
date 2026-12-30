@@ -1,4 +1,5 @@
 using Afareet.Race;
+using Afareet.UI.Content;
 using Afareet.UI.Menu;
 using Afareet.Vehicle;
 using Afareet.Vehicle.Handling;
@@ -146,6 +147,12 @@ namespace Afareet.UI
 
         private void ApplyMotionControls()
         {
+            // Content settings: TouchOnly ignores gyro steering entirely.
+            if (!ControlSettings.TiltSteeringAllowed)
+            {
+                InvalidateMotionCalibration();
+                return;
+            }
             if (!MotionDrivingAvailable)
             {
                 InvalidateMotionCalibration();
@@ -169,8 +176,10 @@ namespace Afareet.UI
                 motionBaselineAttitude,
                 currentAttitude);
 
-            var tiltSteerTarget = MobileDriveInputPolicy.ResolveSteeringWheelInput(
-                steeringWheelDegrees);
+            var tiltSteerTarget = ControlSettings.ApplySensitivity(
+                MobileDriveInputPolicy.ResolveSteeringWheelInput(
+                    steeringWheelDegrees),
+                ControlSettings.TiltSensitivity);
 
             // Motion controls steer only. Forward/back phone movement is intentionally not
             // a throttle axis; neutral hands-free cruise remains available and GO is the
@@ -290,8 +299,11 @@ namespace Afareet.UI
             // Hybrid mode: motion steering/auto-cruise remains available, but the driver
             // always keeps explicit LEFT/RIGHT/GO controls. This avoids a hidden mode switch
             // and lets touch input override the sensor in the same frame.
-            DrawTouchButton(LeftRect(), "<", steerInput < 0f);
-            DrawTouchButton(RightRect(), ">", steerInput > 0f);
+            if (ControlSettings.SteeringButtonsVisible)
+            {
+                DrawTouchButton(LeftRect(), "<", steerInput < 0f);
+                DrawTouchButton(RightRect(), ">", steerInput > 0f);
+            }
             DrawTouchButton(BrakeReverseRect(), RuntimeLocalization.Text("brake_rev"), brakeReverseInput);
             DrawTouchButton(RecoverRect(), RuntimeLocalization.Text("recover"), false);
             DrawTouchButton(DriftRect(), RuntimeLocalization.Text("drift"), player.IsDrifting);
@@ -315,8 +327,8 @@ namespace Afareet.UI
             // ApplyMotionControls runs before pointer processing each frame. Therefore these
             // explicit touch controls are a deterministic immediate override while tilt keeps
             // working whenever the driver releases the buttons.
-            if (LeftRect().Contains(point)) { leftTouchHeld = true; steerInput = MobileDriveInputPolicy.ResolveTouchSteer(-1f); }
-            if (RightRect().Contains(point)) { rightTouchHeld = true; steerInput = MobileDriveInputPolicy.ResolveTouchSteer(1f); }
+            if (ControlSettings.SteeringButtonsVisible && LeftRect().Contains(point)) { leftTouchHeld = true; steerInput = ControlSettings.ApplySensitivity(MobileDriveInputPolicy.ResolveTouchSteer(-1f), ControlSettings.TouchSensitivity); }
+            if (ControlSettings.SteeringButtonsVisible && RightRect().Contains(point)) { rightTouchHeld = true; steerInput = ControlSettings.ApplySensitivity(MobileDriveInputPolicy.ResolveTouchSteer(1f), ControlSettings.TouchSensitivity); }
             if (ThrottleRect().Contains(point)) throttleInput = 1f;
 
             if (BrakeReverseRect().Contains(point)) brakeReverseInput = true;

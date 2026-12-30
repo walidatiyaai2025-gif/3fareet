@@ -10,6 +10,7 @@ using Afareet.Race;
 using Afareet.Race.AI;
 using Afareet.Traffic;
 using Afareet.UI;
+using Afareet.UI.Content;
 using Afareet.UI.Menu;
 using Afareet.Vehicle;
 using Afareet.World;
@@ -40,6 +41,7 @@ namespace Afareet.Core
         private bool loadingStage;
         private ModeRaceController modeController;
         private PhotoModeOverlay photoMode;
+        private RaceContentTracker contentTracker;
         private ArcadeCarConfig upgradedConfig;
         private string builtRaceSignature = string.Empty;
 
@@ -101,6 +103,7 @@ namespace Afareet.Core
             if (race != null && currentStage != null &&
                 currentStage.Id == definition.Id &&
                 builtRaceSignature == RaceSignature() &&
+                race.Phase != RaceRoundPhase.Results &&
                 CareerModesStore.ActiveCupId == null &&
                 !CareerModesStore.DailyRaceArmed)
             {
@@ -268,6 +271,11 @@ namespace Afareet.Core
             AdvancedGraphicsBootstrap.Instance?.SetStage(definition.Id);
             hud = gameObject.AddComponent<PrototypeHud>();
             hud.Configure(player, race);
+            // Content slice: tutorial + achievements + leaderboards.
+            if (contentTracker == null)
+                contentTracker = gameObject.AddComponent<RaceContentTracker>();
+            contentTracker.Configure(
+                player, race, modeController, rivals, definition.Id, mode.Key);
 
             race.PauseChanged += OnRacePauseChanged;
             race.ResultsReady += OnRaceResultsReady;
@@ -312,6 +320,8 @@ namespace Afareet.Core
                 modeController.Teardown();
             if (photoMode != null)
                 photoMode.Teardown();
+            if (contentTracker != null)
+                contentTracker.Teardown();
             if (upgradedConfig != null)
             {
                 Destroy(upgradedConfig);

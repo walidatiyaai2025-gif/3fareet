@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Afareet.CareerRuntime;
 using Afareet.CareerRuntime.Modes;
 using Afareet.Progression;
+using Afareet.UI.Content;
 using AudioSettings = Afareet.Vehicle.AudioSettings;
 using SoundBank = Afareet.Vehicle.SoundBank;
 using UnityEngine;
@@ -289,6 +290,29 @@ namespace Afareet.UI.Menu
                     Hide();
                     RaceRequested?.Invoke(dailyStage.Id);
                 });
+
+            // Content slice: settings / achievements / leaderboards /
+            // credits. Each hides the menu and re-shows it on close.
+            var contentButtons = new[]
+            {
+                (ContentScreen.Settings, "settings"),
+                (ContentScreen.Achievements, "achievements"),
+                (ContentScreen.Leaderboards, "leaderboards"),
+                (ContentScreen.Credits, "credits")
+            };
+            for (var i = 0; i < contentButtons.Length; i++)
+            {
+                var slot = rtl ? contentButtons.Length - 1 - i : i;
+                var captured = contentButtons[i].Item1;
+                AddButton(
+                    new Vector2(-405f + slot * 270f, -216f),
+                    new Vector2(252f, 64f), MenuUiKit.ButtonAltColor, 20,
+                    ContentLocalization.Text(contentButtons[i].Item2), () =>
+                    {
+                        Hide();
+                        ContentScreensOverlay.Show(captured, Show);
+                    });
+            }
         }
 
         private void BuildModes()
