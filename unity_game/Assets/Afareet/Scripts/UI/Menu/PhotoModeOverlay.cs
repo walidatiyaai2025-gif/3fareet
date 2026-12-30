@@ -1,6 +1,7 @@
 using System.Collections;
 using System.IO;
 using Afareet.Race;
+using Afareet.UI;
 using Afareet.Vehicle;
 using UnityEngine;
 using UnityEngine.UI;
@@ -22,6 +23,9 @@ namespace Afareet.UI.Menu
         private ChaseCamera chaseCamera;
         private bool active;
         private bool capturing;
+        // Bumped on every Enter/Exit so a capture coroutine from a
+        // previous session can never resurrect the panel/banner.
+        private int session;
         private float yaw = 35f;
         private float pitch = 14f;
         private float distance = 8.5f;
@@ -47,7 +51,10 @@ namespace Afareet.UI.Menu
             race = raceDirector;
             player = playerCar;
             EnsureUi();
-            openButtonRect.gameObject.SetActive(true);
+            // Panel/banner start hidden for every race; Update shows
+            // the PHOTO button only while opening is legal.
+            HidePanel();
+            openButtonRect.gameObject.SetActive(false);
         }
 
         public void Teardown()
@@ -58,21 +65,38 @@ namespace Afareet.UI.Menu
             player = null;
             if (openButtonRect != null)
                 openButtonRect.gameObject.SetActive(false);
+            HidePanel();
+        }
+
+        private void HidePanel()
+        {
             if (panel != null)
                 panel.SetActive(false);
+            if (statusLabel != null)
+                statusLabel.text = string.Empty;
         }
+
+        private static bool MenuShowing =>
+            StageSelectOverlay.IsShowing || MainMenuOverlay.IsShowing ||
+            UnitySplashOverlay.IsShowing;
 
         private void EnsureUi()
         {
             if (panel != null)
                 return;
             var root = MenuUiKit.CreateCanvasRoot(transform, "Photo Mode Canvas", 110);
-            // Top-right under pause (RaceHudLayoutPolicy.PhotoButtonRect:
-            // x 1106..1256, y 510..562 in 1280x720 reference). It used to
-            // sit top-left ON the minimap/position stack.
+            // Policy geometry, single source: 64x40 visual in the
+            // top-right row beside pause (PhotoVisualRect), tapped via
+            // the padded 104x84 PhotoButtonRect hit area (ContainsOpen).
+            // The old hard-coded 150x52 slab at y 510..562 sat mid-right
+            // under pause, inviting accidental photo-mode entry mid-race.
+            var visual = RaceHudLayoutPolicy.PhotoVisualRect;
             openButtonRect = MenuUiKit.CreateButton(
-                root, "Photo Button", new Vector2(541f, 176f),
-                new Vector2(150f, 52f), MenuUiKit.ButtonAltColor, 19,
+                root, "Photo Button",
+                new Vector2(
+                    visual.center.x - RaceHudLayoutPolicy.ReferenceWidth * .5f,
+                    visual.center.y - RaceHudLayoutPolicy.ReferenceHeight * .5f),
+                visual.size, MenuUiKit.ButtonAltColor, 13,
                 out var openLabel);
             openLabel.text = MenuUiKit.L("تصوير", "PHOTO");
             openButtonRect.gameObject.SetActive(false);
@@ -114,35 +138,75 @@ namespace Afareet.UI.Menu
         private void Update()
         {
             if (race == null || player == null)
+            {
+                // No race bound: the panel/banner must never linger.
+                if (active)
+                    Exit();
+                else
+                    HidePanel();
                 return;
+            }
+
+            // Force-exit the frame opening conditions stop holding:
+            // pause tapped (pause->resume used to restore timeScale=1
+            // under the visible panel/banner, sticking both over the
+            // running race), results, restart, or a menu opening.
+            if (RaceHudLayoutPolicy.PhotoModeMustExit(
+                    active, race.Phase, race.IsPaused, MenuShowing))
+            {
+                Exit();
+                return;
+            }
+
             if (!active)
             {
-                var canOpen = race.Phase == RaceRoundPhase.Racing && !race.IsPaused;
-                openButtonRect.gameObject.SetActive(canOpen);
-                if (canOpen && PointerDown(out var point) &&
-                    MenuUiKit.Contains(openButtonRect, point))
+                // Defence in depth: outside photo mode the CAPTURE/EXIT
+                // panel and DRAG TO ORBIT banner are always hidden,
+                // whatever path left them on.
+                if (panel != null && panel.activeSelf)
+                    HidePanel();
+                var canOpen = RaceHudLayoutPolicy.PhotoModeCanOpen(
+                    race.Phase, race.IsPaused, MenuShowing);
+                if (openButtonRect != null)
+                    openButtonRect.gameObject.SetActive(canOpen);
+                if (canOpen && AnyPointerDown(
+                        point => ContainsOpen(point)))
                     Enter();
                 return;
             }
 
-            if (PointerDown(out var downPoint))
+            // Inside photo mode the clock stays frozen: another system
+            // restoring timeScale must not unfreeze the race under the
+            // overlay. (Pause itself force-exits above, so this never
+            // fights the pause panel.)
+            if (Time.timeScale != 0f)
+                Time.timeScale = 0f;
+            if (!capturing && panel != null && !panel.activeSelf)
+                panel.SetActive(true);
+
+            // EXIT wins over every other tap, and every finger that
+            // began this frame is checked: a held steering finger (or
+            // a second finger landing the same frame) must not swallow
+            // the EXIT tap and trap the player in photo mode.
+            if (AnyPointerDown(point => MenuUiKit.Contains(exitRect, point)))
             {
-                if (MenuUiKit.Contains(exitRect, downPoint)) { Exit(); return; }
-                if (MenuUiKit.Contains(captureRect, downPoint))
-                {
-                    if (!capturing)
-                        StartCoroutine(Capture());
-                    return;
-                }
-                if (MenuUiKit.Contains(zoomInRect, downPoint))
-                    distance = Mathf.Clamp(distance - 1.2f, 4f, 18f);
-                else if (MenuUiKit.Contains(zoomOutRect, downPoint))
-                    distance = Mathf.Clamp(distance + 1.2f, 4f, 18f);
-                else
-                {
-                    dragging = true;
-                    lastPointer = downPoint;
-                }
+                Exit();
+                return;
+            }
+            if (AnyPointerDown(point => MenuUiKit.Contains(captureRect, point)))
+            {
+                if (!capturing)
+                    StartCoroutine(Capture(session));
+                return;
+            }
+            if (AnyPointerDown(point => MenuUiKit.Contains(zoomInRect, point)))
+                distance = Mathf.Clamp(distance - 1.2f, 4f, 18f);
+            else if (AnyPointerDown(point => MenuUiKit.Contains(zoomOutRect, point)))
+                distance = Mathf.Clamp(distance + 1.2f, 4f, 18f);
+            else if (PointerDown(out var downPoint))
+            {
+                dragging = true;
+                lastPointer = downPoint;
             }
             if (dragging && PointerHeld(out var heldPoint))
             {
@@ -153,6 +217,41 @@ namespace Afareet.UI.Menu
             }
             if (!PointerHeld(out _))
                 dragging = false;
+        }
+
+        /// <summary>PHOTO tap test against the policy hit rect, padded
+        /// from whatever visual size the rect currently has (the polish
+        /// HUD resizes it to the full hit size; padding then adds 0, so
+        /// the tap area never grows into the pause hit rect).</summary>
+        private bool ContainsOpen(Vector2 screenPoint)
+        {
+            if (openButtonRect == null ||
+                !openButtonRect.gameObject.activeInHierarchy)
+                return false;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    openButtonRect, screenPoint, null, out var local))
+                return false;
+            var hit = RaceHudLayoutPolicy.PhotoButtonRect;
+            var rect = openButtonRect.rect;
+            var padX = Mathf.Max(0f, (hit.width - rect.width) * .5f);
+            var padY = Mathf.Max(0f, (hit.height - rect.height) * .5f);
+            return local.x >= rect.xMin - padX && local.x <= rect.xMax + padX &&
+                   local.y >= rect.yMin - padY && local.y <= rect.yMax + padY;
+        }
+
+        private static bool AnyPointerDown(System.Func<Vector2, bool> test)
+        {
+            for (var i = 0; i < Input.touchCount; i++)
+            {
+                var touch = Input.GetTouch(i);
+                if (touch.phase == TouchPhase.Began && test(touch.position))
+                    return true;
+            }
+#if UNITY_EDITOR || UNITY_STANDALONE
+            if (Input.GetMouseButtonDown(0) && test(Input.mousePosition))
+                return true;
+#endif
+            return false;
         }
 
         private void LateUpdate()
@@ -167,14 +266,24 @@ namespace Afareet.UI.Menu
 
         private void Enter()
         {
+            // Never open over pause/results/menus, even if a stale tap
+            // lands the frame the button hides.
+            if (race == null || player == null ||
+                !RaceHudLayoutPolicy.PhotoModeCanOpen(
+                    race.Phase, race.IsPaused, MenuShowing))
+                return;
             chaseCamera = FindFirstObjectByType<ChaseCamera>();
             if (chaseCamera != null)
                 chaseCamera.enabled = false;
             yaw = player.transform.eulerAngles.y + 35f;
             Time.timeScale = 0f;
             active = true;
-            openButtonRect.gameObject.SetActive(false);
+            session++;
+            if (openButtonRect != null)
+                openButtonRect.gameObject.SetActive(false);
             panel.SetActive(true);
+            // Orbit banner lives on the panel and is cleared on Exit,
+            // so it can only ever show inside photo mode.
             statusLabel.text = MenuUiKit.L(
                 "اسحب للتدوير حول العربية", "DRAG TO ORBIT AROUND YOUR CAR");
         }
@@ -183,21 +292,22 @@ namespace Afareet.UI.Menu
         {
             active = false;
             dragging = false;
-            panel.SetActive(false);
+            session++;
+            HidePanel();
             if (chaseCamera != null)
                 chaseCamera.enabled = true;
             // Restore time unless the race itself is paused.
             Time.timeScale = race != null && race.IsPaused ? 0f : 1f;
         }
 
-        private IEnumerator Capture()
+        private IEnumerator Capture(int captureSession)
         {
             capturing = true;
             panel.SetActive(false);
             yield return new WaitForEndOfFrame();
-            // Exit/teardown during the capture must not resurrect the
-            // panel over the resumed race.
-            if (!active)
+            // Exit/teardown (or a fresh Enter) during the capture must
+            // not resurrect the panel over the resumed race.
+            if (!active || captureSession != session)
             {
                 capturing = false;
                 yield break;
@@ -208,7 +318,7 @@ namespace Afareet.UI.Menu
             ScreenCapture.CaptureScreenshot(path);
             yield return new WaitForEndOfFrame();
             capturing = false;
-            if (!active)
+            if (!active || captureSession != session)
                 yield break;
             panel.SetActive(true);
             statusLabel.text = MenuUiKit.L(

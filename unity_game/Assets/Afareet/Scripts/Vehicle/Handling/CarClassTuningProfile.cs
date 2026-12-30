@@ -184,40 +184,40 @@ namespace Afareet.Vehicle.Handling
                 case CarClass.Street:
                     return new CarClassTuningProfile(
                         carClass, 1180f, 2.65f, 1.55f, 0.52f, 0.55f,
-                        48f, 30f, 34f, 14f,
-                        95f, 38f, 6.5f, 9f,
-                        8.0f, 2.2f, 28f, 0.55f, 0.10f,
+                        48f, 24f, 34f, 14f,
+                        88f, 34f, 5.2f, 10f,
+                        8.6f, 2.2f, 28f, 0.55f, 0.10f,
                         22f, 1.20f, 0.22f, 0.05f,
                         16f, 0.30f);
                 case CarClass.Sport:
                     return new CarClassTuningProfile(
                         carClass, 1280f, 2.70f, 1.60f, 0.48f, 0.53f,
-                        56f, 36f, 42f, 15f,
-                        105f, 42f, 7.5f, 10f,
-                        9.0f, 2.4f, 32f, 0.65f, 0.18f,
+                        56f, 30f, 42f, 15f,
+                        98f, 38f, 6.0f, 11f,
+                        9.6f, 2.4f, 32f, 0.65f, 0.18f,
                         26f, 1.22f, 0.24f, 0.05f,
                         18f, 0.26f);
                 case CarClass.Super:
                     return new CarClassTuningProfile(
                         carClass, 1380f, 2.75f, 1.68f, 0.42f, 0.46f,
-                        68f, 44f, 52f, 16f,
-                        100f, 36f, 8.5f, 11f,
+                        68f, 38f, 52f, 16f,
+                        94f, 33f, 6.8f, 12f,
                         10.5f, 3.0f, 30f, 0.60f, 0.35f,
                         32f, 1.25f, 0.28f, 0.045f,
                         20f, 0.32f);
                 case CarClass.Muscle:
                     return new CarClassTuningProfile(
                         carClass, 1650f, 2.85f, 1.62f, 0.55f, 0.56f,
-                        54f, 38f, 32f, 14f,
-                        82f, 32f, 5.5f, 8f,
-                        7.0f, 1.8f, 36f, 0.50f, 0.06f,
+                        54f, 33f, 32f, 14f,
+                        78f, 30f, 4.6f, 9f,
+                        7.4f, 1.8f, 36f, 0.50f, 0.06f,
                         30f, 1.24f, 0.26f, 0.055f,
                         15f, 0.24f);
                 case CarClass.DriftTuned:
                     return new CarClassTuningProfile(
                         carClass, 1120f, 2.60f, 1.58f, 0.46f, 0.52f,
-                        52f, 34f, 38f, 15f,
-                        115f, 48f, 8f, 11f,
+                        52f, 29f, 38f, 15f,
+                        108f, 44f, 6.4f, 12f,
                         8.5f, 1.6f, 42f, 0.85f, 0.12f,
                         24f, 1.20f, 0.20f, 0.07f,
                         19f, 0.18f);

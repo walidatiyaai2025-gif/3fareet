@@ -44,7 +44,9 @@ namespace Afareet.Vehicle
             // Hero scheme: deep violet paint lifted enough to read as
             // purple (not black) at night, with a true gold accent
             // instead of the old orange-yellow blocks.
-            var paint = spirit ? new Color(.015f, .28f, .36f) : new Color(.21f, .045f, .44f);
+            // Must match CarPresentationPolicy.FactoryHeroPaint or the
+            // concept-paint swap silently never applies.
+            var paint = spirit ? new Color(.015f, .28f, .36f) : new Color(.30f, .06f, .62f);
             var accent = spirit ? new Color(.02f, .82f, 1f) : new Color(1f, .72f, .18f);
             var car = Create("PLAYER HERO — AFAREET", position, rotation, paint, accent,
                 ProceduralCarMeshBuilder.CarStyle.HeroCoupe, parent, config, true);
@@ -141,8 +143,8 @@ namespace Afareet.Vehicle
             // (CarPresentationRig) carries the visible underglow; a hot
             // point light read as a neon blob/orb in device screenshots.
             underglow.color = isHero ? new Color(.45f, .18f, 1f) : accent;
-            underglow.range = isHero ? 4.2f : 3.4f;
-            underglow.intensity = isHero ? 1.6f : 1.0f;
+            underglow.range = isHero ? 3.6f : 2.8f;
+            underglow.intensity = isHero ? 1.1f : 0.6f;
             // U3D-LGT-002 budget truth: only the hero underglow (and nitro
             // glow) may compete for per-pixel slots; rival underglows are
             // vertex accents so the practical-light cap stays honest.
@@ -159,8 +161,8 @@ namespace Afareet.Vehicle
                     new Vector3(.56f, .62f, 2.25f), accent);
             }
 
-            CreateTrail(root.transform, new Vector3(-.62f, .2f, -1.9f), accent, isHero ? .24f : .18f);
-            CreateTrail(root.transform, new Vector3(.62f, .2f, -1.9f), accent, isHero ? .24f : .18f);
+            CreateTrail(root.transform, new Vector3(-.62f, .2f, -1.9f), accent, isHero);
+            CreateTrail(root.transform, new Vector3(.62f, .2f, -1.9f), accent, isHero);
             _ = body;
             var controller = root.AddComponent<ArcadeCarController>();
             controller.Configure(config);
@@ -219,17 +221,30 @@ namespace Afareet.Vehicle
             light.renderMode = LightRenderMode.ForceVertex;
         }
 
-        private static void CreateTrail(Transform parent, Vector3 position, Color color, float width)
+        private static void CreateTrail(Transform parent, Vector3 position, Color color, bool isHero)
         {
             var trail = new GameObject("Spirit Trail").AddComponent<TrailRenderer>();
             trail.transform.SetParent(parent, false);
             trail.transform.localPosition = position;
-            trail.time = .55f;
-            trail.startWidth = width;
+            // Defect fix: was time .55 / width .24-.18 / alpha 1 with the
+            // accent in BOTH material and vertex colour (additive shader
+            // multiplies them) — solid neon ribbons. Now short, narrow,
+            // desaturated, single-strength alpha (policy-capped).
+            trail.time = isHero
+                ? Presentation.CarPresentationPolicy.HeroTrailTime
+                : Presentation.CarPresentationPolicy.RivalTrailTime;
+            trail.startWidth = isHero
+                ? Presentation.CarPresentationPolicy.HeroTrailWidth
+                : Presentation.CarPresentationPolicy.RivalTrailWidth;
             trail.endWidth = 0f;
-            trail.material = RuntimeMaterials.Trail(color);
-            trail.startColor = color;
-            trail.endColor = new Color(color.r, color.g, color.b, 0f);
+            trail.minVertexDistance = .08f;
+            var tint = Color.Lerp(color, Color.white, .25f);
+            tint.a = isHero
+                ? Presentation.CarPresentationPolicy.HeroTrailAlpha
+                : Presentation.CarPresentationPolicy.RivalTrailAlpha;
+            trail.material = RuntimeMaterials.Trail(Color.white);
+            trail.startColor = tint;
+            trail.endColor = new Color(tint.r, tint.g, tint.b, 0f);
             trail.emitting = false;
         }
     }

@@ -54,14 +54,23 @@ namespace Afareet.Vehicle
         /// Separation velocity (m/s along the contact normal) during sustained
         /// scrape contact so the body breaks contact instead of friction-locking.
         /// </summary>
-        public const float ScrapeSeparationSpeedMetersPerSecond = 0.35f;
+        public const float ScrapeSeparationSpeedMetersPerSecond = 0.6f;
 
         /// <summary>
         /// Tangential speed below which scrape contact counts as nose-in
         /// wedged: push back harder along the normal (anti-wedge).
         /// </summary>
-        public const float WedgedTangentialSpeedMetersPerSecond = 1.2f;
-        public const float WedgePushbackSpeedMetersPerSecond = 1.8f;
+        public const float WedgedTangentialSpeedMetersPerSecond = 1.6f;
+        public const float WedgePushbackSpeedMetersPerSecond = 3.0f;
+
+        /// <summary>
+        /// Tangential slide speed given to a nose-in wedged car during
+        /// sustained contact, along the barrier toward the steer/heading
+        /// side. Pushback alone left the nose pointing into the barrier, so
+        /// throttle re-pinned it within a step (defect slice 2); sliding
+        /// along the barrier is what actually frees it.
+        /// </summary>
+        public const float WedgeEscapeSpeedMetersPerSecond = 2.6f;
 
         public readonly struct SlideResult
         {
@@ -162,6 +171,18 @@ namespace Afareet.Vehicle
         public static SlideResult ResolveScrape(
             float velocityX, float velocityZ, float normalX, float normalZ)
         {
+            return ResolveScrape(velocityX, velocityZ, normalX, normalZ, 0f, 0f, 0f);
+        }
+
+        /// <summary>
+        /// Scrape with heading/steer so a nose-in wedge slides along the
+        /// barrier toward the side the driver is steering (or the nose
+        /// already points), not just straight back into the throttle.
+        /// </summary>
+        public static SlideResult ResolveScrape(
+            float velocityX, float velocityZ, float normalX, float normalZ,
+            float forwardX, float forwardZ, float steerInput)
+        {
             var normalLength = (float)Math.Sqrt(normalX * normalX + normalZ * normalZ);
             if (normalLength <= 0.0001f)
                 return new SlideResult(velocityX, velocityZ, false);
@@ -175,10 +196,36 @@ namespace Afareet.Vehicle
             var tangentX = (velocityX - normalSpeed * nx) * ScrapeStepRetention;
             var tangentZ = (velocityZ - normalSpeed * nz) * ScrapeStepRetention;
             var tangentSpeed = (float)Math.Sqrt(tangentX * tangentX + tangentZ * tangentZ);
-            var separation = tangentSpeed < WedgedTangentialSpeedMetersPerSecond
-                ? WedgePushbackSpeedMetersPerSecond
-                : ScrapeSeparationSpeedMetersPerSecond;
-            return new SlideResult(tangentX + nx * separation, tangentZ + nz * separation, true);
+            if (tangentSpeed >= WedgedTangentialSpeedMetersPerSecond)
+                return new SlideResult(
+                    tangentX + nx * ScrapeSeparationSpeedMetersPerSecond,
+                    tangentZ + nz * ScrapeSeparationSpeedMetersPerSecond, true);
+
+            // Nose-in wedge: strong pushback PLUS a slide along the barrier.
+            var wallTangentX = -nz;
+            var wallTangentZ = nx;
+            float side;
+            if (Math.Abs(steerInput) > 0.2f &&
+                (Math.Abs(forwardX) > 0.0001f || Math.Abs(forwardZ) > 0.0001f))
+            {
+                var alignment = wallTangentX * forwardZ - wallTangentZ * forwardX;
+                side = alignment >= 0f ? Math.Sign(steerInput) : -Math.Sign(steerInput);
+            }
+            else if (Math.Abs(forwardX) > 0.0001f || Math.Abs(forwardZ) > 0.0001f)
+            {
+                side = wallTangentX * forwardX + wallTangentZ * forwardZ >= 0f ? 1f : -1f;
+            }
+            else
+            {
+                side = tangentX * wallTangentX + tangentZ * wallTangentZ >= 0f ? 1f : -1f;
+            }
+
+            return new SlideResult(
+                wallTangentX * side * WedgeEscapeSpeedMetersPerSecond +
+                nx * WedgePushbackSpeedMetersPerSecond,
+                wallTangentZ * side * WedgeEscapeSpeedMetersPerSecond +
+                nz * WedgePushbackSpeedMetersPerSecond,
+                true);
         }
 
         /// <summary>

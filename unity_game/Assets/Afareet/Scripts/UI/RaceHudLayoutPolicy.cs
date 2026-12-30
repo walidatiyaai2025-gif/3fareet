@@ -30,20 +30,24 @@ namespace Afareet.UI
         public const float PauseButtonHeight = 40f; // visual; hit is taller
         public const float PanelGap = 8f;
 
-        // Touch controls (PrototypeHud), two tiers per side:
-        //  main tier (steer left, pedals right): hit 88 tall, visual 56;
-        //  secondary tier directly above it (recover left when needed,
-        //  DRIFT/SPIRIT above the pedals): hit 84 tall, visual 40.
+        // Touch controls (PrototypeHud), two tiers per side.
+        // Ergonomics pass (playtest: steer buttons uncomfortable):
+        // the main tier is now a real thumb target -- hit 116 tall,
+        // visual 92 (was 88/56, ~30dp tall drawn) -- raised 24 units
+        // off the bottom edge into the natural thumb arc and clear of
+        // the system gesture bar, still inside the safe area (the
+        // caller offsets by safeLeft/safeBottom). Secondary tier
+        // (recover / DRIFT / SPIRIT) hit 84, visual 48.
         // The centre of the bottom edge stays completely clear.
-        public const float TouchRowBottom = 10f;
-        public const float TouchRowHeight = 88f;
-        public const float TouchVisualHeight = 56f;
+        public const float TouchRowBottom = 24f;
+        public const float TouchRowHeight = 116f;
+        public const float TouchVisualHeight = 92f;
         public const float SecondaryTouchRowHeight = 84f;
-        public const float SecondaryVisualHeight = 40f;
+        public const float SecondaryVisualHeight = 48f;
         public const float TouchTierGap = 4f;
         public const float BottomPanelBottom =
             TouchRowBottom + TouchRowHeight + TouchTierGap +
-            SecondaryTouchRowHeight + 8f; // 194: gauge/toast start here
+            SecondaryTouchRowHeight + 8f; // 236: gauge/toast start here
 
         // Smallest acceptable HIT target in reference units (~44dp, see
         // class summary). Visuals may be smaller; hits may not.
@@ -62,6 +66,23 @@ namespace Afareet.UI
         /// start screen, behind pause/results panels, so it never obstructs.</summary>
         public static bool TelemetryVisible(RaceRoundPhase phase, bool isPaused) =>
             !isPaused && (phase == RaceRoundPhase.Countdown || phase == RaceRoundPhase.Racing);
+
+        /// <summary>Photo mode may only open from live, unpaused racing
+        /// with no menu/splash/stage-select above the race. The PHOTO
+        /// button is visible exactly when this holds.</summary>
+        public static bool PhotoModeCanOpen(
+            RaceRoundPhase phase, bool isPaused, bool menuShowing) =>
+            phase == RaceRoundPhase.Racing && !isPaused && !menuShowing;
+
+        /// <summary>Photo mode must force-exit the moment its opening
+        /// conditions stop holding (pause tapped, results, restart to
+        /// countdown, a menu opened). Without this, pause-&gt;resume
+        /// restored timeScale=1 under the still-visible CAPTURE/EXIT
+        /// panel and DRAG TO ORBIT banner, leaving both stuck over the
+        /// running race (playtest video defect).</summary>
+        public static bool PhotoModeMustExit(
+            bool active, RaceRoundPhase phase, bool isPaused, bool menuShowing) =>
+            active && !PhotoModeCanOpen(phase, isPaused, menuShowing);
 
         /// <summary>Pause icon shares the single top-right row with the
         /// time chip and the photo button; nothing stacks or overlaps.</summary>
@@ -200,11 +221,11 @@ namespace Afareet.UI
 
         // Touch cluster hit unions (both tiers) mirror PrototypeHud.
         public static Rect LeftTouchClusterRect =>
-            new(EdgeMargin, TouchRowBottom, 204f,
+            new(EdgeMargin, TouchRowBottom, 272f,
                 TouchRowHeight + TouchTierGap + SecondaryTouchRowHeight);
 
         public static Rect RightTouchClusterRect =>
-            new(ReferenceWidth - EdgeMargin - 220f, TouchRowBottom, 220f,
+            new(ReferenceWidth - EdgeMargin - 266f, TouchRowBottom, 266f,
                 TouchRowHeight + TouchTierGap + SecondaryTouchRowHeight);
 
 
@@ -218,7 +239,9 @@ namespace Afareet.UI
         // inset inside their hit rect. Labels get a fitted font size
         // (FitFontSize) so text can never be wider than its visual, in
         // English or Arabic.
-        public const float TouchButtonGap = 4f;
+        // 16 units between LEFT and RIGHT (was 4): a thumb bridging both
+        // buttons cancelled steering / hit the wrong side.
+        public const float TouchButtonGap = 16f;
         public const float TouchClusterCenterGap = 24f;
         public const int TouchButtonBaseFontSize = 16;
         public const int TouchButtonMinFontSize = 10;
@@ -270,12 +293,13 @@ namespace Afareet.UI
         {
             if (float.IsNaN(usableWidth) || usableWidth < 320f)
                 usableWidth = 320f;
-            // Preferred HIT widths: steer 100, brake 104, throttle 112,
+            // Preferred HIT widths: steer 128, brake 118, throttle 132
+            // (was 100/104/112 -- under a thumbprint at phone scale);
             // drift matches brake and spirit matches throttle so the
             // secondary tier aligns in columns above the pedals.
-            const float steerW = 100f, brakeW = 104f, throttleW = 112f;
-            var leftCluster = steerW * 2f + TouchButtonGap;       // 204
-            var rightCluster = brakeW + TouchButtonGap + throttleW; // 220
+            const float steerW = 128f, brakeW = 118f, throttleW = 132f;
+            var leftCluster = steerW * 2f + TouchButtonGap;       // 272
+            var rightCluster = brakeW + TouchButtonGap + throttleW; // 266
             var scale = Mathf.Clamp(
                 (usableWidth - TouchClusterCenterGap) /
                 (leftCluster + rightCluster), .6f, 1f);

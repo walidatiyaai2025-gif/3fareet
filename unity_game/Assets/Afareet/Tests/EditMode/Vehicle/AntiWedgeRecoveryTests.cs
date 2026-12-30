@@ -23,7 +23,7 @@ namespace Afareet.Tests.Vehicle
         }
 
         [Test]
-        public void WedgeEscalation_NudgeFirst_RespawnAtTwoPointFive()
+        public void WedgeEscalation_NudgeFirst_RespawnAtOnePointEight()
         {
             Assert.That(AntiWedgePolicy.Evaluate(0.2f, 10f),
                 Is.EqualTo(AntiWedgePolicy.WedgeAction.None));
@@ -37,10 +37,13 @@ namespace Afareet.Tests.Vehicle
                     AntiWedgePolicy.RespawnAfterWedgeSeconds, 0f),
                 Is.EqualTo(AntiWedgePolicy.WedgeAction.Respawn));
             Assert.That(AntiWedgePolicy.RespawnAfterWedgeSeconds,
-                Is.EqualTo(2.5f).Within(.0001f));
+                Is.EqualTo(1.8f).Within(.0001f));
 
-            // Timer resets the moment the car is free.
+            // Timer decays (never hard-resets) when free: a brief creep /
+            // contact flicker cannot erase a wedge, but ~1s free clears it.
             var timer = AntiWedgePolicy.AdvanceWedgeTimer(0f, true, 1f);
+            Assert.That(AntiWedgePolicy.AdvanceWedgeTimer(timer, false, 0.1f),
+                Is.EqualTo(0.8f).Within(.0001f));
             Assert.That(AntiWedgePolicy.AdvanceWedgeTimer(timer, false, 1f), Is.EqualTo(0f));
         }
 
@@ -86,7 +89,12 @@ namespace Afareet.Tests.Vehicle
             Assert.That(VehicleRecoveryPolicy.EvaluateRespawn(0f, 0f, 0f, 0f, 0f, true),
                 Is.EqualTo(VehicleRecoveryPolicy.RespawnTrigger.Void));
             Assert.That(VehicleRecoveryPolicy.StuckSecondsBeforeAutoRecovery,
-                Is.EqualTo(2.5f).Within(.0001f));
+                Is.EqualTo(2.0f).Within(.0001f));
+            // Tilted/perched with no registered contact also auto-recovers.
+            Assert.That(VehicleRecoveryPolicy.EvaluateRespawn(
+                    0f, 0f, 0f, 0f, 0f, false,
+                    VehicleRecoveryPolicy.TiltedSecondsBeforeRecovery),
+                Is.EqualTo(VehicleRecoveryPolicy.RespawnTrigger.Tilted));
         }
 
         [Test]
@@ -129,6 +137,68 @@ namespace Afareet.Tests.Vehicle
             // Nothing: spawn.
             Assert.That(VehicleRecoveryPolicy.SelectRespawnSource(false, -1f, false, -1f, false),
                 Is.EqualTo(VehicleRecoveryPolicy.RespawnSource.Spawn));
+        }
+
+        [Test]
+        public void CreepBand_Speed000To006Kph_CountsAsWedgedAndStuck()
+        {
+            // Video defect: speed stuck 000-006 km/h on a barrier. 6 km/h =
+            // 1.67 m/s must be inside both bands (old: 1.4 m/s / 2.5 km/h).
+            Assert.That(AntiWedgePolicy.IsWedged(6f / 3.6f, 0.92f, true, -0.5f), Is.True);
+            Assert.That(AntiWedgePolicy.IsWedged(0f, 0.92f, true, -0.5f), Is.True);
+            var stuck = VehicleRecoveryPolicy.AdvanceStuckTimer(0f, true, 6f, 0.92f, false, 0.5f);
+            Assert.That(stuck, Is.EqualTo(0.5f).Within(.0001f));
+            // A single non-qualifying step decays, not erases, the window.
+            Assert.That(VehicleRecoveryPolicy.AdvanceStuckTimer(stuck, true, 20f, 0.92f, false, 0.02f),
+                Is.GreaterThan(0.4f));
+            // Genuinely driving away clears it fast.
+            Assert.That(VehicleRecoveryPolicy.AdvanceStuckTimer(stuck, true, 20f, 0.92f, false, 1f),
+                Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void PerchedOnRail_TiltedSupportContact_CountsAsWedged()
+        {
+            // Rail-top contact (normal mostly up) + ~30 degree tilt + creep
+            // + throttle: wedged even though no planar normal opposes drive.
+            Assert.That(AntiWedgePolicy.IsPerchedWedged(1f, 0.92f, true, 0.86f), Is.True);
+            // Upright on the road: support contact alone is not a wedge.
+            Assert.That(AntiWedgePolicy.IsPerchedWedged(1f, 0.92f, true, 1f), Is.False);
+            // No drive intent / moving / no contact: not wedged.
+            Assert.That(AntiWedgePolicy.IsPerchedWedged(1f, 0.1f, true, 0.86f), Is.False);
+            Assert.That(AntiWedgePolicy.IsPerchedWedged(6f, 0.92f, true, 0.86f), Is.False);
+            Assert.That(AntiWedgePolicy.IsPerchedWedged(1f, 0.92f, false, 0.86f), Is.False);
+        }
+
+        [Test]
+        public void ComputeNudge_CarriesPushOffLift_AndEscalates()
+        {
+            var first = AntiWedgePolicy.ComputeNudge(0f, -1f, 0f, 1f, 1f, 0);
+            // Positional depenetration away from the barrier + lift off it.
+            Assert.That(first.PushOffZ, Is.LessThan(0f));
+            Assert.That(first.PushOffX, Is.GreaterThan(0f));
+            Assert.That(first.LiftMeters, Is.GreaterThan(0f));
+            var second = AntiWedgePolicy.ComputeNudge(0f, -1f, 0f, 1f, 1f, 1);
+            Assert.That(second.VelocityZ, Is.LessThan(first.VelocityZ));
+            Assert.That(second.LiftMeters, Is.GreaterThan(first.LiftMeters));
+            // Degenerate (perched, no planar normal): still pushes back
+            // against the heading instead of doing nothing.
+            var perched = AntiWedgePolicy.ComputeNudge(0f, 0f, 0f, 1f, 0f, 0);
+            Assert.That(perched.VelocityZ, Is.LessThan(0f));
+            Assert.That(perched.LiftMeters, Is.GreaterThan(0f));
+        }
+
+        [Test]
+        public void UnTilt_GateAndUprightYaw()
+        {
+            Assert.That(AntiWedgePolicy.ShouldUnTilt(0.86f, 1f, true), Is.True);
+            Assert.That(AntiWedgePolicy.ShouldUnTilt(1f, 1f, true), Is.False);
+            Assert.That(AntiWedgePolicy.ShouldUnTilt(0.86f, 20f, true), Is.False);
+            Assert.That(AntiWedgePolicy.ShouldUnTilt(0.86f, 1f, false), Is.False);
+            Assert.That(AntiWedgePolicy.UprightYawDegrees(0f, 1f), Is.EqualTo(0f).Within(.001f));
+            Assert.That(AntiWedgePolicy.UprightYawDegrees(1f, 0f), Is.EqualTo(90f).Within(.001f));
+            Assert.That(AntiWedgePolicy.UprightYawDegrees(0f, -1f),
+                Is.EqualTo(180f).Within(.001f).Or.EqualTo(-180f).Within(.001f));
         }
 
         [Test]

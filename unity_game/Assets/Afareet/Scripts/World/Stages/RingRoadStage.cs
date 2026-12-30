@@ -65,7 +65,7 @@ namespace Afareet.World.Stages
             "الطريق الدائري",
             "مدينة نصر ↑",
             "التجمع الخامس ←",
-            "المطار →",
+            "→ المطار",
             "مصر الجديدة ↑",
             "المعادي ←",
             "مدينة نصر ↑",
@@ -519,11 +519,18 @@ namespace Afareet.World.Stages
                 // forms in RTL visual order for TextMesh (which does no
                 // joining/bidi itself). Glyph coverage still depends on
                 // the device font fallback — see ArabicTextShaper.
+                // TextMesh's readable face is its local -Z side and
+                // its string runs along local +X, so the label keeps
+                // the road frame (no 180 flip): local -Z faces the
+                // approaching driver upstream and the shaped string's
+                // leftmost glyph lands on the driver's left. The old
+                // 180 flip put the readable face downstream, so the
+                // approaching driver saw the legend mirrored.
                 var label = new GameObject($"RingRoad Gantry Sign {g}");
                 label.transform.SetParent(root, false);
                 label.transform.SetPositionAndRotation(
                     center - (frame * Vector3.forward) * .22f + Vector3.up * 5.6f,
-                    frame * Quaternion.Euler(0f, 180f, 0f));
+                    frame);
                 var text = label.AddComponent<TextMesh>();
                 text.text = ArabicTextShaper.Shape(GantryLegends[g]);
                 text.fontSize = 64;
@@ -563,9 +570,11 @@ namespace Afareet.World.Stages
 
             var label = new GameObject("RingRoad Start Finish Sign");
             label.transform.SetParent(root, false);
+            // Same TextMesh facing contract as the gantry legends:
+            // readable face is local -Z, toward the approaching driver.
             label.transform.SetPositionAndRotation(
                 center - frame * Vector3.forward * .3f + Vector3.up * 7.9f,
-                frame * Quaternion.Euler(0f, 180f, 0f));
+                frame);
             var text = label.AddComponent<TextMesh>();
             text.text = ArabicTextShaper.Shape("الطريق الدائري");
             text.fontSize = 80;

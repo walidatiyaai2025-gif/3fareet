@@ -2,6 +2,7 @@ using Afareet.Rendering;
 using Afareet.Rendering.NeonNight;
 using Afareet.World.Environment;
 using Afareet.World.NeonDensity;
+using Afareet.World.Stages;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -117,6 +118,56 @@ namespace Afareet.Tests.World
             // Idempotent: already-shaped text passes through unchanged.
             var once = ArabicTextShaper.Shape("كافيه كورنيش");
             Assert.AreEqual(once, ArabicTextShaper.Shape(once));
+        }
+
+[Test]
+        public void GantryFaceFrameReadsForApproachingDriver()
+        {
+            // NeonStructures.Gantry frame: Right across road (+X),
+            // Forward = travel (+Z). The panel/strokes live on the
+            // upstream face via a flipped face frame (Right -X,
+            // Forward -Z = toward the approaching driver). First
+            // letter (segment x +0.5, negated by ViewerRightSign,
+            // placed along face Right -X) must land on the driver's
+            // right (+X), and strokes must sit upstream (z < 0).
+            var faceRight = Vector3.left;
+            var faceForward = Vector3.back;
+            float sign = ArabicSignageStrokes.ViewerRightSign(
+                faceRight, faceForward);
+            Assert.AreEqual(-1f, sign);
+            float firstLetterWorldX = sign * 0.5f * faceRight.x;
+            Assert.That(firstLetterWorldX, Is.GreaterThan(0f));
+            Assert.That(0.33f * faceForward.z, Is.LessThan(0f));
+        }
+
+        [Test]
+        public void EveryDowntownSignNameHasStrokeGlyphs()
+        {
+            // Downtown boards draw the real name as strokes; a missing
+            // glyph would silently drop a letter (garbled sign).
+            foreach (var name in DowntownStage.ShopNames)
+            foreach (var c in name)
+                Assert.IsTrue(ArabicSignageStrokes.HasGlyph(c),
+                    $"{name}: U+{(int)c:X4}");
+            foreach (var name in new[]
+                     { DowntownStage.ArabicName, "محطة الترام", "عفاريت الأسفلت" })
+            foreach (var c in name)
+                Assert.IsTrue(ArabicSignageStrokes.HasGlyph(c),
+                    $"{name}: U+{(int)c:X4}");
+        }
+
+        [Test]
+        public void RingRoadRightArrowEndsUpOnVisualRight()
+        {
+            // Trailing neutrals land on the visual left in RTL order,
+            // so the right-pointing legend carries its arrow first in
+            // logical order and last (rightmost) after shaping.
+            string legend = null;
+            foreach (var candidate in RingRoadStage.GantryLegends)
+                if (candidate.Contains("\u2192")) legend = candidate;
+            Assert.IsNotNull(legend);
+            var shaped = ArabicTextShaper.Shape(legend);
+            Assert.That(shaped[shaped.Length - 1], Is.EqualTo('\u2192'));
         }
 
         [Test]

@@ -123,6 +123,38 @@ namespace Afareet.Tests
         }
 
         [Test]
+        public void NoInputNoCruise_AndSmallTiltOffsetReadsStraight()
+        {
+            // Car must not move without input (playtest defect).
+            Assert.That(MobileDriveInputPolicy.ResolveCruiseThrottle(false),
+                Is.EqualTo(0f));
+            // A few degrees of crooked grip = straight ahead, and the
+            // expo centre keeps small offsets tiny (no constant pull).
+            Assert.That(MobileDriveInputPolicy.ResolveSteeringWheelInput(4f),
+                Is.EqualTo(0f));
+            Assert.That(MobileDriveInputPolicy.ResolveSteeringWheelInput(-4f),
+                Is.EqualTo(0f));
+            Assert.That(
+                Mathf.Abs(MobileDriveInputPolicy.ResolveSteeringWheelInput(10f)),
+                Is.LessThan(0.12f));
+        }
+
+        [Test]
+        public void Recentre_WashesOutSmallOffsetButNotDeliberateTilt()
+        {
+            var baseline = Quaternion.identity;
+            var crooked = Quaternion.AngleAxis(-6f, Vector3.forward);
+            var moved = MobileDriveInputPolicy.RecentreBaseline(
+                baseline, crooked, 6f, 1f);
+            Assert.That(Quaternion.Angle(baseline, moved),
+                Is.GreaterThan(0.5f).And.LessThan(6f));
+            var deliberate = MobileDriveInputPolicy.RecentreBaseline(
+                baseline, crooked, 20f, 1f);
+            Assert.That(Quaternion.Angle(baseline, deliberate),
+                Is.EqualTo(0f).Within(.001f));
+        }
+
+        [Test]
         public void BrakeReverse_BrakesForwardMotionThenSelectsReverseNearStop()
         {
             MobileDriveInputPolicy.ResolveBrakeReverse(25f, out var movingThrottle, out var movingBrake);

@@ -39,9 +39,15 @@ namespace Afareet.Vehicle
             var active = car.NitroActive && car.NitroEnergy > 0f;
             var speed = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 160f);
             trail.emitting = active;
-            trail.startWidth = Mathf.Lerp(.22f, .38f, speed);
-            trail.time = Mathf.Lerp(.18f, .34f, speed);
-            trail.startColor = Color.Lerp(new Color(.52f, .02f, 1f, .95f), new Color(.05f, .8f, 1f, 1f), speed);
+            // Defect fix: was width .22-.38, time .18-.34, alpha ~1 and a
+            // purple->cyan hue sweep stacked on gold factory trails and
+            // violet/cyan exhaust particles (rainbow ribbon). Now a
+            // narrow, short, faint single-hue violet wake.
+            trail.startWidth = Mathf.Lerp(.09f, .15f, speed);
+            trail.time = Mathf.Lerp(.12f, .20f, speed);
+            trail.startColor = Color.Lerp(
+                new Color(.58f, .32f, 1f, .40f),
+                new Color(.50f, .26f, .95f, .34f), speed);
         }
 
         private static TrailRenderer CreateTrail(Transform hero)
@@ -49,17 +55,19 @@ namespace Afareet.Vehicle
             var trail = new GameObject("Nitro Spirit Trail").AddComponent<TrailRenderer>();
             trail.transform.SetParent(hero, false);
             trail.transform.localPosition = new Vector3(0f, .4f, -2.05f);
-            trail.time = .24f;
-            trail.startWidth = .28f;
+            trail.time = .16f;
+            trail.startWidth = .12f;
             trail.endWidth = 0f;
             trail.minVertexDistance = .08f;
             trail.widthCurve = new AnimationCurve(
                 new Keyframe(0f, 1f),
                 new Keyframe(.35f, .72f),
                 new Keyframe(1f, 0f));
-            trail.startColor = new Color(.52f, .02f, 1f, .95f);
-            trail.endColor = new Color(.02f, .82f, 1f, 0f);
-            trail.material = RuntimeMaterials.Trail(new Color(.22f, .35f, 1f));
+            trail.startColor = new Color(.58f, .32f, 1f, .40f);
+            trail.endColor = new Color(.50f, .26f, .95f, 0f);
+            // White material: additive shader multiplies material x
+            // vertex colour, so colour/alpha must live in one place.
+            trail.material = RuntimeMaterials.Trail(Color.white);
             trail.emitting = false;
             return trail;
         }

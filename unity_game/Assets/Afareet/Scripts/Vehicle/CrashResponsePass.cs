@@ -61,6 +61,30 @@ namespace Afareet.Vehicle
         public bool HasFreshContact =>
             Time.time - LastContactAtTime <= AntiWedgePolicy.ContactFreshSeconds;
 
+        /// <summary>
+        /// Most recent mostly-vertical ("support") contact: the body resting
+        /// on top of a barrier/rail. Defect slice 2: these were discarded
+        /// (|normal.y| &gt; 0.7), so a car perched tilted on a rail never
+        /// registered a fresh contact and anti-wedge/auto-recover never
+        /// fired. The planar push direction is synthesized from the contact
+        /// point toward the car centre (off the rail), falling back to
+        /// against the heading when the car is balanced dead-centre.
+        /// </summary>
+        public Vector3 LastSupportNormal { get; private set; }
+        public float LastSupportContactAtTime { get; private set; } = -100f;
+        public bool HasFreshSupportContact =>
+            Time.time - LastSupportContactAtTime <= AntiWedgePolicy.ContactFreshSeconds;
+
+        /// <summary>Forget contacts (respawn teleport) so a stale normal
+        /// cannot re-trigger wedge detection at the new pose.</summary>
+        public void ClearContacts()
+        {
+            LastContactAtTime = -100f;
+            LastSupportContactAtTime = -100f;
+            LastContactNormal = Vector3.zero;
+            LastSupportNormal = Vector3.zero;
+        }
+
         private void Awake()
         {
             body = GetComponent<Rigidbody>();
@@ -76,6 +100,7 @@ namespace Afareet.Vehicle
         private void OnCollisionEnter(Collision collision)
         {
             if (collision.contactCount == 0) return;
+            RecordSupportContact(collision);
             if (!TryAggregatePlanarNormal(collision, out var normalX, out var normalZ))
                 return;
             RecordContact(normalX, normalZ);
@@ -111,6 +136,7 @@ namespace Afareet.Vehicle
             // CollisionSlidePolicy.ResolveScrape. All planar contacts are
             // aggregated so a corner wedge pushes out along the bisector.
             if (collision.contactCount == 0) return;
+            RecordSupportContact(collision);
             if (!TryAggregatePlanarNormal(collision, out var normalX, out var normalZ))
                 return;
             RecordContact(normalX, normalZ);
@@ -120,7 +146,9 @@ namespace Afareet.Vehicle
 
             var velocity = body.linearVelocity;
             var resolved = CollisionSlidePolicy.ResolveScrape(
-                velocity.x, velocity.z, normalX, normalZ);
+                velocity.x, velocity.z, normalX, normalZ,
+                transform.forward.x, transform.forward.z,
+                controller != null ? controller.CurrentSteerInput : 0f);
             if (resolved.Applied)
                 body.linearVelocity = new Vector3(resolved.VelocityX, velocity.y, resolved.VelocityZ);
         }
@@ -129,6 +157,33 @@ namespace Afareet.Vehicle
         {
             LastContactNormal = new Vector3(normalX, 0f, normalZ);
             LastContactAtTime = Time.time;
+        }
+
+        private void RecordSupportContact(Collision collision)
+        {
+            var contacts = Math.Min(collision.contactCount, MaxContacts);
+            for (var i = 0; i < contacts; i++)
+            {
+                var contact = collision.GetContact(i);
+                // Support = resting on top of something (rail/barrier top).
+                // Road contact under an upright car also matches, which is
+                // why the controller only treats it as perched together
+                // with tilt + creep speed + drive intent.
+                if (contact.normal.y <= 0.7f)
+                    continue;
+                var away = transform.position - contact.point;
+                away.y = 0f;
+                if (away.sqrMagnitude <= 0.0001f)
+                {
+                    away = -transform.forward;
+                    away.y = 0f;
+                }
+                if (away.sqrMagnitude <= 0.0001f)
+                    continue;
+                LastSupportNormal = away.normalized;
+                LastSupportContactAtTime = Time.time;
+                return;
+            }
         }
 
         /// <summary>

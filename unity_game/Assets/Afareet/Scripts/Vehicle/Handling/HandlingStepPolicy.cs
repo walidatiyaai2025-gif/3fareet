@@ -139,6 +139,21 @@ namespace Afareet.Vehicle.Handling
         public const float ExitBoostForceMetersPerSecondSquared = 11f;
         public const float ExitBoostSeconds = 0.7f;
         public const float ExitBoostNitroGrant = 0.08f;
+        /// <summary>Engine-braking decel with the throttle released
+        /// (m/s^2 at a crawl, plus a speed-proportional term). Zero
+        /// throttle must bring the car to a stop on the flat: surface
+        /// rolling drag alone (0.4 on asphalt) let it roll on almost
+        /// forever, which read as the car driving itself.</summary>
+        public const float CoastDecelerationBase = 3.2f;
+        public const float CoastDecelerationPerSpeed = 0.09f;
+
+        public static float CoastDeceleration(float speedMetersPerSecond)
+        {
+            return CoastDecelerationBase
+                   + CoastDecelerationPerSpeed
+                   * Math.Abs(speedMetersPerSecond);
+        }
+
         /// <summary>Extra FOV at top speed even without nitro.</summary>
         public const float SpeedFovDeltaDegrees = 4f;
 
@@ -280,7 +295,7 @@ namespace Afareet.Vehicle.Handling
                 {
                     // Launch-strong, tapering to top speed; traction from
                     // rear load; surface scales the shove.
-                    var taper = 1.18f - (0.80f * speedRatio * speedRatio);
+                    var taper = AccelerationTaper(speedRatio);
                     var traction = WeightTransferPolicy.LongitudinalTractionScale(profile, loads, true);
                     longitudinal += throttle
                                     * profile.AccelerationMetersPerSecondSquared
@@ -308,6 +323,17 @@ namespace Afareet.Vehicle.Handling
                 longitudinal -= HandlingMath.Sign(forwardSpeed)
                                 * surface.RollingDragMetersPerSecondSquared
                                 * HandlingMath.InverseLerp(0f, 3f, speed);
+                if (throttle == 0f && brake == 0f && !nitro.IsActive)
+                {
+                    // Released pedals = engine braking to a full stop,
+                    // scaled in over the first metres so lifting off at
+                    // a crawl is not a jolt, and never strong enough to
+                    // push the car backwards through zero (the adapter
+                    // standstill hold finishes the stop).
+                    longitudinal -= HandlingMath.Sign(forwardSpeed)
+                                    * CoastDeceleration(forwardSpeed)
+                                    * HandlingMath.InverseLerp(0f, 2f, speed);
+                }
             }
 
             longitudinal += nitro.ForceMetersPerSecondSquared;
@@ -385,7 +411,9 @@ namespace Afareet.Vehicle.Handling
         public static float AccelerationTaper(float speedRatio)
         {
             var t = HandlingMath.Clamp01(speedRatio);
-            return 1.18f - (0.80f * t * t);
+            // 1.12 launch -> 0.40 at top speed: eager off the line,
+            // no wall of force mid-range, still pulling at the top.
+            return 1.12f - (0.72f * t * t);
         }
     }
 }

@@ -7,8 +7,8 @@ Shader "Afareet/CarPresentationPaint"
     // + ForwardAdd so streetlight vertex/point lights still rake the paint.
     Properties
     {
-        _Color ("Paint Colour", Color) = (0.13,0.01,0.34,1)
-        _Metallic ("Metallic", Range(0,1)) = 0.15
+        _Color ("Paint Colour", Color) = (0.34,0.07,0.72,1)
+        _Metallic ("Metallic", Range(0,1)) = 0.12
         _Smoothness ("Smoothness", Range(0,1)) = 0.95
         _Clearcoat ("Clearcoat", Range(0,1)) = 1
         _ClearcoatSmoothness ("Clearcoat Smoothness", Range(0,1)) = 0.98
@@ -17,6 +17,8 @@ Shader "Afareet/CarPresentationPaint"
         _VertexColorStrength ("Vertex Colour Strength", Range(0,1)) = 0.7
         _SidewallDetail ("Tire Sidewall Detail", Range(0,1)) = 0
         _EmissionColor ("Emission", Color) = (0,0,0,0)
+        _RimColor ("Rim Colour", Color) = (0,0,0,0)
+        _RimStrength ("Rim Strength", Range(0,1)) = 0
     }
     SubShader
     {
@@ -39,6 +41,8 @@ Shader "Afareet/CarPresentationPaint"
             half _EnvReflection, _FlakeStrength, _VertexColorStrength;
             half _SidewallDetail;
             fixed4 _EmissionColor;
+            fixed4 _RimColor;
+            half _RimStrength;
 
             struct appdata
             {
@@ -131,8 +135,12 @@ Shader "Afareet/CarPresentationPaint"
                     (1.0 - _Metallic * 0.75);
                 UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
 
+                // Fresnel rim in the paint hue: silhouette separation
+                // from dark road/buildings where env reflection is ~0.
+                fixed3 rim = _RimColor.rgb * _RimStrength *
+                    pow(1.0 - ndv, 3.0);
                 fixed3 col = ambient + (diffuse + specular) * atten +
-                             reflection + _EmissionColor.rgb;
+                             reflection + _EmissionColor.rgb + rim;
                 UNITY_APPLY_FOG(i.fogCoord, col);
                 return fixed4(col, 1.0);
             }

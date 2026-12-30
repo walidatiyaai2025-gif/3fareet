@@ -110,13 +110,15 @@ namespace Afareet.Vehicle
         public static float AccelerationScale(float speedRatio)
         {
             var t = Clamp(speedRatio, 0f, 1f);
-            // 1.18 at standstill -> ~0.95 mid-range -> 0.38 at top speed.
-            return 1.18f - 0.80f * t * t;
+            // 1.12 at standstill -> 0.40 at top speed (authority parity).
+            return 1.12f - 0.72f * t * t;
         }
 
         /// <summary>Player steering slew rates (input units per second).</summary>
-        public const float SteerAttackPerSecond = 7f;
-        public const float SteerReleasePerSecond = 9f;
+        // Attack slower than release: a binary button must not snap
+        // to full lock, and letting go must recentre promptly.
+        public const float SteerAttackPerSecond = 5.5f;
+        public const float SteerReleasePerSecond = 11f;
 
         /// <summary>
         /// Smooth binary touch steering so full lock arrives fast but not in

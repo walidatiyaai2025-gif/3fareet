@@ -133,11 +133,11 @@ namespace Afareet.World.Environment
                 new Vector3(0.42f, 0.16f, 1.05f), rot, White);
             batch.AddBox(pal.LampGlow, head - Vector3.up * 0.03f,
                 new Vector3(0.34f, 0.10f, 0.92f), rot, White);
-            // Glow pool on the asphalt below the head (vertex-colour falloff).
-            var poolCentre = head;
-            poolCentre.y = basePos.y + 0.045f;
-            batch.AddDisc(pal.GlowPool, poolCentre, 3.4f, Vector3.up, 16,
-                new Color(1f, 0.88f, 0.62f), new Color(0.15f, 0.12f, 0.10f));
+            // No solid glow-pool disc on the asphalt: the pool material
+            // was opaque lit with vertex colour disabled, so the
+            // falloff colours were ignored and the disc rendered as a
+            // solid yellow slab reaching into the lane (playtest
+            // defect). The lamp head + practical light sell the pool.
             // Small neon ID band on the pole (stage accent colour).
             batch.AddCylinder(pal.Neon(Mathf.RoundToInt(basePos.x + basePos.z)),
                 basePos + Vector3.up * 2.2f, basePos + Vector3.up * 2.45f,

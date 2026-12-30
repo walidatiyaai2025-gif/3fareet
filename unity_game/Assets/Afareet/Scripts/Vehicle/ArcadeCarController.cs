@@ -28,6 +28,8 @@ namespace Afareet.Vehicle
         private float flippedSeconds;
         private float fallingSeconds;
         private float offRoadBoggedSeconds;
+        private float tiltedSeconds;
+        private int wedgeNudgeAttempts;
         private float lastWedgeNudgeAtTime = -100f;
         private float ghostRemaining;
         private CrashResponseRelay crashRelay;
@@ -122,7 +124,8 @@ namespace Afareet.Vehicle
         /// </summary>
         public bool StuckPromptActive =>
             stuckDriveSeconds >= VehicleRecoveryPolicy.StuckPromptAfterSeconds ||
-            wedgeSeconds >= VehicleRecoveryPolicy.StuckPromptAfterSeconds;
+            wedgeSeconds >= VehicleRecoveryPolicy.StuckPromptAfterSeconds ||
+            tiltedSeconds >= VehicleRecoveryPolicy.StuckPromptAfterSeconds;
 
         /// <summary>Raised on every recovery teleport with its reason string.</summary>
         public event Action<string> RecoveryTriggered;
@@ -199,6 +202,8 @@ namespace Afareet.Vehicle
                 flippedSeconds = 0f;
                 fallingSeconds = 0f;
                 offRoadBoggedSeconds = 0f;
+                tiltedSeconds = 0f;
+                wedgeNudgeAttempts = 0;
             }
 
             if (HandlingAuthorityActive)
@@ -339,6 +344,25 @@ namespace Afareet.Vehicle
                 localVelocity.x = Mathf.Lerp(localVelocity.x, 0f, effectiveGrip * Time.fixedDeltaTime);
             }
 
+            // Zero throttle = engine braking to a stop (parity with the
+            // handling-authority coast model); the old legacy path had
+            // no coast decel at all beyond body damping, so the car
+            // rolled on with no input.
+            if (grounded && Mathf.Abs(throttleInput) < 0.01f &&
+                !brakeInput && !nitroActive)
+            {
+                var coast = Handling.HandlingStepPolicy
+                    .CoastDeceleration(forwardSpeed);
+                localVelocity.z = Mathf.MoveTowards(
+                    localVelocity.z, 0f, coast * Time.fixedDeltaTime);
+                if (Mathf.Abs(localVelocity.z) < 0.45f &&
+                    Mathf.Abs(localVelocity.x) < 0.45f)
+                {
+                    localVelocity.x = 0f;
+                    localVelocity.z = 0f;
+                }
+            }
+
             var maxForwardSpeed = config.maxSpeedMetersPerSecond *
                                   (grounded ? surfaceResponse.MaxSpeedMultiplier : 1f) *
                                   (nitroActive ? 1.22f : 1f) *
@@ -362,13 +386,30 @@ namespace Afareet.Vehicle
             var dt = Time.fixedDeltaTime;
             var velocity = body.linearVelocity;
             var planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
+            var upDot = Vector3.Dot(transform.up, Vector3.up);
+            var driveIntent = Mathf.Abs(throttleInput) >=
+                              AntiWedgePolicy.WedgedThrottleThreshold;
 
-            stuckDriveSeconds = VehicleRecoveryPolicy.AdvanceStuckTimer(
-                stuckDriveSeconds, grounded, SpeedKph, throttleInput, brakeInput, dt);
+            // A pinned body can sleep, which stops OnCollisionStay and
+            // freezes the very contact signal anti-wedge needs.
+            if (driveIntent && planarSpeed < AntiWedgePolicy.WedgedSpeedMetersPerSecond)
+                body.WakeUp();
 
             if (crashRelay == null)
                 crashRelay = GetComponent<CrashResponseRelay>();
             var hasContact = crashRelay != null && crashRelay.HasFreshContact;
+            var hasSupportContact = crashRelay != null && crashRelay.HasFreshSupportContact;
+            var perched = AntiWedgePolicy.IsPerchedWedged(
+                planarSpeed, throttleInput, hasSupportContact, upDot);
+
+            // Stuck: planar (not signed-forward) speed in the 000-006 km/h
+            // creep band, grounded OR perched/tilted (ground ray can miss
+            // on a rail). Decays instead of resetting on one bad step.
+            stuckDriveSeconds = VehicleRecoveryPolicy.AdvanceStuckTimer(
+                stuckDriveSeconds,
+                grounded || perched || AntiWedgePolicy.IsTilted(upDot),
+                planarSpeed * 3.6f, throttleInput, brakeInput, dt);
+
             var normalDotDrive = 0f;
             if (hasContact)
             {
@@ -379,13 +420,23 @@ namespace Afareet.Vehicle
                         crashRelay.LastContactNormal, driveDirection.normalized);
             }
 
-            var wedged = AntiWedgePolicy.IsWedged(
+            var wedged = perched || AntiWedgePolicy.IsWedged(
                 planarSpeed, throttleInput, hasContact, normalDotDrive);
             wedgeSeconds = AntiWedgePolicy.AdvanceWedgeTimer(wedgeSeconds, wedged, dt);
+            if (!wedged && wedgeSeconds <= 0f)
+                wedgeNudgeAttempts = 0;
 
             flippedSeconds = VehicleRecoveryPolicy.AdvanceConditionTimer(
                 flippedSeconds,
-                VehicleRecoveryPolicy.IsFlipped(Vector3.Dot(transform.up, Vector3.up)),
+                VehicleRecoveryPolicy.IsFlipped(upDot),
+                dt);
+            // Severely tilted at creep speed with drive intent, even if no
+            // contact ever registered (balanced/hooked on a rail).
+            tiltedSeconds = VehicleRecoveryPolicy.AdvanceConditionTimer(
+                tiltedSeconds,
+                VehicleRecoveryPolicy.IsTiltedForRecovery(upDot) &&
+                planarSpeed < AntiWedgePolicy.WedgedSpeedMetersPerSecond &&
+                driveIntent,
                 dt);
             fallingSeconds = VehicleRecoveryPolicy.AdvanceConditionTimer(
                 fallingSeconds,
@@ -401,29 +452,66 @@ namespace Afareet.Vehicle
             var trigger = VehicleRecoveryPolicy.EvaluateRespawn(
                 stuckDriveSeconds, wedgeSeconds, flippedSeconds, fallingSeconds,
                 offRoadBoggedSeconds,
-                VehicleRecoveryPolicy.IsInVoid(transform.position.y - spawnPosition.y));
+                VehicleRecoveryPolicy.IsInVoid(transform.position.y - spawnPosition.y),
+                tiltedSeconds);
             if (trigger != VehicleRecoveryPolicy.RespawnTrigger.None)
             {
                 RecoverToTrack("auto-" + trigger);
                 return true;
             }
 
-            // Stage 1 anti-wedge: nudge out before any teleport is earned.
-            if (hasContact &&
+            // Continuous un-tilt: a slow, touching, tilted car is rotated
+            // back upright (heading preserved) before it can settle into
+            // the pinned-on-a-rail pose. Yaw-only target, so steering feel
+            // and heading are untouched.
+            // Gate on wall contact or perched, not mere road support, so
+            // slow driving on a ramp/banking is never fought.
+            if (AntiWedgePolicy.ShouldUnTilt(
+                    upDot, planarSpeed, hasContact || perched))
+            {
+                var upright = Quaternion.Euler(0f,
+                    AntiWedgePolicy.UprightYawDegrees(
+                        transform.forward.x, transform.forward.z), 0f);
+                body.MoveRotation(Quaternion.Slerp(
+                    body.rotation, upright, AntiWedgePolicy.UnTiltBlend(dt)));
+                var angular = body.angularVelocity;
+                body.angularVelocity = new Vector3(0f, angular.y * 0.5f, 0f);
+            }
+
+            // Stage 1 anti-wedge: escalating slide/push-off/un-tilt nudge
+            // before any teleport is earned.
+            if ((hasContact || hasSupportContact) &&
                 AntiWedgePolicy.Evaluate(wedgeSeconds, Time.time - lastWedgeNudgeAtTime) ==
                 AntiWedgePolicy.WedgeAction.Nudge)
             {
-                var normal = crashRelay.LastContactNormal;
+                // Perched: push off the rail along the synthesized support
+                // direction; wall wedge: along the contact normal.
+                var normal = perched && !hasContact
+                    ? crashRelay.LastSupportNormal
+                    : crashRelay.LastContactNormal;
                 var nudge = AntiWedgePolicy.ComputeNudge(
                     normal.x, normal.z,
                     transform.forward.x, transform.forward.z,
-                    steerInput);
+                    steerInput, wedgeNudgeAttempts);
+                wedgeNudgeAttempts++;
+                body.WakeUp();
+                // Depenetrate + lift first: velocity alone is cancelled by
+                // the solver while the tilted body still overlaps the rail.
+                body.position += new Vector3(
+                    nudge.PushOffX, nudge.LiftMeters, nudge.PushOffZ);
+                // Un-tilt fully and yaw the nose toward the escape side.
+                var uprightYaw = AntiWedgePolicy.UprightYawDegrees(
+                    transform.forward.x, transform.forward.z);
+                body.MoveRotation(Quaternion.Euler(
+                    0f, uprightYaw + nudge.YawDegrees, 0f));
                 body.linearVelocity = new Vector3(
-                    nudge.VelocityX, body.linearVelocity.y, nudge.VelocityZ);
+                    nudge.VelocityX,
+                    Mathf.Max(body.linearVelocity.y,
+                        AntiWedgePolicy.NudgeLiftSpeedMetersPerSecond),
+                    nudge.VelocityZ);
                 body.angularVelocity = Vector3.zero;
-                body.MoveRotation(body.rotation * Quaternion.Euler(0f, nudge.YawDegrees, 0f));
                 lastWedgeNudgeAtTime = Time.time;
-                Debug.Log($"AFAREET_ANTI_WEDGE_NUDGE wedge={wedgeSeconds:0.00}s yaw={nudge.YawDegrees:0}deg");
+                Debug.Log($"AFAREET_ANTI_WEDGE_NUDGE wedge={wedgeSeconds:0.00}s attempt={wedgeNudgeAttempts} perched={perched} yaw={nudge.YawDegrees:0}deg");
             }
 
             return false;
@@ -552,6 +640,8 @@ namespace Afareet.Vehicle
             flippedSeconds = 0f;
             fallingSeconds = 0f;
             offRoadBoggedSeconds = 0f;
+            tiltedSeconds = 0f;
+            wedgeNudgeAttempts = 0;
             EndGhost();
             recoveryInputLockRemaining = 0f;
 
@@ -627,8 +717,17 @@ namespace Afareet.Vehicle
             // Teleport the physics body directly; using Transform.SetPositionAndRotation on
             // an interpolated dynamic Rigidbody can leave the physics pose/contact state one
             // simulation step behind the visual Transform.
+            // Respawn upright: yaw-only rotation, never carrying the
+            // barrier tilt (or a tilted checkpoint pose) into the respawn.
+            var targetForward = targetRotation * Vector3.forward;
+            targetRotation = Quaternion.Euler(0f,
+                AntiWedgePolicy.UprightYawDegrees(targetForward.x, targetForward.z), 0f);
+            body.WakeUp();
             body.position = targetPosition;
             body.rotation = targetRotation;
+            if (crashRelay == null)
+                crashRelay = GetComponent<CrashResponseRelay>();
+            crashRelay?.ClearContacts();
             // Rolling start facing track direction (never back to 000), plus a
             // brief ghost window so respawning into traffic cannot instantly
             // re-wedge the car. Nitro is not refilled or re-triggered here;
@@ -646,6 +745,8 @@ namespace Afareet.Vehicle
             flippedSeconds = 0f;
             fallingSeconds = 0f;
             offRoadBoggedSeconds = 0f;
+            tiltedSeconds = 0f;
+            wedgeNudgeAttempts = 0;
             RecoveryTriggered?.Invoke(reason);
             recoveryInputLockRemaining = VehicleRecoveryPolicy.PostRecoveryInputLockSeconds;
             DriftEnergy = 0f;

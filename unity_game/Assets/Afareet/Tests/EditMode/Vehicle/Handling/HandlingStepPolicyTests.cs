@@ -92,6 +92,27 @@ namespace Afareet.Tests.Vehicle.Handling
         }
 
         [Test]
+        public void ZeroThrottle_CoastsToAStopOnTheFlat()
+        {
+            // Released pedals = engine braking to a stop, never
+            // rolling on forever and never pushed backwards.
+            var state = HandlingState.Fresh();
+            var speed = 40f;
+            for (var i = 0; i < 60 * 20 && speed > 0.45f; i++)
+            {
+                var result = Step(state, speed, 0f, Input());
+                state = result.State;
+                speed += result.LongitudinalAccelerationMetersPerSecondSquared * Dt;
+                Assert.That(speed, Is.GreaterThanOrEqualTo(0f));
+            }
+            Assert.That(speed, Is.LessThanOrEqualTo(0.45f));
+            var parked = Step(HandlingState.Fresh(), 0f, 0f, Input());
+            Assert.That(
+                parked.LongitudinalAccelerationMetersPerSecondSquared,
+                Is.EqualTo(0f).Within(0.001f));
+        }
+
+        [Test]
         public void SandAndWet_ReduceDriveAndGripVersusAsphalt()
         {
             var asphalt = Step(HandlingState.Fresh(), 20f, 0f, Input(throttle: 1f));

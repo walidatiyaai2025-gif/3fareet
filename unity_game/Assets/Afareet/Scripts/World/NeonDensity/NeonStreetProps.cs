@@ -57,10 +57,11 @@ namespace Afareet.World.NeonDensity
                 f.Forward, new Color(1f, .8f, .5f), .15f);
             NeonGlow.GroundStreak(batch, f, 0f, 2.25f * dir, 1.1f,
                 6f * dir, new Color(1f, .8f, .5f), .85f);
-            // Ground glow pool (merged only; needs vertex-colour falloff).
-            batch.AddDisc(NeonDensityMaterials.LampHead, f.P(0f, .04f, 2.25f * dir),
-                2.6f, Vector3.up, 14,
-                new Color(1f, .8f, .5f, .5f), new Color(1f, .8f, .5f, 0f));
+            // No solid ground glow-pool disc: LampHead is an opaque lit
+            // material with vertex colour disabled, so the disc's
+            // falloff colours were ignored and it rendered as a solid
+            // yellow slab across the lane (playtest defect). The
+            // additive streak + halo above sell the pool instead.
         }
 
         public static void Barrier(EnvironmentMeshBatch batch,

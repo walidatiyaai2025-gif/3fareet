@@ -46,7 +46,18 @@ namespace Afareet.Vehicle.Presentation
             material.SetFloat("_FlakeStrength", CarPresentationPolicy.PaintFlakeStrength(tier));
             // Baked AO only: 0.45 keeps sills grounded without flattening
             // the clearcoat into a matte slab (was 0.7).
-            material.SetFloat("_VertexColorStrength", 0.45f);
+            // Baked AO only, kept light: 0.45 multiplied the already-dark
+            // albedo down toward black on sills/shoulders.
+            material.SetFloat("_VertexColorStrength", 0.25f);
+            // Night readability floor + fresnel rim in the paint's own
+            // hue (brightened), so the body reads purple/gold between
+            // streetlights instead of a silhouette. The clearcoat swap
+            // previously dropped MaterialLibrary's emission entirely.
+            material.SetColor("_EmissionColor",
+                paint * CarPresentationPolicy.PaintEmission);
+            material.SetColor("_RimColor", paint * 1.6f);
+            material.SetFloat("_RimStrength",
+                CarPresentationPolicy.PaintRimStrength);
             Cache[key] = material;
             return material;
         }
@@ -55,7 +66,7 @@ namespace Afareet.Vehicle.Presentation
         /// near-mirror env reflection so the rim ring reads against the
         /// dark tire and wet asphalt exactly as in the target image.</summary>
         public static Material GoldRim(int tier) =>
-            MetalTrim("gold-rim", CarPresentationPolicy.GoldRim, tier, 1.2f);
+            MetalTrim("gold-rim", CarPresentationPolicy.GoldRim, tier, 1.05f);
 
         /// <summary>Concept gold accent (hero default): roof/trim/graphic
         /// slots in metallic gold paint — reflective, not emissive neon.</summary>
@@ -84,7 +95,12 @@ namespace Afareet.Vehicle.Presentation
             material.SetFloat("_ClearcoatSmoothness", 0.98f);
             material.SetFloat("_EnvReflection", envReflection);
             material.SetFloat("_FlakeStrength", 0f);
-            material.SetFloat("_VertexColorStrength", 0.35f);
+            material.SetFloat("_VertexColorStrength", 0.20f);
+            // Metallic gold is black without an env to reflect; a small
+            // emission/rim floor keeps rims/trim gold at night.
+            material.SetColor("_EmissionColor", color * 0.10f);
+            material.SetColor("_RimColor", color * 0.9f);
+            material.SetFloat("_RimStrength", 0.35f);
             Cache[key] = material;
             return material;
         }

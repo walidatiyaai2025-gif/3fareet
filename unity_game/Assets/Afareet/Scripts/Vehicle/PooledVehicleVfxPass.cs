@@ -56,7 +56,6 @@ namespace Afareet.Vehicle
     public sealed class VehiclePooledVfx : MonoBehaviour
     {
         private const string ReducedMotionKey = "afareet.camera.reduced_motion";
-        private const string RenderQualityOverrideKey = "afareet.render_quality";
 
         private ArcadeCarController car;
         private CrashResponseRelay crash;
@@ -86,10 +85,9 @@ namespace Afareet.Vehicle
 
         public static VehicleVfxBudget CurrentBudget()
         {
-            var tier = VehicleVfxBudgetPolicy.TierFromOverride(
-                PlayerPrefs.GetString(RenderQualityOverrideKey, string.Empty),
-                VehicleVfxBudgetPolicy.TierFromSystemMemoryMb(SystemInfo.systemMemorySize));
-            return VehicleVfxBudgetPolicy.ForTier(tier, PlayerPrefs.GetInt(ReducedMotionKey, 0) == 1);
+            return VehicleVfxBudgetPolicy.ForTier(
+                QualityTierBridge.VfxTier,
+                PlayerPrefs.GetInt(ReducedMotionKey, 0) == 1);
         }
 
         private void Awake()
@@ -122,10 +120,10 @@ namespace Afareet.Vehicle
             nitroBurst = CreateBurst(
                 "Nitro Spirit Burst",
                 new Vector3(0f, .42f, -2.05f),
-                new Color(.35f, .55f, 1f, .9f),
+                new Color(.58f, .38f, 1f, .45f),
                 budget.NitroBurstParticles,
                 speed: 6.5f,
-                size: .34f,
+                size: .24f,
                 lifetime: .5f,
                 gravity: -0.15f);
             sparks = CreateBurst(
@@ -211,7 +209,7 @@ namespace Afareet.Vehicle
                         + .10f * Mathf.Sin(Time.time * 83f + flameFlickerSeed * 2f);
             var speed01 = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 170f);
             var rate = nitroActive
-                ? budget.NitroFlameParticles * 2.4f * flicker * (.7f + .5f * speed01)
+                ? budget.NitroFlameParticles * 1.5f * flicker * (.7f + .5f * speed01)
                 : 0f;
             ApplyFlame(flameLeft, rate * .5f, speed01);
             ApplyFlame(flameRight, rate * .5f, speed01);
@@ -224,7 +222,7 @@ namespace Afareet.Vehicle
             emission.rateOverTime = rate;
             var main = system.main;
             main.startLifetime = new ParticleSystem.MinMaxCurve(
-                .16f + speed01 * .10f, .26f + speed01 * .16f);
+                .12f + speed01 * .08f, .18f + speed01 * .12f);
             if (rate > 0f && !system.isPlaying) system.Play();
         }
 
@@ -383,9 +381,9 @@ namespace Afareet.Vehicle
             if (system == null) return null;
 
             var main = system.main;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(.18f, .30f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(8f, 13f);
-            main.startSize = new ParticleSystem.MinMaxCurve(.30f, .48f);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.14f, .24f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(7f, 11f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.20f, .32f);
             main.startColor = Color.white;
             main.gravityModifier = -0.35f; // hot gas rises as it trails
             main.simulationSpace = ParticleSystemSimulationSpace.World;
@@ -402,22 +400,24 @@ namespace Afareet.Vehicle
             sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(
                 1f, AnimationCurve.EaseInOut(0f, 1f, 1f, .12f));
 
-            // Spirit flame: white-hot core -> purple -> cyan -> out.
+            // Spirit flame: pale violet core -> violet -> deep violet.
+            // Single hue family at capped alpha; the old white->purple->
+            // cyan gradient at alpha .95 was the rainbow exhaust plume.
             var colorOverLifetime = system.colorOverLifetime;
             colorOverLifetime.enabled = true;
             var gradient = new Gradient();
             gradient.SetKeys(
                 new[]
                 {
-                    new GradientColorKey(new Color(1f, .97f, .92f), 0f),
-                    new GradientColorKey(new Color(.62f, .18f, 1f), .38f),
-                    new GradientColorKey(new Color(.05f, .75f, 1f), .78f),
-                    new GradientColorKey(new Color(.02f, .35f, .8f), 1f),
+                    new GradientColorKey(new Color(.92f, .85f, 1f), 0f),
+                    new GradientColorKey(new Color(.62f, .32f, 1f), .38f),
+                    new GradientColorKey(new Color(.48f, .22f, .92f), .78f),
+                    new GradientColorKey(new Color(.36f, .16f, .72f), 1f),
                 },
                 new[]
                 {
-                    new GradientAlphaKey(.95f, 0f),
-                    new GradientAlphaKey(.85f, .45f),
+                    new GradientAlphaKey(.55f, 0f),
+                    new GradientAlphaKey(.40f, .45f),
                     new GradientAlphaKey(0f, 1f),
                 });
             colorOverLifetime.color = gradient;

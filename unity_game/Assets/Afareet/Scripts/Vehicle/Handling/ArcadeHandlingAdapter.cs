@@ -24,6 +24,9 @@ namespace Afareet.Vehicle.Handling
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     [DisallowMultipleComponent]
+    // After ArcadeCarController (order 0) so desktop input read in its
+    // FixedUpdate and the recovery input-lock are already applied.
+    [DefaultExecutionOrder(100)]
     public sealed class ArcadeHandlingAdapter : MonoBehaviour
     {
         [SerializeField] private CarClass carClass = CarClass.Street;
@@ -67,14 +70,10 @@ namespace Afareet.Vehicle.Handling
         public float DriftScore => state.Drift.Score;
         public float NitroEnergy => state.Nitro.Energy;
         public bool NitroActive => state.Nitro.Phase == NitroPhase.Active;
-        public bool NitroReady => state.Nitro.Phase == NitroPhase.Ready
-            && state.Nitro.Energy >= NitroBoostPolicy.MinimumActivationEnergy
-            && (controller == null || controller.IsGrounded)
-            && (body == null || Math.Abs(transform.InverseTransformDirection(body.linearVelocity).z)
-                >= NitroBoostPolicy.MinimumActivationSpeedMetersPerSecond);
-        public float NitroCooldownRemaining =>
-            state.Nitro.Phase == NitroPhase.Cooldown
-                ? Math.Max(state.Nitro.CooldownRemainingSeconds, 0f) : 0f;
+        public bool NitroReady =>
+            state.Nitro.Phase == NitroPhase.Ready &&
+            state.Nitro.Energy >= NitroBoostPolicy.MinimumActivationEnergy;
+        public float NitroCooldownRemaining => state.Nitro.CooldownRemainingSeconds;
 
         public event Action DriftEntered;
         public event Action<bool> DriftExited; // arg: exit boost earned
@@ -121,28 +120,32 @@ namespace Afareet.Vehicle.Handling
             nitroInput = held;
         }
 
-        /// <summary>Clear drift/nitro/air state at race start or recovery.</summary>
+        /// <summary>Clear drift/nitro/air state at race start.</summary>
         public void ResetHandlingState()
         {
             state = HandlingState.Fresh();
+            handbrakeInput = false;
+            nitroInput = false;
             impactShakeImpulse = 0f;
             HasResult = false;
         }
 
-        /// <summary>Recovery teleport: end active nitro/drift transients,
-        /// preserve earned tank, impose nitro cooldown if it was firing.</summary>
+        /// <summary>
+        /// Recovery teleport: clear drift/air/handbrake so the car does
+        /// not land still sliding, but keep the nitro tank (recovery is
+        /// not a refill) and end any active boost cleanly.
+        /// </summary>
         public void NotifyRecovered()
         {
-            var wasActive = state.Nitro.Phase == NitroPhase.Active;
-            var energy = state.Nitro.Energy;
-            state = HandlingState.Fresh();
-            state.Nitro.Energy = energy;
-            if (wasActive)
+            var nitro = state.Nitro;
+            if (nitro.Phase == NitroPhase.Active)
             {
-                state.Nitro.Phase = NitroPhase.Cooldown;
-                state.Nitro.CooldownRemainingSeconds = NitroBoostPolicy.CooldownSeconds;
+                nitro.Phase = NitroPhase.Cooldown;
+                nitro.CooldownRemainingSeconds = NitroBoostPolicy.CooldownSeconds;
+                NitroEnded?.Invoke();
             }
-            state.Nitro.BoostBlend = 0f;
+            state = HandlingState.Fresh();
+            state.Nitro = nitro;
             handbrakeInput = false;
             nitroInput = false;
             impactShakeImpulse = 0f;
@@ -153,13 +156,24 @@ namespace Afareet.Vehicle.Handling
         {
             if (body == null || profile == null)
                 return;
+            // Frozen on the grid / results (RaceDirector sets kinematic):
+            // stepping would drain nitro behind the countdown and
+            // MoveRotation would teleport a kinematic body. State is
+            // reset by ResetRaceTransientState at lap start instead.
+            if (body.isKinematic)
+                return;
 
             var localVelocity = transform.InverseTransformDirection(body.linearVelocity);
             var grounded = controller != null ? controller.IsGrounded : true;
             var surfaceKind = controller != null
                 ? controller.CurrentSurface
                 : ArcadeSurfaceKind.Asphalt;
-            var surface = SurfaceGripPolicy.FromArcadeSurface(surfaceKind, wetConditions);
+            // Wet stages/events: explicit pin OR the post layer's live
+            // weather (stage default / settings override), so rain
+            // stages get wet grip without extra wiring.
+            var wet = wetConditions ||
+                      AfareetPostFxPass.CurrentWeather != AfareetWeather.Dry;
+            var surface = SurfaceGripPolicy.FromArcadeSurface(surfaceKind, wet);
 
             // Steering: controller input is raw (-1..1, possibly binary
             // touch), so run it through the profile slew. Throttle is
@@ -169,12 +183,18 @@ namespace Afareet.Vehicle.Handling
                 profile, state.SmoothedSteer, rawSteer, Time.fixedDeltaTime);
             var rawThrottle = controller != null ? controller.CurrentThrottleInput : 0f;
             var brakeHeld = controller != null && controller.CurrentBrakeInput;
+            // Raw held buttons only. controller.NitroActive must NOT be
+            // OR-ed in: under authority it delegates back to this
+            // adapter, which would latch nitro on until the tank died.
+            // The HUD drift button is the handbrake in this model.
             var input = new ConditionedDriveInput(
                 state.SmoothedSteer,
                 rawThrottle,
                 brakeHeld ? 1f : 0f,
-                handbrakeInput,
-                nitroInput || (controller != null && controller.CurrentNitroInput));
+                handbrakeInput ||
+                    (controller != null && controller.CurrentDriftInput),
+                nitroInput ||
+                    (controller != null && controller.CurrentNitroInput));
 
             var vehicle = new HandlingVehicleState(
                 localVelocity.z,
@@ -205,25 +225,43 @@ namespace Afareet.Vehicle.Handling
 
         private void ApplyAuthority(HandlingStepResult result, Vector3 localVelocity)
         {
+            // Power-up drive modifier (RaceDirector projection) must keep
+            // working under authority exactly as it did on the legacy
+            // controller: accel / top-speed / steering / grip scales.
+            var modifier = controller != null
+                ? controller.ExternalDriveModifier
+                : ArcadeDriveModifier.Neutral();
+            var accelScale = modifier.IsValid
+                ? (float)modifier.AccelerationMultiplier : 1f;
+            var topSpeedScale = modifier.IsValid
+                ? (float)modifier.MaxSpeedMultiplier : 1f;
+            var steerScale = modifier.IsValid
+                ? (float)modifier.SteeringAuthorityMultiplier : 1f;
+            var gripScale = modifier.IsValid
+                ? (float)modifier.GripMultiplier : 1f;
+
             // Longitudinal drive/brake/scrub as acceleration.
             body.AddForce(
-                transform.forward * result.LongitudinalAccelerationMetersPerSecondSquared,
+                transform.forward *
+                (result.LongitudinalAccelerationMetersPerSecondSquared * accelScale),
                 ForceMode.Acceleration);
 
             // Yaw: kinematic rotation like the existing controller, so
             // steering feel is identical in character, richer in model.
-            if (Mathf.Abs(result.YawRateDegreesPerSecond) > 0.001f)
+            var yawRate = result.YawRateDegreesPerSecond * steerScale;
+            if (Mathf.Abs(yawRate) > 0.001f)
             {
                 body.MoveRotation(body.rotation * Quaternion.Euler(
                     0f,
-                    result.YawRateDegreesPerSecond * Time.fixedDeltaTime,
+                    yawRate * Time.fixedDeltaTime,
                     0f));
             }
 
             // Lateral tyre grip: exponential decay of sideways velocity,
             // plus landing speed retention on touchdown.
             var updatedLocal = transform.InverseTransformDirection(body.linearVelocity);
-            var decay = Mathf.Exp(-result.LateralGripPerSecond * Time.fixedDeltaTime);
+            var decay = Mathf.Exp(
+                -result.LateralGripPerSecond * gripScale * Time.fixedDeltaTime);
             updatedLocal.x *= decay;
             if (result.Air.JustLanded)
             {
@@ -233,14 +271,32 @@ namespace Afareet.Vehicle.Handling
             updatedLocal.z = Mathf.Clamp(
                 updatedLocal.z,
                 -profile.ReverseMaxSpeedMetersPerSecond,
-                result.EffectiveTopSpeedMetersPerSecond);
+                result.EffectiveTopSpeedMetersPerSecond * topSpeedScale);
+            // Standstill hold: no throttle/brake/handbrake/nitro and
+            // barely rolling on the ground = fully stopped. Kills idle
+            // creep and slow roll on near-flat ground (and any residual
+            // one-sided drift) instead of letting the car wander.
+            var noDriveInput = controller == null ||
+                (Mathf.Abs(controller.CurrentThrottleInput) < 0.01f &&
+                 !controller.CurrentBrakeInput &&
+                 !controller.CurrentDriftInput &&
+                 !controller.CurrentNitroInput && !nitroInput &&
+                 !handbrakeInput);
+            if (noDriveInput && controller != null &&
+                controller.IsGrounded &&
+                Mathf.Abs(updatedLocal.z) < 0.45f &&
+                Mathf.Abs(updatedLocal.x) < 0.45f)
+            {
+                updatedLocal.x = 0f;
+                updatedLocal.z = 0f;
+            }
             body.linearVelocity = transform.TransformDirection(updatedLocal);
             _ = localVelocity;
         }
 
         private void OnCollisionEnter(Collision collision)
         {
-            if (body == null || collision.contactCount == 0)
+            if (body == null || body.isKinematic || collision.contactCount == 0)
                 return;
             // relativeVelocity is other-minus-self in Unity; the car's
             // pre-impact velocity is approximated by current velocity plus

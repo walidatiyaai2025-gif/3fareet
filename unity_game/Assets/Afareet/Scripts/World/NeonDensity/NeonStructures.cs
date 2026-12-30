@@ -42,15 +42,23 @@ namespace Afareet.World.NeonDensity
                     f.P(x0, top - .85f, 0f), f.P(x1, top, 0f), .07f, white);
             }
             // Direction panel (fictional district names) + neon border.
+            // Frame +Z is the travel direction, so the approaching
+            // driver is on the -Z side: panel, border and strokes must
+            // sit on the upstream (-Z) face or the driver sees the
+            // panel back with the Arabic occluded/mirrored at the
+            // edges. The face frame flips Right/Forward so
+            // NeonSignStrokes' toward-viewer contract (Forward =
+            // toward the viewer) holds for the approaching driver.
             float panelW = Mathf.Min(span * 1.15f, 13f);
-            batch.AddBox(NeonDensityMaterials.SignBack, f.P(0f, top - .42f, .22f),
+            batch.AddBox(NeonDensityMaterials.SignBack, f.P(0f, top - .42f, -.22f),
                 new Vector3(panelW, 1.7f, .14f), f.Rotation, white);
             var neon = NeonDensityMaterials.Neon(
                 NeonDensityPolicy.Pick(seed, index, 8, 61));
-            NeonSignStrokes.Border(batch, neon, f, 0f, top - .42f, .31f,
+            var face = new NeonFrame(f.Origin, -f.Right, -f.Forward);
+            NeonSignStrokes.Border(batch, neon, face, 0f, top - .42f, .31f,
                 panelW, 1.7f, .07f);
             string[] districts = { "وسط البلد", "كورنيش النيل", "الطريق الدائري", "الجيزة" };
-            NeonSignStrokes.Draw(batch, neon, f,
+            NeonSignStrokes.Draw(batch, neon, face,
                 districts[NeonDensityPolicy.Pick(seed, index, districts.Length, 62)],
                 0f, top - .42f, .33f, panelW * .72f, 1.05f);
             // Under-glow strip washing the road.
@@ -74,7 +82,7 @@ namespace Afareet.World.NeonDensity
             {
                 batch.AddBox(NeonDensityMaterials.DarkMetal, f.P(sx, height * .5f, 0f),
                     new Vector3(.55f, height, .55f), f.Rotation, white);
-                batch.AddBox(neon, f.P(sx, height * .5f, .3f),
+                batch.AddBox(neon, f.P(sx, height * .5f, -.3f),
                     new Vector3(.14f, height, .08f), f.Rotation, white);
             }
             // Segmented arc.
@@ -87,8 +95,9 @@ namespace Afareet.World.NeonDensity
                 float y = height + Mathf.Sin(t * Mathf.PI) * 1.7f;
                 var p = f.P(x, y, 0f);
                 batch.AddBeam(NeonDensityMaterials.DarkMetal, prev, p, .34f, white);
+                // Neon arc strip on the approach (-Forward) face.
                 batch.AddBeam(i % 2 == 0 ? neon : accent,
-                    prev + f.Forward * .2f, p + f.Forward * .2f, .11f, white);
+                    prev - f.Forward * .2f, p - f.Forward * .2f, .11f, white);
                 prev = p;
             }
         }

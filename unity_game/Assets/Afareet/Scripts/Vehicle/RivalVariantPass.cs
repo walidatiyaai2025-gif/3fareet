@@ -212,8 +212,10 @@ namespace Afareet.Vehicle
             pool.transform.localPosition = new Vector3(0f, .04f, 0f);
             pool.AddComponent<MeshFilter>().sharedMesh = UnderglowMesh();
             var renderer = pool.AddComponent<MeshRenderer>();
-            var glow = accent;
-            glow.a = .55f;
+            // Faint: rivals also get a CarPresentationRig pool, so this
+            // pool + that pool + the point light stacked into a neon blob.
+            var glow = Color.Lerp(accent, Color.white, .25f);
+            glow.a = .22f;
             renderer.sharedMaterial = RuntimeMaterials.Trail(glow);
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
@@ -224,19 +226,28 @@ namespace Afareet.Vehicle
             if (light != null)
             {
                 light.color = accent;
-                light.range = 5.5f;
-                light.intensity = 3.2f;
+                light.range = 3.2f;
+                light.intensity = 1.0f;
                 light.renderMode = LightRenderMode.ForceVertex;
             }
         }
 
         private static void RetintTrails(Transform rival, Color accent)
         {
+            // Defect fix: this re-saturated rival trails to alpha 1 in
+            // both material and vertex colour. Keep them short, narrow,
+            // desaturated and faint (policy rival caps); white material
+            // so alpha is applied once by the additive trail shader.
+            var tint = Color.Lerp(accent, Color.white, .30f);
+            tint.a = Presentation.CarPresentationPolicy.RivalTrailAlpha;
             foreach (var trail in rival.GetComponentsInChildren<TrailRenderer>(true))
             {
-                trail.material = RuntimeMaterials.Trail(accent);
-                trail.startColor = accent;
-                trail.endColor = new Color(accent.r, accent.g, accent.b, 0f);
+                trail.material = RuntimeMaterials.Trail(Color.white);
+                trail.startColor = tint;
+                trail.endColor = new Color(tint.r, tint.g, tint.b, 0f);
+                trail.time = Presentation.CarPresentationPolicy.RivalTrailTime;
+                trail.startWidth = Presentation.CarPresentationPolicy.RivalTrailWidth;
+                trail.endWidth = 0f;
             }
         }
 

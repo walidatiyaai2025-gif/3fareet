@@ -28,15 +28,17 @@ namespace Afareet.World
         /// carries the builder's baked AO gradient (dark sills/arches).</summary>
         public static Material CarPaintVertexColor(Color paint, float emission = .18f)
         {
+            // Low metallic (was .55): metallic paint has almost no
+            // diffuse, so at night only dark env reflection remained.
             var p = RuntimeMaterials.LitParams.Create(
-                $"CarPaintVertexColor_{Hex(paint)}_{emission:0.00}", paint, .55f, .88f);
+                $"CarPaintVertexColor_{Hex(paint)}_{emission:0.00}", paint, .18f, .90f);
             p.Emission = emission;
             p.AlbedoMap = ProceduralTextures.PaintFlake();
             p.Tiling = new Vector2(3f, 3f);
             p.UseVertexColor = true;
             p.Clearcoat = 1f;
             p.ClearcoatSmoothness = .94f;
-            p.FresnelColor = paint * .35f;
+            p.FresnelColor = paint * .55f;
             p.FresnelPower = 3.2f;
             return RuntimeMaterials.Lit(p);
         }
@@ -65,9 +67,8 @@ namespace Afareet.World
         {
             var p = RuntimeMaterials.LitParams.Create(
                 $"CarAccentEmissive_{Hex(accent)}", accent, .25f, .9f);
-            // Accent is a pinstripe/indicator emitter, not a floodlight:
-            // 1.9 turned every accent panel into a glowing block.
-            p.Emission = 1.15f;
+            // Accent is a pinstripe/indicator emitter, not a floodlight.
+            p.Emission = .75f;
             p.UseVertexColor = true;
             return RuntimeMaterials.Lit(p);
         }
@@ -133,8 +134,8 @@ namespace Afareet.World
         {
             var p = RuntimeMaterials.LitParams.Create(
                 hero ? "CarRimHero" : "CarRimRival",
-                hero ? new Color(.62f, .42f, .12f) : new Color(.32f, .34f, .38f),
-                .9f, .82f);
+                hero ? new Color(.85f, .58f, .20f) : new Color(.42f, .44f, .48f),
+                .75f, .82f);
             p.AlbedoMap = ProceduralTextures.BrushedMetal();
             p.Clearcoat = .4f;
             p.UseVertexColor = true;
@@ -160,7 +161,7 @@ namespace Afareet.World
         {
             var slots = new[]
             {
-                CarPaintVertexColor(paint, isHero ? .22f : .14f),
+                CarPaintVertexColor(paint, isHero ? .18f : .12f),
                 CarDarkTrim(),
                 CarGlassTinted(),
                 CarAccentEmissive(accent),

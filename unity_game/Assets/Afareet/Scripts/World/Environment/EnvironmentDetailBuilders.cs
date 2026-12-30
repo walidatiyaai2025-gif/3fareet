@@ -13,7 +13,7 @@ namespace Afareet.World.Environment
             WindowDark, Shutter, Curtain;
         public readonly Material AcUnit, AwningA, AwningB, ShopGlass, SignBoard;
         public readonly Material NeonPink, NeonCyan, NeonGold;
-        public readonly Material LampIron, LampGlow, GlowPool;
+        public readonly Material LampIron, LampGlow;
         public readonly Material BarrierStripe, ConeOrange, ConeWhite;
         public readonly Material KioskBody, CrateWood, BarrelBlue, Dumpster;
         public readonly Material PalmTrunk, PalmFrond, PalmFrondLight,
@@ -54,7 +54,6 @@ namespace Afareet.World.Environment
             NeonGold = Lit(new Color(1f, 0.55f, 0.10f), 0.1f, 0.8f, 2.6f);
             LampIron = Lit(new Color(0.12f, 0.13f, 0.16f), 0.5f, 0.5f);
             LampGlow = Lit(new Color(1f, 0.66f, 0.30f), 0.1f, 0.7f, 2.4f);
-            GlowPool = Lit(new Color(0.42f, 0.27f, 0.12f), 0.05f, 0.3f, 0.55f);
             BarrierStripe = Lit(new Color(0.95f, 0.42f, 0.08f), 0.1f, 0.5f, 0.45f);
             ConeOrange = Lit(new Color(0.92f, 0.38f, 0.08f), 0.05f, 0.45f, 0.25f);
             ConeWhite = Lit(new Color(0.85f, 0.85f, 0.82f), 0.05f, 0.5f, 0.35f);
@@ -365,10 +364,9 @@ namespace Afareet.World.Environment
                 Mathf.Abs(seed) % ArabicSignageStrokes.ShopNames.Length];
             DrawArabicSign(batch, pal.Neon(seed), name, origin, u, w,
                 0f, 3.62f, front + 0.34f, shopW * 0.92f, 0.78f);
-            // Warm spill pool on the pavement in front of the shop.
-            batch.AddDisc(pal.GlowPool, P(origin, u, w, 0f, 0.06f, front + 2.6f),
-                shopW * 0.42f, Vector3.up, 14,
-                new Color(1f, 0.85f, 0.6f), new Color(0.2f, 0.15f, 0.1f));
+            // No solid warm-spill disc: opaque lit material + vertex
+            // colour disabled made it a hard-edged yellow slab
+            // (playtest defect); the lit glass/sign sell the spill.
         }
 
         /// <summary>Emits an Arabic name as neon tube segments (thin boxes)

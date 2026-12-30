@@ -64,6 +64,22 @@ namespace Afareet.Tests.Vehicle
         }
 
         [Test]
+        public void Scrape_NoseInWedge_SlidesAlongBarrierTowardSteer()
+        {
+            // Pinned nose-in against a wall ahead (normal -Z), facing +Z.
+            // Pushback alone re-pins under throttle; the scrape must also
+            // slide along the barrier toward the steer side.
+            var right = CollisionSlidePolicy.ResolveScrape(0f, 0.5f, 0f, -1f, 0f, 1f, 1f);
+            Assert.That(right.VelocityX, Is.EqualTo(
+                CollisionSlidePolicy.WedgeEscapeSpeedMetersPerSecond).Within(.0001f));
+            Assert.That(right.VelocityZ, Is.EqualTo(
+                -CollisionSlidePolicy.WedgePushbackSpeedMetersPerSecond).Within(.0001f));
+            var left = CollisionSlidePolicy.ResolveScrape(0f, 0.5f, 0f, -1f, 0f, 1f, -1f);
+            Assert.That(left.VelocityX, Is.EqualTo(
+                -CollisionSlidePolicy.WedgeEscapeSpeedMetersPerSecond).Within(.0001f));
+        }
+
+        [Test]
         public void RetainedFloorRatio_SteeperAndSlowerHitsKeepLess()
         {
             var graze = CollisionSlidePolicy.RetainedFloorRatio(0f, 30f);
@@ -154,7 +170,12 @@ namespace Afareet.Tests.Vehicle
         [Test]
         public void PlayerCruiseAndSteer_AreNoLongerCappedBelowRivals()
         {
-            Assert.That(MobileDriveInputPolicy.TiltCruiseThrottle, Is.GreaterThanOrEqualTo(.9f));
+            // Cruise pace exists only as an explicit opt-in; with
+            // auto-accelerate off (the default) throttle is zero.
+            Assert.That(MobileDriveInputPolicy.ResolveCruiseThrottle(false),
+                Is.EqualTo(0f));
+            Assert.That(MobileDriveInputPolicy.ResolveCruiseThrottle(true),
+                Is.GreaterThanOrEqualTo(.9f));
             Assert.That(MobileDriveInputPolicy.TouchSteerMagnitude, Is.GreaterThanOrEqualTo(.9f));
             // Cruise throttle must count as drive intent for stuck recovery.
             Assert.That(MobileDriveInputPolicy.TiltCruiseThrottle,

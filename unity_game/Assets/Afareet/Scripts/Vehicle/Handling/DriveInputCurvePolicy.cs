@@ -50,12 +50,14 @@ namespace Afareet.Vehicle.Handling
         // Touch: binary buttons, magnitude cap keeps some stability margin
         // (matches MobileDriveInputPolicy.TouchSteerMagnitude = 0.92).
         public const float TouchSteerMagnitude = 0.92f;
-        public const float TouchSteerAttackPerSecond = 7f;
-        public const float TouchSteerReleasePerSecond = 10f;
+        public const float TouchSteerAttackPerSecond = 5.5f;
+        public const float TouchSteerReleasePerSecond = 11f;
 
         // Tilt: degrees of device roll for steering-wheel style control.
-        public const float TiltDeadZoneDegrees = 2.5f;
-        public const float TiltFullLockDegrees = 24f;
+        // Matches MobileDriveInputPolicy: wide dead zone so a crooked
+        // calibration cannot become a constant one-sided pull.
+        public const float TiltDeadZoneDegrees = 4.5f;
+        public const float TiltFullLockDegrees = 28f;
         public const float TiltExpo = 1.35f;
         public const float TiltSmoothingPerSecond = 9f;
 

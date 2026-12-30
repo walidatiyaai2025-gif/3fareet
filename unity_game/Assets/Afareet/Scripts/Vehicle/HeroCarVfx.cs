@@ -36,8 +36,8 @@ namespace Afareet.Vehicle
 
             var speedBlend = Mathf.Clamp01(Mathf.Abs(car.SpeedKph) / 160f);
             var driftPower = drifting ? speedBlend : 0f;
-            var width = Mathf.Lerp(.06f, .11f, driftPower);
-            var life = Mathf.Lerp(.18f, .30f, driftPower);
+            var width = Mathf.Lerp(.05f, .08f, driftPower);
+            var life = Mathf.Lerp(.14f, .22f, driftPower);
             leftDriftGlow.startWidth = width;
             rightDriftGlow.startWidth = width;
             leftDriftGlow.time = life;
@@ -46,11 +46,13 @@ namespace Afareet.Vehicle
             var nitro = car.NitroActive && car.NitroEnergy > 0f;
             // Policy-capped wash (was intensity 10 / range 9 floodlight).
             var targetIntensity = nitro
-                ? Mathf.Lerp(1.4f, CarPresentationPolicy.NitroGlowMaxIntensity, speedBlend)
+                ? Mathf.Lerp(0.8f, CarPresentationPolicy.NitroGlowMaxIntensity, speedBlend)
                 : 0f;
             nitroGlow.intensity = Mathf.MoveTowards(nitroGlow.intensity, targetIntensity, Time.deltaTime * 10f);
             nitroGlow.range = CarPresentationPolicy.NitroGlowRange;
-            nitroGlow.color = Color.Lerp(new Color(.42f, .08f, .92f), new Color(.20f, .35f, 1f), 1f - car.NitroEnergy);
+            // Single violet hue (was violet->blue sweep feeding the
+            // rainbow exhaust stack).
+            nitroGlow.color = new Color(.50f, .22f, .95f);
         }
 
         private TrailRenderer CreateGlowTrail(string name, Vector3 localPosition)
@@ -58,8 +60,8 @@ namespace Afareet.Vehicle
             var trail = new GameObject(name).AddComponent<TrailRenderer>();
             trail.transform.SetParent(transform, false);
             trail.transform.localPosition = localPosition;
-            trail.time = .34f;
-            trail.startWidth = .09f;
+            trail.time = .20f;
+            trail.startWidth = .07f;
             trail.endWidth = 0f;
             trail.minVertexDistance = .08f;
             trail.widthCurve = new AnimationCurve(
@@ -67,9 +69,9 @@ namespace Afareet.Vehicle
                 new Keyframe(.28f, .92f),
                 new Keyframe(.68f, .48f),
                 new Keyframe(1f, 0f));
-            trail.startColor = new Color(.55f, .15f, 1f, .8f);
-            trail.endColor = new Color(.42f, .08f, .92f, 0f);
-            trail.material = RuntimeMaterials.Trail(new Color(.50f, .12f, .95f));
+            trail.startColor = new Color(.60f, .35f, 1f, .35f);
+            trail.endColor = new Color(.50f, .26f, .95f, 0f);
+            trail.material = RuntimeMaterials.Trail(Color.white);
             trail.emitting = false;
             return trail;
         }

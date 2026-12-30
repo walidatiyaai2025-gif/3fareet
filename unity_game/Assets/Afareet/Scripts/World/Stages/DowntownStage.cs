@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Afareet.Rendering.AdvancedGraphics;
+using Afareet.World.Environment;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -57,8 +58,8 @@ namespace Afareet.World.Stages
     /// balconies, shutters and roof clutter on both sides of every street;
     /// embedded tram rails with sleepers, catenary poles and wires; cafe
     /// awnings, tables, chairs and umbrellas spilling onto the sidewalks;
-    /// invented Arabic shop signage (neon blade signs and calligraphy-stroke
-    /// boards, names in <see cref="ShopNames"/>); parked cars tightening the
+    /// invented Arabic shop signage (neon blade signs and real
+    /// stroke-letter boards, names in <see cref="ShopNames"/>); parked cars tightening the
     /// visual corridor; warm street lamps; and a central plaza with a
     /// fountain inside the loop. The route is a technical street rectangle:
     /// a fast southern start straight, a kinked eastern tram avenue, a
@@ -115,8 +116,9 @@ namespace Afareet.World.Stages
 
         /// <summary>
         /// Invented original shop/cafe names shown on the neon signage
-        /// boards (rendered as calligraphy-stroke geometry; the strings
-        /// are exposed for HUD/localization use). No real businesses.
+        /// boards (rendered as Arabic stroke-letter geometry; the
+        /// strings are also exposed for HUD/localization use). No
+        /// real businesses.
         /// </summary>
         public static readonly string[] ShopNames =
         {
@@ -691,7 +693,7 @@ namespace Afareet.World.Stages
             }
 
             // Ground floor: shopfront glow, striped awning, neon signage
-            // board + perpendicular blade sign with calligraphy strokes.
+            // board + perpendicular blade sign.
             if (Hash(seed + 18) > 0.22f)
             {
                 var shopIndex = (routeIndex + seed) % ShopNames.Length;
@@ -720,7 +722,8 @@ namespace Afareet.World.Stages
                     centre + rotation * new Vector3(0f, 4.45f, front + 0.3f),
                     new Vector3(width * 0.82f, 1.05f, 0.22f), rotation);
                 SignStrokes(batch, neon, centre, rotation,
-                    new Vector3(0f, 4.45f, front + 0.46f), width * 0.72f, seed + 31);
+                    new Vector3(0f, 4.45f, front + 0.46f), width * 0.72f,
+                    ShopNames[shopIndex], 0.8f);
                 // Blade sign sticking out over the sidewalk, both faces.
                 var bladeX = (Hash(seed + 19) - 0.5f) * width * 0.6f;
                 batch.AddBox(p.SignBoard,
@@ -749,39 +752,34 @@ namespace Afareet.World.Stages
         }
 
         /// <summary>
-        /// Original neon calligraphy-stroke glyphs on a sign board: a
-        /// deterministic row of connected strokes, dots and ascenders that
-        /// reads as Arabic neon script at driving speed without copying
-        /// any real sign. The invented name itself is in ShopNames.
+        /// Real Arabic neon signage on a sign board: the invented name
+        /// itself as stroke geometry (ArabicSignageStrokes), replacing
+        /// the old deterministic fake-glyph row that read as garbled
+        /// pseudo-Arabic in the playtest video. Segment x is
+        /// viewer-right; the board frame's local +x points at the
+        /// viewer's left on some frames (shop facades, gates), so
+        /// negate by frame handedness or the name reads mirrored.
+        /// rotation's +Z must point toward the intended viewer and
+        /// boardLocal.z sit proud of the board on that side.
         /// </summary>
         private static void SignStrokes(
             MeshBatch batch, Material neon, Vector3 centre, Quaternion rotation,
-            Vector3 boardLocal, float boardWidth, int seed)
+            Vector3 boardLocal, float boardWidth, string text, float boardHeight)
         {
-            var glyphs = 7;
-            var step = boardWidth / glyphs;
-            for (var g = 0; g < glyphs; g++)
+            var sign = ArabicSignageStrokes.ViewerRightSign(
+                rotation * Vector3.right, rotation * Vector3.forward);
+            var tube = Mathf.Max(0.045f, boardHeight * 0.07f);
+            foreach (var (a, b) in ArabicSignageStrokes.LayoutSegments(text))
             {
-                var x = boardLocal.x + (g - (glyphs - 1) * 0.5f) * step;
-                var h = 0.34f + Hash(seed + g * 3) * 0.34f;
-                // Baseline connector + vertical ascender.
-                batch.AddBox(neon,
-                    centre + rotation * new Vector3(x, boardLocal.y - 0.18f, boardLocal.z),
-                    new Vector3(step * 0.92f, 0.09f, 0.07f), rotation);
-                batch.AddBox(neon,
-                    centre + rotation * new Vector3(x + step * 0.28f, boardLocal.y - 0.18f + h * 0.5f, boardLocal.z),
-                    new Vector3(0.09f, h, 0.07f), rotation);
-                // Bowl curve hint + dot above/below, alternating.
-                if (Hash(seed + g * 3 + 1) > 0.4f)
-                    batch.AddBox(neon,
-                        centre + rotation * new Vector3(x - step * 0.1f, boardLocal.y - 0.02f, boardLocal.z),
-                        new Vector3(step * 0.42f, 0.09f, 0.07f),
-                        rotation * Quaternion.Euler(0f, 0f, 24f));
-                if (Hash(seed + g * 3 + 2) > 0.45f)
-                    batch.AddBox(neon,
-                        centre + rotation * new Vector3(x, boardLocal.y + 0.34f, boardLocal.z),
-                        new Vector3(0.13f, 0.13f, 0.07f),
-                        rotation * Quaternion.Euler(0f, 0f, 45f));
+                var pa = centre + rotation * new Vector3(
+                    boardLocal.x + sign * a.x * boardWidth,
+                    boardLocal.y + (a.y - 0.5f) * boardHeight,
+                    boardLocal.z);
+                var pb = centre + rotation * new Vector3(
+                    boardLocal.x + sign * b.x * boardWidth,
+                    boardLocal.y + (b.y - 0.5f) * boardHeight,
+                    boardLocal.z);
+                batch.AddBeam(neon, pa, pb, tube);
             }
         }
 
@@ -904,7 +902,8 @@ namespace Afareet.World.Stages
             batch.AddBox(p.NeonSigns[1], shelter + Vector3.up * 3.45f,
                 new Vector3(0.14f, 0.6f, 3.4f), shelterRot);
             SignStrokes(batch, p.NeonSigns[0], shelter + Vector3.up * 3.45f,
-                Quaternion.LookRotation(stopRight), new Vector3(0f, 0f, 0.12f), 3.0f, 777);
+                Quaternion.LookRotation(stopRight), new Vector3(0f, 0f, 0.12f),
+                3.0f, "محطة الترام", 0.45f);
         }
 
         // ------------------------------------------------------------------
@@ -1067,8 +1066,10 @@ namespace Afareet.World.Stages
             }
             batch.AddBox(p.LampGlow, top + Vector3.up * 0.92f,
                 new Vector3(0.24f, 0.32f, 0.24f), Quaternion.identity);
-            // Warm light pool decal on the pavement under the lamp.
-            batch.AddDisc(p.LightPool, basePoint + Vector3.up * 0.04f, 3.4f, Vector3.up, 18);
+            // No solid light-pool disc: opaque lit material with
+            // vertex colour disabled rendered it as a hard-edged
+            // yellow slab on the pavement/road edge (playtest
+            // defect); the lanterns + practicals sell the pool.
         }
 
         private static void Palm(MeshBatch batch, Palette p, Vector3 basePoint, int seed, float scale)
@@ -1175,7 +1176,7 @@ namespace Afareet.World.Stages
                     new Vector3(11.5f, 1.0f, 0.2f), rot);
                 SignStrokes(batch, p.GateTeal, point + Vector3.up * 5.95f,
                     Quaternion.LookRotation(-frames[index].Tangent),
-                    new Vector3(0f, 0f, 0.16f), 9.5f, 500 + index);
+                    new Vector3(0f, 0f, 0.16f), 9.5f, ArabicName, 0.75f);
             }
 
             // Start/finish gantry: lattice towers, banner with signage
@@ -1219,7 +1220,7 @@ namespace Afareet.World.Stages
                 new Vector3(15.6f, 0.3f, 0.26f), startRot);
             SignStrokes(batch, p.GateGold, bannerCentre - Vector3.up * 1.1f,
                 Quaternion.LookRotation(-startTangent),
-                new Vector3(0f, 0f, 0.18f), 13.5f, 4242);
+                new Vector3(0f, 0f, 0.18f), 13.5f, "عفاريت الأسفلت", 1.2f);
             for (var l = 0; l < 5; l++)
             {
                 var disc = start + startRight * ((l - 2) * 1.7f) + Vector3.up * 6.15f;
@@ -1353,7 +1354,6 @@ namespace Afareet.World.Stages
             public readonly Material CatenaryWire = Lit(new Color(0.10f, 0.11f, 0.13f), 0.6f, 0.6f);
             public readonly Material LampIron = Lit(new Color(0.12f, 0.19f, 0.21f), 0.45f, 0.55f);
             public readonly Material LampGlow = Lit(new Color(1f, 0.73f, 0.37f), 0.1f, 0.7f, 2.7f);
-            public readonly Material LightPool = Lit(new Color(0.98f, 0.70f, 0.36f), 0f, 0.5f, 0.32f);
             public readonly Material RailingIron = Lit(new Color(0.10f, 0.24f, 0.26f), 0.55f, 0.60f);
             public readonly Material RoofTrim = Lit(new Color(0.40f, 0.35f, 0.32f), 0.05f, 0.35f);
             public readonly Material RoofTank = Lit(new Color(0.23f, 0.25f, 0.29f), 0.35f, 0.50f);

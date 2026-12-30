@@ -60,12 +60,17 @@ namespace Afareet.Tests.UI
             Assert.AreEqual(84f, RaceHudLayoutPolicy.MinimumTouchTarget, .01f);
             // Reference usable width: 1280 - 2*EdgeMargin.
             var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(1248f, 622f);
-            // Visuals ~40% smaller than the old 116-148x92 slabs...
-            Assert.LessOrEqual(layout.LeftVisual.width, 92f);
-            Assert.AreEqual(56f, layout.LeftVisual.height, .01f);
-            Assert.AreEqual(56f, layout.ThrottleVisual.height, .01f);
-            Assert.AreEqual(40f, layout.DriftVisual.height, .01f);
-            Assert.AreEqual(40f, layout.NitroVisual.height, .01f);
+            // Ergonomic thumb targets (playtest defect): steer visual
+            // 116x92, raised off the bottom edge, real gap between
+            // LEFT and RIGHT so one thumb cannot bridge both.
+            Assert.AreEqual(116f, layout.LeftVisual.width, .01f);
+            Assert.AreEqual(92f, layout.LeftVisual.height, .01f);
+            Assert.AreEqual(92f, layout.ThrottleVisual.height, .01f);
+            Assert.AreEqual(48f, layout.DriftVisual.height, .01f);
+            Assert.AreEqual(48f, layout.NitroVisual.height, .01f);
+            Assert.GreaterOrEqual(
+                layout.Right.xMin - layout.Left.xMax, 16f);
+            Assert.GreaterOrEqual(RaceHudLayoutPolicy.TouchRowBottom, 24f);
             Assert.AreEqual(32f, layout.RecoverVisual.height, .01f);
             // ...while every hit rect stays >=44dp-equivalent tall.
             foreach (var hit in new[]
@@ -246,6 +251,67 @@ namespace Afareet.Tests.UI
             Assert.AreEqual(50, RaceHudLayoutPolicy.SpiritPercent(.5f));
             Assert.AreEqual(0, RaceHudLayoutPolicy.SpiritPercent(-.2f));
             Assert.AreEqual(0, RaceHudLayoutPolicy.SpiritPercent(float.NaN));
+        }
+
+        [Test]
+        public void PhotoModeOnlyOpensInLiveRacingAndForceExitsOtherwise()
+        {
+            // Opens only from live, unpaused racing with no menu above.
+            Assert.IsTrue(RaceHudLayoutPolicy.PhotoModeCanOpen(
+                RaceRoundPhase.Racing, false, false));
+            Assert.IsFalse(RaceHudLayoutPolicy.PhotoModeCanOpen(
+                RaceRoundPhase.Racing, true, false));
+            Assert.IsFalse(RaceHudLayoutPolicy.PhotoModeCanOpen(
+                RaceRoundPhase.Countdown, false, false));
+            Assert.IsFalse(RaceHudLayoutPolicy.PhotoModeCanOpen(
+                RaceRoundPhase.Results, false, false));
+            Assert.IsFalse(RaceHudLayoutPolicy.PhotoModeCanOpen(
+                RaceRoundPhase.Racing, false, true));
+
+            // Active photo mode force-exits on pause/results/menu so the
+            // CAPTURE/EXIT panel + orbit banner can never stick over a
+            // running race (pause->resume timeScale defect).
+            Assert.IsFalse(RaceHudLayoutPolicy.PhotoModeMustExit(
+                true, RaceRoundPhase.Racing, false, false));
+            Assert.IsTrue(RaceHudLayoutPolicy.PhotoModeMustExit(
+                true, RaceRoundPhase.Racing, true, false));
+            Assert.IsTrue(RaceHudLayoutPolicy.PhotoModeMustExit(
+                true, RaceRoundPhase.Results, false, false));
+            Assert.IsTrue(RaceHudLayoutPolicy.PhotoModeMustExit(
+                true, RaceRoundPhase.Countdown, false, false));
+            Assert.IsTrue(RaceHudLayoutPolicy.PhotoModeMustExit(
+                true, RaceRoundPhase.Racing, false, true));
+            // Inactive photo mode never needs an exit.
+            Assert.IsFalse(RaceHudLayoutPolicy.PhotoModeMustExit(
+                false, RaceRoundPhase.Results, true, true));
+        }
+
+        [Test]
+        public void SteeringButtonsHaveTextLabelsInBothLocales()
+        {
+            Assert.AreEqual("LEFT", RuntimeLocalization.Text("left", false));
+            Assert.AreEqual("RIGHT", RuntimeLocalization.Text("right", false));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(
+                RuntimeLocalization.Text("left", true)));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(
+                RuntimeLocalization.Text("right", true)));
+            // Every touch-button label fits its visual at a readable size.
+            var layout = RaceHudLayoutPolicy.ComputeTouchButtonLayout(1248f, 622f);
+            foreach (var (label, visual) in new[]
+                     {
+                         ("LEFT", layout.LeftVisual),
+                         ("RIGHT", layout.RightVisual),
+                         ("BRAKE\nREV", layout.BrakeReverseVisual),
+                         ("DRIFT", layout.DriftVisual),
+                         ("SPIRIT", layout.NitroVisual),
+                         ("GO", layout.ThrottleVisual),
+                     })
+            {
+                Assert.GreaterOrEqual(
+                    RaceHudLayoutPolicy.FitFontSize(label, visual.width,
+                        RaceHudLayoutPolicy.TouchButtonBaseFontSize),
+                    RaceHudLayoutPolicy.TouchButtonMinFontSize, label);
+            }
         }
 
         [Test]

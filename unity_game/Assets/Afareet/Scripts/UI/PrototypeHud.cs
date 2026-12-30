@@ -24,6 +24,10 @@ namespace Afareet.UI
         // stacked quads (IMGUI has no rounded/rimmed box primitive).
         private Texture2D glass;
         private Texture2D glassActive;
+        // Dark backing behind touch-button labels: translucent glass
+        // alone washed white text out over bright road, leaving what
+        // read as unlabeled squares (playtest video defect).
+        private Texture2D labelBacking;
         private Texture2D rim;
         private Texture2D rimActive;
         private bool recoverVisible;
@@ -74,6 +78,7 @@ namespace Afareet.UI
             rim = Solid(new Color(.35f, .75f, 1f,
                 RaceHudLayoutPolicy.RimAlpha));
             rimActive = Solid(new Color(1f, .72f, .2f, .95f));
+            labelBacking = Solid(new Color(0f, 0f, .03f, .45f));
 
             if (Application.isMobilePlatform && SystemInfo.supportsGyroscope)
             {
@@ -98,6 +103,15 @@ namespace Afareet.UI
             if (race.IsPaused || race.Phase == RaceRoundPhase.Results)
             {
                 InvalidateMotionCalibration();
+                ForwardPlayerInput(0f, 0f, false, false, true);
+                return;
+            }
+
+            // Frozen clock while unpaused = photo mode owns the screen:
+            // touch controls must neither draw under its panel nor take
+            // steering taps meant for CAPTURE/EXIT/orbit drags.
+            if (Time.timeScale == 0f)
+            {
                 ForwardPlayerInput(0f, 0f, false, false, true);
                 return;
             }
@@ -200,10 +214,20 @@ namespace Afareet.UI
                     steeringWheelDegrees),
                 ControlSettings.TiltSensitivity);
 
-            // Motion controls steer only. Forward/back phone movement is intentionally not
-            // a throttle axis; neutral hands-free cruise remains available and GO is the
-            // explicit full-throttle override in hybrid mode.
-            var tiltThrottleTarget = MobileDriveInputPolicy.TiltCruiseThrottle;
+            // Motion controls steer only, and even then only when the
+            // player opted into a tilt mode. Throttle is ZERO unless
+            // auto-accelerate was explicitly enabled in settings: the
+            // old unconditional 0.92 cruise drove the car by itself.
+            var tiltThrottleTarget = MobileDriveInputPolicy
+                .ResolveCruiseThrottle(ControlSettings.AutoAccelerate);
+            // Wash out a crooked calibration / gyro drift so the car
+            // stops pulling to one fixed side; deliberate tilts beyond
+            // the recentre window are untouched. Touch-held frames are
+            // skipped by the caller ordering (buttons override after).
+            motionBaselineAttitude = MobileDriveInputPolicy
+                .RecentreBaseline(motionBaselineAttitude,
+                    currentAttitude, steeringWheelDegrees,
+                    Time.unscaledDeltaTime);
             smoothedTiltSteer = MobileDriveInputPolicy.SmoothTiltSteer(
                 smoothedTiltSteer,
                 tiltSteerTarget,
@@ -304,6 +328,7 @@ namespace Afareet.UI
             }
 
             if (race.IsPaused || race.Phase == RaceRoundPhase.Results) return;
+            if (Time.timeScale == 0f) return; // photo mode owns the screen
             DrawTouchControls();
             // Debug readout: Editor only (never a player/trial build).
             if (RaceHudLayoutPolicy.DebugOverlayVisible(Application.isEditor, Debug.isDebugBuild, false))
@@ -313,17 +338,22 @@ namespace Afareet.UI
 
         private void DrawTouchControls()
         {
-            // Hybrid mode: motion steering/auto-cruise remains available, but the driver
-            // always keeps explicit LEFT/RIGHT/GO controls. This avoids a hidden mode switch
-            // and lets touch input override the sensor in the same frame.
+            // Explicit LEFT/RIGHT/GO controls are always available and
+            // override any opt-in tilt steering in the same frame.
             // Drawn visuals are the small glass rects; input (ApplyPointer
             // / recover check) uses the padded hit rects.
             if (ControlSettings.SteeringButtonsVisible)
             {
-                DrawSteerButton(Offset(touchLayout.LeftVisual), -1, steerInput < 0f);
-                DrawSteerButton(Offset(touchLayout.RightVisual), 1, steerInput > 0f);
+                DrawSteerButton(Offset(touchLayout.LeftVisual), -1,
+                    RuntimeLocalization.Text("left"), steerInput < 0f);
+                DrawSteerButton(Offset(touchLayout.RightVisual), 1,
+                    RuntimeLocalization.Text("right"), steerInput > 0f);
             }
-            DrawTouchButton(Offset(touchLayout.BrakeReverseVisual), RuntimeLocalization.Text("brake_rev"), brakeReverseInput);
+            // Two lines ("BRAKE" / "REV") so the label fits at full
+            // size instead of shrinking to illegibility on one line.
+            DrawTouchButton(Offset(touchLayout.BrakeReverseVisual),
+                RuntimeLocalization.Text("brake_rev").Replace(" / ", "\n"),
+                brakeReverseInput);
             if (recoverVisible)
                 DrawTouchButton(Offset(touchLayout.RecoverVisual), RuntimeLocalization.Text("recover"), false);
             DrawTouchButton(Offset(touchLayout.DriftVisual), RuntimeLocalization.Text("drift"), player.IsDrifting);
@@ -421,35 +451,37 @@ namespace Afareet.UI
 
         private Rect Offset(Rect rect) => new(rect.x + safeLeft + RaceHudLayoutPolicy.EdgeMargin, rect.y, rect.width, rect.height);
 
-        /// <summary>Steering button with a large drawn chevron instead of
-        /// a text glyph: '<' at the fitted 21pt in a wide box rendered
-        /// tiny/broken on device. Two rotated bars, ~52px tall, white on
-        /// purple / black on gold while held. Direction is physical
-        /// (left button points left) in both locales.</summary>
-        private void DrawSteerButton(Rect rect, int direction, bool active)
+        /// <summary>Steering button: drawn chevron icon PLUS a text
+        /// label (LEFT/RIGHT), so it never reads as an unlabeled square
+        /// even if one of the two fails to render. The chevron is
+        /// stepped quads along each arm — no GUIUtility.RotateAroundPivot,
+        /// whose pivot math under the scaled GUI.matrix could throw the
+        /// bars off the button on device. Direction is physical (left
+        /// button points left) in both locales.</summary>
+        private void DrawSteerButton(
+            Rect rect, int direction, string label, bool active)
         {
             DrawGlass(rect, active);
-            var center = rect.center;
-            var armLength = 24f;
-            var thickness = 8f;
-            var tip = new Vector2(center.x + direction * 11f, center.y);
+            var center = new Vector2(rect.center.x, rect.y + rect.height * .38f);
+            var tip = new Vector2(center.x + direction * 18f, center.y);
             var previousColor = GUI.color;
             GUI.color = Color.white;
             foreach (var sign in new[] { -1f, 1f })
             {
-                var end = new Vector2(center.x - direction * 10f,
-                    center.y + sign * 17f);
-                var mid = (tip + end) * .5f;
-                var angle = Mathf.Atan2(end.y - tip.y, end.x - tip.x) *
-                    Mathf.Rad2Deg;
-                var matrix = GUI.matrix;
-                GUIUtility.RotateAroundPivot(angle, mid);
-                GUI.DrawTexture(
-                    new Rect(mid.x - armLength * .5f, mid.y - thickness * .5f,
-                        armLength, thickness), white);
-                GUI.matrix = matrix;
+                var end = new Vector2(center.x - direction * 15f,
+                    center.y + sign * 20f);
+                const int steps = 9;
+                for (var i = 0; i <= steps; i++)
+                {
+                    var point = Vector2.Lerp(tip, end, i / (float)steps);
+                    GUI.DrawTexture(
+                        new Rect(point.x - 5f, point.y - 5f, 10f, 10f), white);
+                }
             }
             GUI.color = previousColor;
+            DrawButtonLabel(
+                new Rect(rect.x, rect.y + rect.height * .58f,
+                    rect.width, rect.height * .42f), label);
         }
 
         private void DrawGlass(Rect rect, bool active)
@@ -458,13 +490,30 @@ namespace Afareet.UI
             GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 2f,
                 rect.width - 4f, rect.height - 4f),
                 active ? glassActive : glass);
+            // Contrast backing so labels stay readable over bright road.
+            GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 2f,
+                rect.width - 4f, rect.height - 4f), labelBacking);
         }
 
         private void DrawTouchButton(Rect rect, string label, bool active)
         {
             DrawGlass(rect, active);
+            DrawButtonLabel(rect, label);
+        }
+
+        /// <summary>Touch-button text with a dark shadow pass: white on
+        /// translucent glass alone washes out over sunlit asphalt.</summary>
+        private void DrawButtonLabel(Rect rect, string label)
+        {
+            if (string.IsNullOrEmpty(label))
+                return;
             button.fontSize = RaceHudLayoutPolicy.FitFontSize(
                 label, rect.width, RaceHudLayoutPolicy.TouchButtonBaseFontSize);
+            var previousColor = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, .85f);
+            GUI.Label(new Rect(rect.x + 2f, rect.y + 2f,
+                rect.width, rect.height), label, button);
+            GUI.color = previousColor;
             GUI.Label(rect, label, button);
         }
 

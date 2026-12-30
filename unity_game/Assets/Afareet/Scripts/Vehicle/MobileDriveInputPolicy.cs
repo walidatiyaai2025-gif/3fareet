@@ -15,13 +15,57 @@ namespace Afareet.Vehicle
         public const float ReverseThrottle = -0.62f;
         public const float BrakeToReverseThresholdKph = 3f;
 
-        public const float SteeringWheelDeadZoneDegrees = 2.5f;
-        public const float SteeringWheelFullLockDegrees = 24f;
+        // Wide dead zone + expo: the baseline is captured the instant
+        // START is tapped, so a phone held a few degrees off neutral
+        // used to become a constant one-sided pull (playtest defect).
+        // 4.5 degrees of slack plus a soft centre makes small offsets
+        // read as straight-ahead; full lock still arrives by 28.
+        public const float SteeringWheelDeadZoneDegrees = 4.5f;
+        public const float SteeringWheelFullLockDegrees = 28f;
+        public const float SteeringWheelExpo = 1.35f;
+        // Below this offset the baseline slowly recentres (see
+        // RecentreBaseline) so gyro drift / a crooked grip washes out
+        // instead of steering forever; a deliberate sustained tilt
+        // beyond it is never fought.
+        public const float SteeringWheelRecentreWindowDegrees = 9f;
+        public const float SteeringWheelRecentrePerSecond = 0.25f;
         public const float TiltSteerSmoothingPerSecond = 10f;
 
-        // Was 0.58 while rivals drive at 0.80-0.98 throttle: hands-free cruise
-        // must be near-full pace; holding GO (1.0) remains the override.
+        // Opt-in auto-accelerate pace ONLY (ControlSettings.
+        // AutoAccelerate, default OFF). It used to be applied
+        // unconditionally whenever a gyro existed, so the car drove
+        // itself with no button pressed (playtest defect). Never feed
+        // this to the car except through ResolveCruiseThrottle.
         public const float TiltCruiseThrottle = 0.92f;
+
+        /// <summary>Zero unless the player explicitly enabled
+        /// auto-accelerate in settings. No input = no throttle.</summary>
+        public static float ResolveCruiseThrottle(bool autoAccelerateEnabled)
+        {
+            return autoAccelerateEnabled ? TiltCruiseThrottle : 0f;
+        }
+
+        /// <summary>
+        /// Slowly walk the tilt baseline toward the current attitude
+        /// while the offset is small, cancelling constant pull from a
+        /// crooked calibration or gyro drift. Returns the baseline
+        /// unchanged for deliberate large tilts.
+        /// </summary>
+        public static Quaternion RecentreBaseline(
+            Quaternion baselineAttitude,
+            Quaternion currentAttitude,
+            float steeringWheelDegrees,
+            float deltaTime)
+        {
+            if (deltaTime <= 0f ||
+                Mathf.Abs(steeringWheelDegrees) >
+                    SteeringWheelRecentreWindowDegrees)
+                return baselineAttitude;
+            var blend = 1f - Mathf.Exp(
+                -SteeringWheelRecentrePerSecond * deltaTime);
+            return Quaternion.Slerp(
+                baselineAttitude, currentAttitude, blend);
+        }
         public const float TiltThrottleSmoothingPerSecond = 6f;
 
         public static float ResolveTouchSteer(float direction)
@@ -81,7 +125,7 @@ namespace Afareet.Vehicle
                 magnitude);
 
             return Mathf.Sign(steeringWheelDegrees) *
-                   normalized *
+                   Mathf.Pow(normalized, SteeringWheelExpo) *
                    TouchSteerMagnitude;
         }
 
