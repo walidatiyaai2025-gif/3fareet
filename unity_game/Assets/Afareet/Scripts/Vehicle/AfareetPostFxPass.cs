@@ -1,5 +1,7 @@
 using Afareet.Rendering;
 using Afareet.Rendering.AdvancedGraphics;
+using Afareet.Rendering.GradePerf;
+using Afareet.Rendering.NeonNight;
 using UnityEngine;
 
 namespace Afareet.Vehicle
@@ -110,7 +112,13 @@ namespace Afareet.Vehicle
         private void Awake()
         {
             racingCamera = GetComponent<Camera>();
-            var shader = Resources.Load<Shader>("AfareetPostFx");
+            // Neon-night wave: GradePerf grade shader (same pass
+            // indices/uniforms, shoulder ACES + split-tone). Fall
+            // back to the legacy shader if the resource is missing
+            // so post never disappears entirely.
+            var shader = Resources.Load<Shader>(
+                             GradePerfMaterialBinder.ShaderResourcePath)
+                         ?? Resources.Load<Shader>("AfareetPostFx");
             if (shader != null)
                 material = new Material(shader) { name = "AFAREET_POSTFX", hideFlags = HideFlags.HideAndDontSave };
             // Single-owner guard: the superseded advanced chain must
@@ -206,45 +214,39 @@ namespace Afareet.Vehicle
                 out var exposureScale, out var saturationScale,
                 out var bloomScale, out var thresholdOffset, out var blueTint);
 
+            // GradePerf fold-in is the single grade owner: absolute
+            // per-stage/tier values, weather deltas scaled on top.
+            // Do NOT stack PostFxPolicy.GradeForStage or
+            // StageGraphicsProfiles.PostMergeFor under it (that was
+            // the washed-gamma defect). grade/advancedMerge fields
+            // remain resolved for bloom tint + diagnostics only.
+            // guardrailStep 0 until FpsGuardrailPolicy is ticked by
+            // the quality controller (deferred merge point, see
+            // docs/graphics/CONCEPT_100_ACCEPTANCE.md).
+            var foldIn = NightGradePolicy.FoldInFor(
+                MobileRenderQualityController.CurrentTier, CurrentStageId,
+                ReducedMotion,
+                PlayerPrefs.GetInt(NightGradePolicy.GrainEnabledKey, 1) == 1);
+            GradePerfMaterialBinder.Apply(material, foldIn,
+                exposureScale, saturationScale, bloomScale, blueTint,
+                nitroBlend, guardrailStep: 0);
+
             RenderTexture bloom = null;
             if (budget.BloomEnabled && AfareetPostFxQualityHooks.BloomEnabled)
-                bloom = RenderBloom(source,
-                    thresholdOffset + advancedMerge.BloomThresholdOffset);
+                bloom = RenderBloom(source, thresholdOffset);
 
             material.SetTexture("_BloomTex", bloom != null ? bloom : Texture2D.blackTexture);
-            material.SetFloat("_BloomIntensity",
-                bloom != null
-                    ? grade.BloomIntensity * bloomScale *
-                      advancedMerge.BloomIntensityScale * (1f + nitroBlend * 0.35f)
-                    : 0f);
+            if (bloom == null)
+                material.SetFloat("_BloomIntensity", 0f);
             material.SetColor("_BloomTint", new Color(grade.BloomR, grade.BloomG, grade.BloomB, 1f));
-            material.SetFloat("_Exposure", grade.Exposure * exposureScale);
-            material.SetFloat("_Saturation", grade.Saturation * saturationScale);
-            material.SetFloat("_Contrast", grade.Contrast);
-            material.SetColor("_Tint", new Color(
-                grade.TintR, grade.TintG, grade.TintB + blueTint, 1f));
-            material.SetColor("_ShadowTint", new Color(grade.ShadowR, grade.ShadowG, grade.ShadowB, 1f));
-            material.SetColor("_HighlightTint", new Color(
-                grade.HighlightR, grade.HighlightG, grade.HighlightB, 1f));
-            material.SetVector("_Vignette", new Vector4(
-                grade.VignetteIntensity + nitroBlend * 0.10f, grade.VignetteSmoothness, 0f, 0f));
-            material.SetFloat("_ChromaticAberration",
-                budget.ChromaticAberration ? 0.0016f + nitroBlend * 0.0042f : 0f);
             var speedLines = budget.SpeedLines && AfareetPostFxQualityHooks.SpeedLinesEnabled
                 ? PostFxPolicy.SpeedLineIntensity(speedKph, nitro, ReducedMotion, speedLineBurst)
                 : 0f;
             material.SetFloat("_SpeedLines", speedLines);
             material.SetColor("_SpeedLineColor", Color.Lerp(
                 new Color(0.65f, 0.85f, 1f), new Color(0.35f, 0.95f, 1f), nitroBlend));
-            material.SetFloat("_Grain",
-                budget.Grain ? Mathf.Max(0.016f, advancedMerge.FilmGrain) : 0f);
-            material.SetFloat("_AcesAmount", advancedMerge.AcesAmount);
-            material.SetFloat("_LutAmount", advancedMerge.LutAmount);
-            if (advancedMerge.LutAmount > 0.001f)
-            {
-                lut ??= AdvancedPostFxPass.CreateLut();
-                material.SetTexture("_LutTex", lut);
-            }
+            // _Grain/_AcesAmount/_LutAmount/_LutTex are set by the
+            // GradePerf binder above (per-stage cached LUT).
             material.SetColor("_Flash", new Color(flashColor.r, flashColor.g, flashColor.b, flashAmount));
             material.SetFloat("_Aspect",
                 source.height > 0 ? (float)source.width / source.height : 1.777f);
@@ -259,9 +261,15 @@ namespace Afareet.Vehicle
             var width = Mathf.Max(16, source.width / budget.BloomDivisor);
             var height = Mathf.Max(16, source.height / budget.BloomDivisor);
 
+            // Threshold was set absolute by the GradePerf binder;
+            // weather offset still applies. Soft knee is the one
+            // NeonNight bloom value consumed here (threshold and
+            // intensity stay GradePerf-owned, single post owner).
             material.SetFloat("_Threshold",
-                Mathf.Max(0.15f, grade.BloomThreshold + thresholdOffset));
-            material.SetFloat("_SoftKnee", 0.35f);
+                Mathf.Max(0.15f,
+                    material.GetFloat("_Threshold") + thresholdOffset));
+            material.SetFloat("_SoftKnee",
+                NeonNightBootstrap.Current.BloomSoftKnee);
 
             var current = RenderTexture.GetTemporary(width, height, 0, format);
             current.filterMode = FilterMode.Bilinear;

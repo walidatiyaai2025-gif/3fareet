@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Afareet.Rendering.GradePerf;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -31,13 +32,6 @@ namespace Afareet.Rendering
         public static bool HasAppliedTier { get; private set; }
         public static QualityTierBudget CurrentBudget { get; private set; }
         public static float CurrentRenderScale { get; private set; } = 1f;
-        /// <summary>Tier Auto picked for this device (the guardrail
-        /// ceiling), for the settings screen's "Auto (Medium)" label.</summary>
-        public static MobileRenderTier AutoCeilingTier { get; private set; } =
-            MobileRenderTier.Mid;
-        /// <summary>Signals auto-detect saw, for the settings summary.</summary>
-        public static DeviceCapabilitySnapshot DetectedDevice { get; private set; }
-        public static DeviceTierReason AutoDecisionReason { get; private set; }
         public static event Action<QualityTierBudget> TierChanged;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -97,9 +91,6 @@ namespace Afareet.Rendering
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             if (activeProfile != null) ConfigureCameras(activeProfile);
-            // Streaming/shader-compile hitches after a load must not
-            // accumulate toward a tier step down.
-            dynamicResolution?.BeginGracePeriod();
         }
 
         private void Update()
@@ -147,19 +138,23 @@ namespace Afareet.Rendering
             config = JsonUtility.FromJson<MobileRenderQualityConfig>(asset.text);
             MobileRenderQualityPolicy.ValidateConfig(config);
 
-            DetectedDevice = new DeviceCapabilitySnapshot(
+            // Neon-night wave: Auto ceiling from the suggestion
+            // policy (RAM-class + GPU-family scoring) instead of
+            // DeviceTierPolicy.Classify, whose usable-RAM floor and
+            // unlisted-Mali rule hard-floored capable devices to
+            // Low. Manual/QA override below still wins; the FPS
+            // guardrail still steps down at runtime.
+            var suggestion = AutoTierSuggestionPolicy.Suggest(
                 SystemInfo.graphicsDeviceName,
                 SystemInfo.systemMemorySize,
                 SystemInfo.graphicsMemorySize,
                 SystemInfo.graphicsShaderLevel,
-                Screen.width,
-                Screen.height,
-                (int)Math.Round(Screen.currentResolution.refreshRateRatio.value));
-            var decision = DeviceTierPolicy.Classify(
-                config.selection, DetectedDevice);
-            autoCeilingTier = decision.Tier;
-            AutoCeilingTier = decision.Tier;
-            AutoDecisionReason = decision.Reason;
+                SystemInfo.processorCount);
+            autoCeilingTier = suggestion.Tier;
+            Debug.Log(suggestion.ToLogLine(
+                SystemInfo.graphicsDeviceName,
+                SystemInfo.systemMemorySize,
+                SystemInfo.graphicsShaderLevel));
 
             // Precedence: legacy QA override > settings manual tier > auto.
             var qaOverride = PlayerPrefs.GetString(MobileRenderQualityPolicy.OverridePlayerPrefsKey, string.Empty);
@@ -229,9 +224,7 @@ namespace Afareet.Rendering
                 TierChanged?.Invoke(CurrentBudget);
 
                 Debug.Log(
-                    $"AFAREET_RENDER_QUALITY tier={tier} autoCeiling={autoCeilingTier} reason={AutoDecisionReason} " +
-                    $"gpu=\"{DetectedDevice.GraphicsDeviceName}\" ramMb={DetectedDevice.SystemMemoryMb} " +
-                    $"refreshHz={DetectedDevice.RefreshRateHz} manual={manualOverride} " +
+                    $"AFAREET_RENDER_QUALITY tier={tier} autoCeiling={autoCeilingTier} manual={manualOverride} " +
                     $"fps={targetFps} scale={CurrentRenderScale:0.00}..{profile.renderScale:0.00} " +
                     $"lights={profile.pixelLightCount}+{profile.vertexLightBudget}v shadows={profile.shadowDistanceMeters:0}m " +
                     $"aa={profile.antiAliasing} lodBias={profile.lodBias:0.00} env={profile.envDetailDistanceMeters:0}m " +

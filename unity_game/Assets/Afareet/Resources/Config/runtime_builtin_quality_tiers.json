@@ -1,13 +1,13 @@
 {
   "schemaVersion": 2,
   "selection": {
-    "lowBelowSystemMemoryMb": 3072,
-    "highAtOrAboveSystemMemoryMb": 5120,
-    "lowBelowGraphicsMemoryMb": 512,
+    "lowBelowSystemMemoryMb": 4096,
+    "highAtOrAboveSystemMemoryMb": 6144,
+    "lowBelowGraphicsMemoryMb": 1024,
     "highAtOrAboveGraphicsMemoryMb": 2048,
     "lowBelowShaderLevel": 35,
     "highAtOrAboveShaderLevel": 45,
-    "ultraAtOrAboveSystemMemoryMb": 7168
+    "ultraAtOrAboveSystemMemoryMb": 8192
   },
   "low": {
     "targetFps": 30,
@@ -26,7 +26,7 @@
     "shaderMaximumLod": 150,
     "softParticles": false,
     "realtimeReflectionProbes": false,
-    "postProcessingEnabled": false,
+    "postProcessingEnabled": true,
     "postResolutionScale": 0.5,
     "trafficDensityScale": 0.45,
     "maxTrafficVehicles": 8,

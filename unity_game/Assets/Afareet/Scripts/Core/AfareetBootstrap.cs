@@ -6,6 +6,7 @@ using Afareet.CareerRuntime.Modes;
 using Afareet.Progression;
 using Afareet.Rendering;
 using Afareet.Rendering.AdvancedGraphics;
+using Afareet.Rendering.NeonNight;
 using Afareet.Race;
 using Afareet.Race.AI;
 using Afareet.Traffic;
@@ -14,6 +15,7 @@ using Afareet.UI.Content;
 using Afareet.UI.Menu;
 using Afareet.Vehicle;
 using Afareet.World;
+using Afareet.World.NeonDensity;
 using UnityEngine;
 
 namespace Afareet.Core
@@ -222,6 +224,35 @@ namespace Afareet.Core
                 definition.TrafficDensity * mode.TrafficScale * trafficScale;
 
             var track = BuildTrack(definition);
+            // Neon-night wave (integration): pin per-stage wet/neon/
+            // bloom/fog globals, then spawn the density layer along
+            // the built centreline. Density root is a child of this
+            // bootstrap root, so TeardownRace destroys it with the
+            // track. A density failure must never kill the race.
+            NeonNightBootstrap.SetStage(definition.Id);
+            try
+            {
+                var centreline = new List<Vector3>(track.Waypoints.Count);
+                foreach (var waypoint in track.Waypoints)
+                    centreline.Add(waypoint.position);
+                var density = NeonDensityRegistry.BuildAlongRoute(
+                    transform, definition.Id, centreline,
+                    StageAiProfile.ForStageId(definition.Id)
+                        .RoadHalfWidthMeters,
+                    closedLoop: true, seed: 7);
+                Debug.Log(
+                    $"AFAREET_NEON_DENSITY stage={definition.Id} " +
+                    $"chunks={density.Chunks} drawCalls={density.DrawCalls} " +
+                    $"storefronts={density.Storefronts} " +
+                    $"billboards={density.Billboards} props={density.Props} " +
+                    $"parked={density.ParkedCars} verified=false");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning(
+                    $"AFAREET_NEON_DENSITY_FAILED stage={definition.Id} " +
+                    $"reason={exception.GetType().Name} verified=false");
+            }
             // Garage upgrades scale a clone of the stock config for the
             // player only; rivals keep stock tuning.
             upgradedConfig = GaragePaintApplier.CreateUpgradedConfig(vehicleConfig);
@@ -412,13 +443,10 @@ namespace Afareet.Core
                 // ids derived from this settlement).
                 var modeSummary = modeController?.RecordOutcome(
                     position, finishTime, $"{nodeId}:{claimTicks}");
-                // Displayed earnings = every grant this settlement
-                // made (career + race + stage bonus + mode/cup/daily).
                 race.PublishResultsSummary(
                     position,
                     (modeController?.Mode?.RivalCount ?? 3) + 1,
-                    summary.CoinsGranted + stageSummary.BonusCoinsGranted +
-                        (modeSummary?.BonusCoinsGranted ?? 0),
+                    summary.CoinsGranted + (modeSummary?.BonusCoinsGranted ?? 0),
                     summary.SpiritGranted + (modeSummary?.BonusSpiritGranted ?? 0));
                 // Reward stingers after the finish stinger.
                 if (summary.CoinsGranted +
@@ -436,7 +464,6 @@ namespace Afareet.Core
                     $"stageBestStars={stageSummary.BestStars} " +
                     $"stageNewBestStars={stageSummary.NewBestStars} " +
                     $"totalStars={summary.TotalStars} coins=+{summary.CoinsGranted} " +
-                    $"stageBonus=+{stageSummary.BonusCoinsGranted} " +
                     $"spirit=+{summary.SpiritGranted} " +
                     $"unlock={summary.VehicleUnlockedId ?? "none"} " +
                     $"equipped={summary.EquippedVehicleId} " +
