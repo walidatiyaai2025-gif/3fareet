@@ -243,10 +243,10 @@ namespace Afareet.Rendering
                 // "Apple GPU" is unknown generation -> heuristic.
                 var chip = AppleChipNumber(name);
                 if (chip == null) return null;
-                if (chip.Value.Item1 == 'm') return MobileRenderTier.Ultra;
-                if (chip.Value.Item2 >= 17) return MobileRenderTier.Ultra;
-                if (chip.Value.Item2 >= 13) return MobileRenderTier.High;
-                if (chip.Value.Item2 >= 11) return MobileRenderTier.Mid;
+                if (chip.Item1 == 'm') return MobileRenderTier.Ultra;
+                if (chip.Item2 >= 17) return MobileRenderTier.Ultra;
+                if (chip.Item2 >= 13) return MobileRenderTier.High;
+                if (chip.Item2 >= 11) return MobileRenderTier.Mid;
                 return MobileRenderTier.Low;
             }
             if (name.Contains("powervr") || name.Contains("img"))

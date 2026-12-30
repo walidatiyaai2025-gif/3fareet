@@ -3,7 +3,8 @@
   "rootNamespace": "Afareet.Tests.World",
   "references": [
     "Afareet.World",
-    "Afareet.Vehicle"
+    "Afareet.Vehicle",
+    "Afareet.Rendering"
   ],
   "includePlatforms": [
     "Editor"
